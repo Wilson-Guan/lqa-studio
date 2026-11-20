@@ -59,8 +59,14 @@ class Studio:
 
         self._dirs()
         self._build()
+        try:
+            w = int(self.st.get("win_w", 1000))
+            h = int(self.st.get("win_h", 680))
+            self.root.geometry("%dx%d" % (w, h))
+        except Exception:
+            pass
         self.root.after(80, self._pump)
-        self.select("shot")
+        self.select(self.st.get("last_page", "shot"))
         try:
             threading.Thread(target=run_global_hotkeys,
                              args=(lambda i: self.q.put(("hotkey", i)),),
@@ -1596,6 +1602,18 @@ def main():
                     width=9, relief="flat")
     app = Studio(root)
     dark_titlebar(root)
+
+    def on_close():
+        try:
+            app.st["win_w"] = root.winfo_width()
+            app.st["win_h"] = root.winfo_height()
+            app.st["last_page"] = app.cur
+            save_settings(app.st)
+        except Exception:
+            pass
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
     if "--shot-once" in sys.argv:
         root.after(700, app.shot_full)
     root.mainloop()

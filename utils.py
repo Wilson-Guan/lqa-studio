@@ -39,6 +39,9 @@ def default_settings():
         "feishu_col": "I",
         "beam_size": 5,
         "vad_filter": True,
+        "win_w": 1000,
+        "win_h": 680,
+        "last_page": "shot",
     }
 
 
