@@ -763,6 +763,12 @@ class Studio:
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
         self.gal_frame.pack(fill="x", pady=(10, 0))
 
+        self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
+                               font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
+        self.txt_ocr.pack(fill="x", pady=(10, 0))
+        self.txt_ocr.configure(state="disabled")
+        self._placeholder(self.txt_ocr, "OCR 判读结果会显示在这里（点右下角『OCR 判读』）。")
+
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
         self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, 9))
@@ -775,6 +781,7 @@ class Studio:
         Button(foot, "插到飞书", "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
         Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
+        Button(foot, "OCR 判读", "ghost", self._do_ocr, width=88, height=32).pack(side="right", padx=(0, 4))
 
     # ---------- 录音页 ----------
     def _page_audio(self):
@@ -1212,7 +1219,7 @@ class Studio:
 
         c0 = Card(p, "功能")
         c0.pack(fill="x", pady=(10, 0))
-        for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + 飞书插图"),
+        for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + OCR + 飞书插图"),
                      ("录音", "loopback 端点可选 + 停止自动切段转写"),
                      ("录屏", "NVENC / CPU 软编自动回退 + 合流"),
                      ("转写", "faster-whisper CPU + 实时进度"),
@@ -1333,6 +1340,13 @@ class Studio:
                     self._set_progress(*val)
                 elif kind == "endpoints":
                     self._set_endpoints(val)
+                elif kind == "ocr":
+                    self.txt_ocr.configure(state="normal")
+                    self.txt_ocr.delete("1.0", "end")
+                    self.txt_ocr._ph = False
+                    self.txt_ocr.insert("end", val)
+                    self.txt_ocr.configure(state="disabled", fg=T.text)
+                    self.status("OCR 完成")
                 elif kind == "toast":
                     self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
         except queue.Empty:
@@ -1463,6 +1477,26 @@ class Studio:
             err = ((r.stdout or "") + (r.stderr or "")).strip()
             self.toast.show("插图失败", "err")
             self.status("插图失败：%s" % err[:60])
+
+    def _do_ocr(self):
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show("先点一张截图", "warn")
+            return
+        self.status("OCR 判读中…")
+        threading.Thread(target=self._ocr_worker, args=(path,), daemon=True).start()
+
+    def _ocr_worker(self, path):
+        try:
+            r = subprocess.run(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+                               capture_output=True, text=True, encoding="utf-8", timeout=180)
+            text = (r.stdout or "").strip()
+            if r.returncode != 0 or not text:
+                self.q.put(("ocr", "OCR 失败或没识别出文字：%s" % (r.stderr or "")[:200]))
+            else:
+                self.q.put(("ocr", text))
+        except Exception as e:
+            self.q.put(("ocr", "OCR 失败：%s" % e))
 
     def shot_full(self):
         self.root.withdraw()
