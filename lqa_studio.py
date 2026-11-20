@@ -8,9 +8,11 @@
 全部本地运行；输出默认落在本目录 captures/ 下。
 """
 import io
+import difflib
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -177,6 +179,56 @@ def human_size(n):
         if n < 1024 or unit == "TB":
             return "%d B" % n if unit == "B" else "%.1f %s" % (n, unit)
         n /= 1024.0
+
+
+def normalize_quotes(s):
+    s = (s or "").lower()
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = re.sub(r"[^a-z0-9' ]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def segment_quotes(audio, sr=16000, min_seg=0.28, min_gap=0.60, pad=0.10):
+    frame = int(sr * 0.02)
+    n = len(audio) // frame
+    if n == 0:
+        return []
+    rms = np.array([float(np.sqrt((audio[i * frame:(i + 1) * frame] ** 2).mean())) for i in range(n)])
+    floor = float(np.percentile(rms, 20))
+    thr = max(floor * 2.2, 0.006)
+    voiced = rms > thr
+    segs, i = [], 0
+    while i < n:
+        if voiced[i]:
+            j = i
+            gap = 0
+            while j < n:
+                if voiced[j]:
+                    gap = 0
+                else:
+                    gap += 1
+                    if gap * 0.02 >= min_gap:
+                        break
+                j += 1
+            end = j - gap
+            if (end - i) * 0.02 >= min_seg:
+                segs.append((max(0.0, i * 0.02 - pad), min(len(audio) / sr, end * 0.02 + pad)))
+            i = j
+        else:
+            i += 1
+    return segs
+
+
+def score_quotes(asr_norm, en_norm):
+    aw, ew = asr_norm.split(), en_norm.split()
+    if not aw or not ew:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, aw, ew)
+    common = sum(b.size for b in sm.get_matching_blocks())
+    prec = common / float(len(aw))
+    rec = common / float(len(ew))
+    f1 = 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0
+    return round(0.65 * f1 + 0.35 * sm.ratio(), 3)
 
 
 def dark_titlebar(root):
@@ -920,6 +972,23 @@ class Studio:
                                      font=(T.f_ui, 8))
         self.lb_lang_info.pack(anchor="w", pady=(8, 0))
 
+        c1b = Card(p, "语录体检", "录音 → 切段 → 转写 → 与语言包匹配")
+        c1b.pack(fill="x", pady=(10, 0))
+        r = tk.Frame(c1b.inner, bg=T.surface)
+        r.pack(fill="x")
+        self.var_qpath = tk.StringVar()
+        tk.Entry(r, textvariable=self.var_qpath, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left",
+                 fill="x", expand=True, ipady=4)
+        tk.Label(r, text="前缀", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(8, 4))
+        self.var_qprefix = tk.StringVar()
+        tk.Entry(r, textvariable=self.var_qprefix, width=10, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", ipady=4)
+        Button(r, "开始体检", "primary", self._do_quotes_check, width=92,
+               icon=I_PLAY).pack(side="left", padx=(8, 0))
+
         c2 = Card(p, "结果")
         c2.pack(fill="both", expand=True, pady=10)
         self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
@@ -963,6 +1032,69 @@ class Studio:
             self.txt_lang.insert("end", "\n".join(lines))
         self.txt_lang.configure(state="disabled", fg=T.text)
         self.lb_lang_info.configure(text="%d 条匹配（最多显示 200）" % len(rows))
+
+    def _do_quotes_check(self):
+        path = self.var_qpath.get().strip()
+        prefix = self.var_qprefix.get().strip()
+        if not path or not prefix:
+            self.toast.show("填录音路径和前缀", "warn")
+            return
+        if not os.path.exists(path):
+            self.toast.show("录音不存在：%s" % shorten(path, 40), "err")
+            return
+        db = self.st.get("langpack_db", "")
+        if not db or not os.path.exists(db):
+            self.toast.show("语言包数据库不存在，去设置里指定", "err")
+            return
+        self.lb_lang_info.configure(text="语录体检中…")
+        threading.Thread(target=self._quotes_worker, args=(path, prefix, db), daemon=True).start()
+
+    def _quotes_worker(self, path, prefix, db):
+        try:
+            audio = decode_16k(path)
+            if not len(audio):
+                self.q.put(("log_lang", "解码失败或无音轨"))
+                return
+            segs = segment_quotes(audio)
+            import sqlite3
+            con = sqlite3.connect(db)
+            qrows = con.execute("select idx, zh, en from lp where idx like ? order by idx",
+                                (prefix + "%",)).fetchall()
+            con.close()
+            quotes = [(r[0], r[1] or "", r[2] or "") for r in qrows if r[2]]
+            self.q.put(("log_lang", "音频 %.1fs，切 %d 段；候选台词 %d 条（%s）" %
+                        (len(audio) / 16000.0, len(segs), len(quotes), prefix)))
+            if not quotes:
+                self.q.put(("log_lang", "前缀没有匹配到台词，检查前缀是否正确"))
+                return
+            from faster_whisper import WhisperModel
+            m = WhisperModel(self.st["model"], device="cpu", compute_type="int8")
+            self.q.put(("log_lang", "模型加载中…"))
+            hit = 0
+            for k, (s, e) in enumerate(segs, 1):
+                clip = audio[int(s * 16000):int(e * 16000)]
+                if len(clip) < int(0.2 * 16000):
+                    continue
+                peak = float(np.abs(clip).max()) or 1.0
+                clip = clip / peak * 0.9
+                out, _ = m.transcribe(clip, language="en", beam_size=8, vad_filter=False,
+                                      condition_on_previous_text=False, temperature=0.0)
+                text = " ".join(x.text.strip() for x in out).strip()
+                n = normalize_quotes(text)
+                ranked = sorted(((score_quotes(n, normalize_quotes(en)), idx, en)
+                                 for idx, _zh, en in quotes), reverse=True)[:3]
+                best = ranked[0] if ranked else (0.0, "", "")
+                verdict = ("一致" if best[0] >= 0.55 else
+                           ("部分" if best[0] >= 0.3 else ("存疑" if text else "无匹配")))
+                if verdict == "一致":
+                    hit += 1
+                self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %-6s %.2f %s | %s" %
+                            (k, s, e, verdict, best[0], best[1] or "-", text[:80])))
+            self.q.put(("log_lang", "体检完成：一致 %d / %d 段" % (hit, len(segs))))
+            self.q.put(("toast", ("语录体检完成", "ok")))
+        except Exception as e:
+            self.q.put(("log_lang", "体检失败：%s" % e))
+            self.q.put(("toast", ("体检失败", "err")))
 
     # ---------- 设置页 ----------
     def _page_settings(self):
@@ -1189,6 +1321,8 @@ class Studio:
                     self._append(self.txt_v, val)
                 elif kind == "log_t":
                     self._append(self.txt_t, val)
+                elif kind == "log_lang":
+                    self._append(self.txt_lang, val)
                 elif kind == "status":
                     self.status(val)
                 elif kind == "hotkey":
