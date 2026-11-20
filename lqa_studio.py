@@ -390,6 +390,7 @@ class Studio:
 
         Button(row, "转写", "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(row, "浏览…", "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
+        Button(row, "批量…", "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
 
         self.lb_hint = tk.Label(c1.inner,
                                 text="把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。",
@@ -1187,8 +1188,11 @@ class Studio:
                 return
             self.q.put((sink, "音频时长 %.1f 秒" % (len(audio) / 16000.0)))
             from faster_whisper import WhisperModel
-            self.q.put((sink, "加载模型中…"))
-            m = WhisperModel(model, device="cpu", compute_type="int8")
+            if getattr(self, "_wm", None) is None or getattr(self, "_wm_key", None) != model:
+                self.q.put((sink, "加载模型中…"))
+                self._wm = WhisperModel(model, device="cpu", compute_type="int8")
+                self._wm_key = model
+            m = self._wm
             self.q.put((sink, "开始识别…"))
             kw = dict(beam_size=int(self.st.get("beam_size", 5)),
                       vad_filter=bool(self.st.get("vad_filter", True)),
@@ -1292,6 +1296,29 @@ class Studio:
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
         threading.Thread(target=self._transcribe, args=(p, "log_t"), daemon=True).start()
+
+    def _batch_transcribe(self):
+        files = filedialog.askopenfilenames(
+            title="选择多个音频或视频",
+            filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
+                       ("全部文件", "*.*")])
+        if not files:
+            return
+        self.txt_t.configure(state="normal")
+        self.txt_t.delete("1.0", "end")
+        self.txt_t.configure(state="disabled", fg=T.text)
+        self.txt_t._ph = False
+        self.lb_file.configure(text="批量转写 %d 个文件" % len(files))
+        threading.Thread(target=self._batch_transcribe_worker, args=(list(files),), daemon=True).start()
+
+    def _batch_transcribe_worker(self, files):
+        total = len(files)
+        for i, f in enumerate(files, 1):
+            self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
+            self.q.put(("status", "转写 %d/%d" % (i, total)))
+            self._transcribe(f, "log_t")
+        self.q.put(("toast", ("批量转写完成：%d 个" % total, "ok")))
+        self.q.put(("status", "就绪"))
 
     # ---------- 录音 ----------
     def toggle_audio(self):
