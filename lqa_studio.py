@@ -73,6 +73,8 @@ def default_settings():
         "video_w": 2560,
         "video_h": 1440,
         "fps": 30,
+        "keep_raw_video": False,
+        "video_audio": True,
     }
 
 
@@ -773,7 +775,7 @@ class Studio:
         self.cb_fps = ttk.Combobox(row, values=["30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
         self.cb_fps.pack(side="left", padx=(8, 18))
-        self.sw_va = Switch(row, True, bg=T.surface)
+        self.sw_va = Switch(row, self.st.get("video_audio", True), bg=T.surface)
         self.sw_va.pack(side="left")
         tk.Label(row, text="同时抓声音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
@@ -903,6 +905,21 @@ class Studio:
                icon=I_FOLDER).pack(side="left")
         Button(box, "打开目录", "ghost", lambda: os.startfile(self.st["out_root"]),
                width=112, height=30).pack(side="left", padx=8)
+
+        c2b = Card(p, "录屏")
+        c2b.pack(fill="x", pady=10)
+        r = tk.Frame(c2b.inner, bg=T.surface)
+        r.pack(fill="x", pady=3)
+        self.sw_keep_raw = Switch(r, self.st.get("keep_raw_video", False), bg=T.surface)
+        self.sw_keep_raw.pack(side="left")
+        tk.Label(r, text="合流后保留无声音的原始文件", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left", padx=8)
+        r2 = tk.Frame(c2b.inner, bg=T.surface)
+        r2.pack(fill="x", pady=3)
+        self.sw_va_default = Switch(r2, self.st.get("video_audio", True), bg=T.surface)
+        self.sw_va_default.pack(side="left")
+        tk.Label(r2, text="录屏默认同时抓声音", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left", padx=8)
 
         c3 = Card(p, "保存")
         c3.pack(fill="x")
@@ -1466,13 +1483,14 @@ class Studio:
                             "-c:a", "aac", "-b:a", "160k", "-shortest", out], capture_output=True)
         if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
             removed = []
-            for tmp in (vid, wav):
-                try:
-                    if os.path.exists(tmp):
-                        os.remove(tmp)
-                        removed.append(os.path.basename(tmp))
-                except Exception:
-                    pass
+            if not self.st.get("keep_raw_video", False):
+                for tmp in (vid, wav):
+                    try:
+                        if os.path.exists(tmp):
+                            os.remove(tmp)
+                            removed.append(os.path.basename(tmp))
+                    except Exception:
+                        pass
             try:
                 vinfo = "（%s）" % human_size(os.path.getsize(out))
             except Exception:
@@ -1480,6 +1498,8 @@ class Studio:
             self.q.put(("log_v", "带声音的视频 → %s%s" % (os.path.basename(out), vinfo)))
             if removed:
                 self.q.put(("log_v", "已清理中间产物：%s" % "、".join(removed)))
+            elif self.st.get("keep_raw_video", False):
+                self.q.put(("log_v", "已按设置保留原始文件与临时音频"))
             self.video_path = out
             self.cap_path = None
             self.q.put(("toast", ("录屏已合成", "ok")))
@@ -1504,6 +1524,8 @@ class Studio:
             self.st["fps"] = int(self.cb_fps.get())
         except Exception:
             pass
+        self.st["keep_raw_video"] = self.sw_keep_raw.get()
+        self.st["video_audio"] = self.sw_va_default.get()
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
