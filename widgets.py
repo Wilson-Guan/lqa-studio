@@ -1,0 +1,288 @@
+# -*- coding: utf-8 -*-
+"""LQA Studio 自绘控件：圆角按钮、导航、电平条、开关、细滚动条、进度条、卡片、轻提示。"""
+import tkinter as tk
+
+from theme import T
+from utils import round_rect
+
+
+class Button(tk.Canvas):
+    """圆角按钮，canvas 自绘，支持 hover / press / disabled。"""
+
+    KINDS = {
+        "primary": (T.accent, "#6BA1FF", "#3B78E0", "#F2F7FF"),
+        "secondary": (T.surface2, T.surface3, "#161C26", T.text),
+        "ghost": (T.surface, T.surface2, "#10151C", T.dim),
+        "danger": ("#3A1D24", "#4A2530", "#2C1519", "#FF8891"),
+        "success": ("#14352A", "#1A4536", "#0F2A21", "#6FE3B4"),
+    }
+
+    def __init__(self, master, text="", kind="primary", command=None,
+                 width=120, height=36, radius=9, icon=None, font_size=10):
+        super().__init__(master, width=width, height=height, bg=T.surface,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._text, self._kind, self._cmd = text, kind, command
+        self.cw, self.ch, self.cr = width, height, radius
+        self._icon, self._fs = icon, font_size
+        self._state = "normal"
+        self.chover = False
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self._draw()
+
+    def set_bg(self, color):
+        self.configure(bg=color)
+        self._draw()
+
+    def _colors(self):
+        base, hov, press, fg = self.KINDS[self._kind]
+        if self._state == "disabled":
+            return T.surface2, T.surface2, T.surface2, T.dim2
+        if self._state == "pressed":
+            return press, press, press, fg
+        return (hov if self.chover else base), hov, press, fg
+
+    def _draw(self):
+        self.delete("all")
+        bg = self._colors()[0]
+        round_rect(self, 1, 1, self.cw - 1, self.ch - 1, self.cr, fill=bg,
+                   outline=T.border if self._kind in ("secondary", "ghost") else bg)
+        fg = self._colors()[3]
+        txt = self._text
+        cy = self.ch / 2
+        if self._icon:
+            self.create_text(16, cy, text=self._icon, fill=fg, anchor="w",
+                             font=(T.f_icon, self._fs + 1))
+            self.create_text(38, cy, text=txt, fill=fg, anchor="w",
+                             font=(T.f_ui, self._fs))
+        else:
+            self.create_text(self.cw / 2, cy, text=txt, fill=fg,
+                             font=(T.f_ui, self._fs))
+
+    def _on_enter(self, _):
+        if self._state == "normal":
+            self.chover = True
+            self._draw()
+
+    def _on_leave(self, _):
+        self.chover = False
+        self._draw()
+
+    def _on_press(self, _):
+        if self._state == "normal":
+            self._state = "pressed"
+            self._draw()
+
+    def _on_release(self, _):
+        if self._state == "pressed":
+            self._state = "normal"
+            self._draw()
+            if self._cmd:
+                self._cmd()
+
+    def configure_state(self, state):
+        self._state = state
+        self.configure(cursor="hand2" if state == "normal" else "arrow")
+        self._draw()
+
+
+class NavItem(tk.Canvas):
+    def __init__(self, master, icon, text, command, width=180, height=40):
+        super().__init__(master, width=width, height=height, bg=T.bg,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._icon, self._text, self._cmd = icon, text, command
+        self.cw, self.ch = width, height
+        self._active = False
+        self.chover = False
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self.bind("<Button-1>", lambda e: self._cmd())
+        self._draw()
+
+    def _set_hover(self, v):
+        self.chover = v
+        self._draw()
+
+    def set_active(self, v):
+        self._active = v
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        if self._active:
+            round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.accent_soft, outline=T.accent_soft)
+            self.create_rectangle(0, 10, 3, self.ch - 10, fill=T.accent, outline="")
+            fg = T.text
+        elif self.chover:
+            round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.surface, outline=T.surface)
+            fg = T.text
+        else:
+            fg = T.dim
+        self.create_text(20, self.ch / 2, text=self._icon, fill=T.accent if self._active else T.dim,
+                         anchor="w", font=(T.f_icon, 13))
+        self.create_text(46, self.ch / 2, text=self._text, fill=fg, anchor="w",
+                         font=(T.f_ui, 10))
+
+
+class LevelMeter(tk.Canvas):
+    def __init__(self, master, width=360, height=8, bg=T.surface):
+        super().__init__(master, width=width, height=height, bg=bg,
+                         highlightthickness=0, bd=0)
+        self.cw, self.ch = width, height
+        self._v = 0.0
+        self.bind("<Configure>", self._on_resize)
+        self._draw()
+
+    def _on_resize(self, e):
+        self.cw = e.width
+        self._draw()
+
+    def set(self, v):
+        self._v = max(0.0, min(1.0, v * 3.2))     # 视觉放大，正常音量约 0.2-0.4
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        round_rect(self, 0, 0, self.cw, self.ch, self.ch / 2, fill=T.surface3, outline="")
+        if self._v > 0.002:
+            color = T.green if self._v < 0.72 else (T.amber if self._v < 0.9 else T.red)
+            round_rect(self, 0, 0, max(self.ch, self.cw * self._v), self.ch, self.ch / 2,
+                       fill=color, outline="")
+
+
+class Switch(tk.Canvas):
+    def __init__(self, master, value=True, command=None, bg=T.surface, width=40, height=22):
+        super().__init__(master, width=width, height=height, bg=bg,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._val, self._cmd, self.cw, self.ch = value, command, width, height
+        self.bind("<Button-1>", self._toggle)
+        self._draw()
+
+    def _toggle(self, _=None):
+        self._val = not self._val
+        self._draw()
+        if self._cmd:
+            self._cmd(self._val)
+
+    def get(self):
+        return self._val
+
+    def set(self, v):
+        self._val = bool(v)
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        w, h = self.cw, self.ch
+        track = T.accent if self._val else T.surface3
+        round_rect(self, 0, 2, w, h - 2, (h - 4) / 2, fill=track, outline="")
+        cx = w - h / 2 if self._val else h / 2
+        self.create_oval(cx - (h - 6) / 2, 3, cx + (h - 6) / 2, h - 3, fill="#FFFFFF", outline="")
+
+
+class ThinScroll(tk.Canvas):
+    """8px 细滚动条，比 ttk 默认那条亮杠好看得多。"""
+
+    def __init__(self, master, widget, width=8, bg=T.surface):
+        super().__init__(master, width=width, bg=bg, highlightthickness=0, bd=0)
+        self.cw, self.ch = width, 1
+        self.first, self.last = 0.0, 1.0
+        self._drag = False
+        self.widget = widget
+        widget.configure(yscrollcommand=self._on_scroll)
+        self.bind("<Configure>", self._on_cfg)
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag_to)
+        self.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", False))
+
+    def _on_cfg(self, e):
+        self.ch = max(e.height, 1)
+        self._draw()
+
+    def _on_scroll(self, first, last):
+        self.first, self.last = float(first), float(last)
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        if self.last - self.first >= 0.999:
+            return
+        y1 = self.first * self.ch
+        y2 = self.last * self.ch
+        r = (self.cw - 2) / 2
+        round_rect(self, 1, max(1, y1), self.cw - 1, min(self.ch - 1, y2),
+                   r, fill=T.surface3, outline="")
+
+    def _press(self, e):
+        self._drag = True
+        self._jump(e.y)
+
+    def _drag_to(self, e):
+        if self._drag:
+            self._jump(e.y)
+
+    def _jump(self, y):
+        span = self.last - self.first
+        frac = max(0.0, min(1.0, y / max(self.ch, 1))) - span / 2
+        self.widget.yview_moveto(max(0.0, min(1.0 - span, frac)))
+
+
+class Progress(tk.Canvas):
+    def __init__(self, master, width=240, height=6, bg=T.surface):
+        super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0)
+        self.cw, self.ch = width, height
+        self._v = 0
+        self._draw()
+
+    def set(self, v):
+        self._v = max(0, min(100, int(v)))
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        self.create_rectangle(0, 0, self.cw, self.ch, fill=T.surface2, outline="")
+        w = int(self.cw * self._v / 100)
+        if w > 0:
+            self.create_rectangle(0, 0, w, self.ch, fill=T.accent, outline="")
+
+
+class Card(tk.Frame):
+    def __init__(self, master, title=None, hint=None, padding=16):
+        super().__init__(master, bg=T.surface, highlightbackground=T.border,
+                         highlightthickness=1, bd=0)
+        self.inner = tk.Frame(self, bg=T.surface)
+        self.inner.pack(fill="both", expand=True, padx=padding, pady=padding)
+        if title:
+            head = tk.Frame(self.inner, bg=T.surface)
+            head.pack(fill="x", pady=(0, 12))
+            tk.Label(head, text=title, bg=T.surface, fg=T.text,
+                     font=(T.f_ui, 11, "bold")).pack(side="left")
+            if hint:
+                tk.Label(head, text=hint, bg=T.surface, fg=T.dim2,
+                         font=(T.f_ui, 9)).pack(side="right")
+
+
+class Toast(tk.Frame):
+    """右下角轻提示，2.6 秒自动消失。"""
+
+    def __init__(self, master):
+        super().__init__(master, bg=T.surface2, highlightbackground=T.border,
+                         highlightthickness=1, bd=0)
+        self._label = tk.Label(self, text="", bg=T.surface2, fg=T.text,
+                               font=(T.f_ui, 10), padx=16, pady=10)
+        self._label.pack()
+        self._job = None
+
+    def show(self, text, kind="ok"):
+        color = {"ok": T.green, "warn": T.amber, "err": T.red}.get(kind, T.text)
+        self._label.configure(text=text, fg=color)
+        self.place(relx=1.0, rely=1.0, x=-20, y=-20, anchor="se")
+        self.lift()
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(2800, self.hide)
+
+    def hide(self):
+        self.place_forget()
