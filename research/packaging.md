@@ -34,3 +34,19 @@ pyinstaller --noconfirm --windowed --name "LQA Studio" \
 ## 建议
 - 用 one-dir 而非 one-file（DLL 太重，one-file 启动慢 + 杀软误报）。
 - 体积若不可接受，研究换 ctranslate2 CPU-only wheel 或裁剪 cudnn（未验）。
+
+## 实际打包结果（2026-11-21 实测）
+- 产物：`dist/LQA Studio/LQA Studio.exe`（26MB）+ `_internal/`（255MB），合计 281MB。
+- 成功启动（18 秒无崩溃），`--shot-once` 截图正确落在 exe 旁 `captures/screens/`。
+- 修复：`HERE` 加 `sys.frozen` 判断，frozen 时取 `sys.executable` 目录，产物/设置落在 exe 旁而非 `_internal`。
+- 体积优化：`--exclude-module jedi parso IPython pandas matplotlib pygame`，省约 74MB。
+- 实际命令（最终版）：
+```
+python -m PyInstaller --noconfirm --windowed --name "LQA Studio" --log-level WARN \
+  --collect-all ctranslate2 --collect-data faster_whisper \
+  --collect-submodules faster_whisper --collect-all tokenizers \
+  --hidden-import cffi --hidden-import _cffi_backend \
+  --exclude-module jedi --exclude-module parso --exclude-module IPython \
+  --exclude-module pandas --exclude-module matplotlib --exclude-module pygame \
+  lqa_studio.py
+```

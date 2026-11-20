@@ -13,9 +13,9 @@
 - [x] 语言包查询页：读 langpack.db，按 key/中英模糊搜索（只读）
 - [x] 飞书 Buglist 回填：截图页选中截图+填行号一键插图（工具供测试员调用）
 - [x] 录音端点选择：枚举 loopback 端点下拉框，可指定录哪个输出设备
+- [x] 打包 exe：one-dir 产物 281MB，产物/设置落 exe 旁，已启动验证
 
 ## 待做（按优先级）
-- [ ] 打包 exe（PyInstaller，已调研：ctranslate2 DLL + cudnn 体积炸弹，见 research/packaging.md）
 - [ ] 1319 行单文件模块化拆分
 
 ## 产品设计备忘
