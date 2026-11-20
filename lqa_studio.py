@@ -808,6 +808,8 @@ class Studio:
                     self.lb_atimer.configure(text="%02d:%02d" % (val // 60, val % 60))
                 elif kind == "vtime":
                     self.lb_vtimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+                elif kind == "vsize":
+                    self.lb_vpath.configure(text="%s · %s" % (os.path.basename(self.video_path), val))
                 elif kind == "log_a":
                     self._append(self.txt_a, val)
                 elif kind == "log_v":
@@ -1475,6 +1477,10 @@ class Studio:
     def _vtick(self):
         while self.video and self.video.poll() is None:
             self.q.put(("vtime", time.time() - self.video_t0))
+            try:
+                self.q.put(("vsize", human_size(os.path.getsize(self.video_path))))
+            except Exception:
+                pass
             time.sleep(0.4)
         self.q.put(("vtime", 0))
 
