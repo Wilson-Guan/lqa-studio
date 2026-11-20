@@ -508,6 +508,12 @@ class Studio:
         self._build()
         self.root.after(80, self._pump)
         self.select("shot")
+        try:
+            threading.Thread(target=run_global_hotkeys,
+                             args=(lambda i: self.q.put(("hotkey", i)),),
+                             daemon=True).start()
+        except Exception:
+            pass
 
     # ---------- 目录 ----------
     def _dirs(self):
@@ -865,10 +871,15 @@ class Studio:
                      ("F5", "开始 / 停止 录音"),
                      ("F6", "开始 / 停止 录屏"),
                      ("F7", "全屏截图"),
-                     ("Esc", "取消区域截图")):
+                     ("Esc", "取消区域截图"),
+                     ("Ctrl+Alt+S", "全局：全屏截图（窗口失焦也可用）"),
+                     ("Ctrl+Alt+A", "全局：区域截图"),
+                     ("Ctrl+Alt+T", "全局：延时截图"),
+                     ("Ctrl+Alt+R", "全局：开始/停止录音"),
+                     ("Ctrl+Alt+V", "全局：开始/停止录屏")):
             row = tk.Frame(c2.inner, bg=T.surface)
             row.pack(fill="x", pady=2)
-            tk.Label(row, text=k, width=10, anchor="w", bg=T.surface, fg=T.accent,
+            tk.Label(row, text=k, width=14, anchor="w", bg=T.surface, fg=T.accent,
                      font=(T.f_num, 9)).pack(side="left")
             tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self._bind_keys()
@@ -896,6 +907,18 @@ class Studio:
         self.root.bind("<F8>", lambda e: self.select("settings"))
         self.root.bind("<F9>", lambda e: self.select("about"))
 
+    def _on_hotkey(self, i):
+        if i == 1:
+            self.shot_full()
+        elif i == 2:
+            self.shot_region()
+        elif i == 3:
+            self.shot_delay()
+        elif i == 4:
+            self.toggle_audio()
+        elif i == 5:
+            self.toggle_video()
+
     # ---------- 通用 ----------
     def status(self, s):
         self.lb_status.configure(text=s)
@@ -918,6 +941,8 @@ class Studio:
                     self._append(self.txt_t, val)
                 elif kind == "status":
                     self.status(val)
+                elif kind == "hotkey":
+                    self._on_hotkey(val)
                 elif kind == "toast":
                     self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
         except queue.Empty:
@@ -1325,6 +1350,39 @@ class Studio:
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
+
+
+# --------------------------------------------------------------------------- 全局热键
+HOTKEY_BINDINGS = (
+    (1, 0x2 | 0x1, 0x53),  # Ctrl+Alt+S  全屏截图
+    (2, 0x2 | 0x1, 0x41),  # Ctrl+Alt+A  区域截图
+    (3, 0x2 | 0x1, 0x54),  # Ctrl+Alt+T  延时截图
+    (4, 0x2 | 0x1, 0x52),  # Ctrl+Alt+R  开始/停止录音
+    (5, 0x2 | 0x1, 0x56),  # Ctrl+Alt+V  开始/停止录屏
+)
+
+
+def run_global_hotkeys(on_hotkey):
+    """后台线程注册系统级热键（窗口失焦也可触发）。返回成功注册数。"""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    msg = wintypes.MSG()
+    user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
+    ok = 0
+    for hot_id, mods, vk in HOTKEY_BINDINGS:
+        try:
+            if user32.RegisterHotKey(None, hot_id, mods | 0x4000, vk):
+                ok += 1
+        except Exception:
+            pass
+    WM_HOTKEY = 0x0312
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        if msg.message == WM_HOTKEY:
+            try:
+                on_hotkey(msg.wParam)
+            except Exception:
+                pass
 
 
 def main():
