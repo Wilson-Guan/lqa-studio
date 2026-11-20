@@ -1,0 +1,118 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""批量把本地图片嵌进飞书表格单元格（Buglist 的 I 列 / 截图列）。
+
+为什么不用插件：xd-feishu 插件只有「读浮动图」两个只读接口，没有单元格插图；
+本机 lark-cli 的 `sheets +cells-set-image` 才有。lark-cli 已以「管威」user 身份授权，
+能直接读写 Txj2sKJY3hnzExtP0HTcpei9npd。
+
+用法:
+    python 批量插图.py mapping.tsv                # 每行: 行号<TAB>图片绝对路径
+    python 批量插图.py mapping.tsv --dry-run      # 只打印将要做什么
+    python 批量插图.py mapping.tsv --verify       # 写完整格回读确认 embed-image
+
+mapping.tsv 例:
+    95	D:\\shot\\a.png
+    96	D:\\shot\\b.png
+
+实测（2026-11-19）:
+- 单格插图 ~0.7-1.5 s，插图后单元格里是 embed-image，宽度高度按原图记（不再缩放）。
+- 清除用  lark-cli sheets +cells-clear --scope content --yes --range I95:I97
+  （+cells-set 写空字符串会留一个空串，不是真清空）。
+- 行高是 auto（1:360），插大图不会把行撑高，和主人原有 80-84 行的图表现一致。
+"""
+import subprocess
+import sys
+import json
+import os
+
+TOKEN = "Txj2sKJY3hnzExtP0HTcpei9npd"
+SHEET = "dRvwfm"
+COL = "I"
+
+
+def run(args):
+    # Windows 下 lark-cli 只有 .cmd 垫片，subprocess 直接找 exe 会 WinError 2，走 shell
+    cmd = "lark-cli " + " ".join('"%s"' % a if (" " in a or "\\" in a) else a for a in args)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", shell=True)
+    try:
+        return json.loads(p.stdout)
+    except Exception:
+        return {"ok": False, "raw": (p.stdout or "") + (p.stderr or "")}
+
+
+def set_image(row, path):
+    # lark-cli 只收「当前目录内的相对路径」，绝对路径会被拒（--file must be a relative path）
+    rel = os.path.relpath(path, os.getcwd()).replace("\\", "/")
+    if rel.startswith(".."):
+        return {"ok": False, "error": {"message": "图片不在当前工作目录内，lark-cli 会拒：%s" % path}}
+    return run([
+        "sheets", "+cells-set-image", "--as", "user",
+        "--spreadsheet-token", TOKEN, "--sheet-id", SHEET,
+        "--range", "%s%d" % (COL, row), "--image", rel,
+    ])
+
+
+def verify(row):
+    r = run([
+        "sheets", "+cells-get", "--as", "user",
+        "--spreadsheet-token", TOKEN, "--sheet-id", SHEET,
+        "--range", "%s%d:%s%d" % (COL, row, COL, row),
+    ])
+    try:
+        cell = r["data"]["ranges"][0]["cells"][0][0]
+        rt = cell.get("rich_text") or []
+        return any(seg.get("type") == "embed-image" for seg in rt)
+    except Exception:
+        return False
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 1
+    path = sys.argv[1]
+    dry = "--dry-run" in sys.argv
+    do_verify = "--verify" in sys.argv
+
+    items = []
+    with open(path, encoding="utf-8-sig") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                print("跳过格式不对的行: %r" % line)
+                continue
+            items.append((int(parts[0].strip()), parts[1].strip()))
+
+    print("共 %d 格" % len(items))
+    ok_rows, bad_rows = [], []
+    for row, img in items:
+        if dry:
+            print("[dry] %s%d <- %s" % (COL, row, img))
+            continue
+        r = set_image(row, img)
+        if r.get("ok"):
+            ok_rows.append(row)
+            print("OK   %s%d <- %s (%s)" % (COL, row, img.split("\\")[-1], r["data"].get("file_token", "")))
+        else:
+            bad_rows.append((row, r))
+            print("FAIL %s%d <- %s :: %s" % (COL, row, img, json.dumps(r.get("error", r), ensure_ascii=False)[:200]))
+
+    if dry:
+        return 0
+
+    if do_verify:
+        miss = [row for row in ok_rows if not verify(row)]
+        print("回读: %d/%d 格确认有图" % (len(ok_rows) - len(miss), len(ok_rows)))
+        if miss:
+            print("回读不到图的行: %s" % miss)
+
+    print("成功 %d，失败 %d" % (len(ok_rows), len(bad_rows)))
+    return 0 if not bad_rows else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

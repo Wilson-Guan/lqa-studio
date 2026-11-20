@@ -1,5 +1,8 @@
 node_modules/
 tmp/
+__pycache__/
+*.pyc
+captures/
 .DS_Store
 *.log
 *.zip

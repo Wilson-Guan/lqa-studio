@@ -1,0 +1,1319 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""LQA Studio —— 截图 / 录音 / 录屏 / 离线转写，一体化本地工具箱。
+
+设计目标：不像脚本，像一个正经软件。深色主题、侧边导航、卡片式布局、
+自绘控件（圆角按钮 / 开关 / 电平条 / 轻提示），设置持久化到 settings.json。
+
+全部本地运行；输出默认落在本目录 captures/ 下。
+"""
+import io
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+import wave
+
+import numpy as np
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import ttk, filedialog
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP_NAME = "LQA Studio"
+APP_VER = "1.0.0"
+SETTINGS_PATH = os.path.join(HERE, "settings.json")
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+FFMPEG = "ffmpeg"
+SR = 48000
+
+
+# --------------------------------------------------------------------------- 主题
+class T:
+    bg = "#0E1116"
+    surface = "#151A21"
+    surface2 = "#1B2230"
+    surface3 = "#212B3A"
+    border = "#242C39"
+    text = "#E9EDF4"
+    dim = "#8B95A7"
+    dim2 = "#616C7D"
+    accent = "#4C8DFF"
+    accent_soft = "#1A2740"
+    green = "#37D399"
+    red = "#FF5F6D"
+    amber = "#F5A524"
+
+    f_ui = "Microsoft YaHei UI"
+    f_num = "Cascadia Code"
+    f_icon = "Segoe MDL2 Assets"
+
+
+# MDL2 图标码位
+I_SHOT = "\uE722"
+I_MIC = "\uE720"
+I_VIDEO = "\uE714"
+I_DOC = "\uE8A5"
+I_GEAR = "\uE713"
+I_INFO = "\uE946"
+I_COPY = "\uE8C8"
+I_FOLDER = "\uE838"
+I_PLAY = "\uE768"
+I_STOP = "\uE71A"
+
+
+def default_settings():
+    return {
+        "model": "medium",
+        "lang": "en",
+        "out_root": os.path.join(HERE, "captures"),
+        "video_w": 2560,
+        "video_h": 1440,
+        "fps": 30,
+    }
+
+
+def load_settings():
+    s = default_settings()
+    try:
+        with io.open(SETTINGS_PATH, encoding="utf-8") as fh:
+            s.update(json.load(fh))
+    except Exception:
+        pass
+    return s
+
+
+def save_settings(s):
+    try:
+        with io.open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
+            json.dump(s, fh, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# --------------------------------------------------------------------------- 小工具
+def decode_16k(path):
+    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
+                          "-f", "f32le", "-"], capture_output=True).stdout
+    return np.frombuffer(raw, dtype="float32")
+
+
+def virtual_screen():
+    import ctypes
+    u = ctypes.windll.user32
+    return (u.GetSystemMetrics(76), u.GetSystemMetrics(77),
+            u.GetSystemMetrics(78), u.GetSystemMetrics(79))
+
+
+def grab_all():
+    from PIL import ImageGrab
+    return ImageGrab.grab(all_screens=True)
+
+
+def copy_image(img):
+    try:
+        import win32clipboard
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "BMP")
+        win32clipboard.OpenClipboard()
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardData(win32clipboard.CF_DIB, buf.getvalue()[14:])
+        win32clipboard.CloseClipboard()
+        return True
+    except Exception:
+        return False
+
+
+def copy_text(s):
+    try:
+        import win32clipboard
+        win32clipboard.OpenClipboard()
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(s)
+        win32clipboard.CloseClipboard()
+        return True
+    except Exception:
+        return False
+
+
+def clean_path(text):
+    """资源管理器「复制为路径」会带双引号，去空白、去引号、展开 ~。"""
+    if not text:
+        return ""
+    p = text.strip().strip('"').strip("'").strip()
+    if p.startswith("file:///"):
+        p = p[8:].replace("/", "\\")
+    return os.path.expanduser(p)
+
+
+def shorten(path, maxlen=58):
+    if not path or len(path) <= maxlen:
+        return path or ""
+    head = maxlen // 3
+    tail = maxlen - head - 3
+    return path[:head] + "..." + path[-tail:]
+
+
+def dark_titlebar(root):
+    """Win10/11 深色标题栏，让窗口和深色界面连成一体。"""
+    try:
+        import ctypes
+        root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        for attr in (20, 19):
+            val = ctypes.c_int(1)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
+                break
+    except Exception:
+        pass
+
+
+def round_rect(cv, x1, y1, x2, y2, r, **kw):
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return cv.create_polygon(pts, smooth=True, **kw)
+
+
+# --------------------------------------------------------------------------- 自绘控件
+class Button(tk.Canvas):
+    """圆角按钮，canvas 自绘，支持 hover / press / disabled。"""
+
+    KINDS = {
+        "primary": (T.accent, "#6BA1FF", "#3B78E0", "#F2F7FF"),
+        "secondary": (T.surface2, T.surface3, "#161C26", T.text),
+        "ghost": (T.surface, T.surface2, "#10151C", T.dim),
+        "danger": ("#3A1D24", "#4A2530", "#2C1519", "#FF8891"),
+        "success": ("#14352A", "#1A4536", "#0F2A21", "#6FE3B4"),
+    }
+
+    def __init__(self, master, text="", kind="primary", command=None,
+                 width=120, height=36, radius=9, icon=None, font_size=10):
+        super().__init__(master, width=width, height=height, bg=T.surface,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._text, self._kind, self._cmd = text, kind, command
+        self.cw, self.ch, self.cr = width, height, radius
+        self._icon, self._fs = icon, font_size
+        self._state = "normal"
+        self.chover = False
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self._draw()
+
+    def set_bg(self, color):
+        self.configure(bg=color)
+        self._draw()
+
+    def _colors(self):
+        base, hov, press, fg = self.KINDS[self._kind]
+        if self._state == "disabled":
+            return T.surface2, T.surface2, T.surface2, T.dim2
+        if self._state == "pressed":
+            return press, press, press, fg
+        return (hov if self.chover else base), hov, press, fg
+
+    def _draw(self):
+        self.delete("all")
+        bg = self._colors()[0]
+        round_rect(self, 1, 1, self.cw - 1, self.ch - 1, self.cr, fill=bg,
+                   outline=T.border if self._kind in ("secondary", "ghost") else bg)
+        fg = self._colors()[3]
+        txt = self._text
+        cy = self.ch / 2
+        if self._icon:
+            self.create_text(16, cy, text=self._icon, fill=fg, anchor="w",
+                             font=(T.f_icon, self._fs + 1))
+            self.create_text(38, cy, text=txt, fill=fg, anchor="w",
+                             font=(T.f_ui, self._fs))
+        else:
+            self.create_text(self.cw / 2, cy, text=txt, fill=fg,
+                             font=(T.f_ui, self._fs))
+
+    def _on_enter(self, _):
+        if self._state == "normal":
+            self.chover = True
+            self._draw()
+
+    def _on_leave(self, _):
+        self.chover = False
+        self._draw()
+
+    def _on_press(self, _):
+        if self._state == "normal":
+            self._state = "pressed"
+            self._draw()
+
+    def _on_release(self, _):
+        if self._state == "pressed":
+            self._state = "normal"
+            self._draw()
+            if self._cmd:
+                self._cmd()
+
+    def configure_state(self, state):
+        self._state = state
+        self.configure(cursor="hand2" if state == "normal" else "arrow")
+        self._draw()
+
+
+class NavItem(tk.Canvas):
+    def __init__(self, master, icon, text, command, width=180, height=40):
+        super().__init__(master, width=width, height=height, bg=T.bg,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._icon, self._text, self._cmd = icon, text, command
+        self.cw, self.ch = width, height
+        self._active = False
+        self.chover = False
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self.bind("<Button-1>", lambda e: self._cmd())
+        self._draw()
+
+    def _set_hover(self, v):
+        self.chover = v
+        self._draw()
+
+    def set_active(self, v):
+        self._active = v
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        if self._active:
+            round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.accent_soft, outline=T.accent_soft)
+            self.create_rectangle(0, 10, 3, self.ch - 10, fill=T.accent, outline="")
+            fg = T.text
+        elif self.chover:
+            round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.surface, outline=T.surface)
+            fg = T.text
+        else:
+            fg = T.dim
+        self.create_text(20, self.ch / 2, text=self._icon, fill=T.accent if self._active else T.dim,
+                         anchor="w", font=(T.f_icon, 13))
+        self.create_text(46, self.ch / 2, text=self._text, fill=fg, anchor="w",
+                         font=(T.f_ui, 10))
+
+
+class LevelMeter(tk.Canvas):
+    def __init__(self, master, width=360, height=8, bg=T.surface):
+        super().__init__(master, width=width, height=height, bg=bg,
+                         highlightthickness=0, bd=0)
+        self.cw, self.ch = width, height
+        self._v = 0.0
+        self.bind("<Configure>", self._on_resize)
+        self._draw()
+
+    def _on_resize(self, e):
+        self.cw = e.width
+        self._draw()
+
+    def set(self, v):
+        self._v = max(0.0, min(1.0, v * 3.2))     # 视觉放大，正常音量约 0.2-0.4
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        round_rect(self, 0, 0, self.cw, self.ch, self.ch / 2, fill=T.surface3, outline="")
+        if self._v > 0.002:
+            color = T.green if self._v < 0.72 else (T.amber if self._v < 0.9 else T.red)
+            round_rect(self, 0, 0, max(self.ch, self.cw * self._v), self.ch, self.ch / 2,
+                       fill=color, outline="")
+
+
+class Switch(tk.Canvas):
+    def __init__(self, master, value=True, command=None, bg=T.surface, width=40, height=22):
+        super().__init__(master, width=width, height=height, bg=bg,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self._val, self._cmd, self.cw, self.ch = value, command, width, height
+        self.bind("<Button-1>", self._toggle)
+        self._draw()
+
+    def _toggle(self, _=None):
+        self._val = not self._val
+        self._draw()
+        if self._cmd:
+            self._cmd(self._val)
+
+    def get(self):
+        return self._val
+
+    def set(self, v):
+        self._val = bool(v)
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        w, h = self.cw, self.ch
+        track = T.accent if self._val else T.surface3
+        round_rect(self, 0, 2, w, h - 2, (h - 4) / 2, fill=track, outline="")
+        cx = w - h / 2 if self._val else h / 2
+        self.create_oval(cx - (h - 6) / 2, 3, cx + (h - 6) / 2, h - 3, fill="#FFFFFF", outline="")
+
+
+class ThinScroll(tk.Canvas):
+    """8px 细滚动条，比 ttk 默认那条亮杠好看得多。"""
+
+    def __init__(self, master, widget, width=8, bg=T.surface):
+        super().__init__(master, width=width, bg=bg, highlightthickness=0, bd=0)
+        self.cw, self.ch = width, 1
+        self.first, self.last = 0.0, 1.0
+        self._drag = False
+        self.widget = widget
+        widget.configure(yscrollcommand=self._on_scroll)
+        self.bind("<Configure>", self._on_cfg)
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag_to)
+        self.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", False))
+
+    def _on_cfg(self, e):
+        self.ch = max(e.height, 1)
+        self._draw()
+
+    def _on_scroll(self, first, last):
+        self.first, self.last = float(first), float(last)
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        if self.last - self.first >= 0.999:
+            return
+        y1 = self.first * self.ch
+        y2 = self.last * self.ch
+        r = (self.cw - 2) / 2
+        round_rect(self, 1, max(1, y1), self.cw - 1, min(self.ch - 1, y2),
+                   r, fill=T.surface3, outline="")
+
+    def _press(self, e):
+        self._drag = True
+        self._jump(e.y)
+
+    def _drag_to(self, e):
+        if self._drag:
+            self._jump(e.y)
+
+    def _jump(self, y):
+        span = self.last - self.first
+        frac = max(0.0, min(1.0, y / max(self.ch, 1))) - span / 2
+        self.widget.yview_moveto(max(0.0, min(1.0 - span, frac)))
+
+
+class Card(tk.Frame):
+    def __init__(self, master, title=None, hint=None, padding=16):
+        super().__init__(master, bg=T.surface, highlightbackground=T.border,
+                         highlightthickness=1, bd=0)
+        self.inner = tk.Frame(self, bg=T.surface)
+        self.inner.pack(fill="both", expand=True, padx=padding, pady=padding)
+        if title:
+            head = tk.Frame(self.inner, bg=T.surface)
+            head.pack(fill="x", pady=(0, 12))
+            tk.Label(head, text=title, bg=T.surface, fg=T.text,
+                     font=(T.f_ui, 11, "bold")).pack(side="left")
+            if hint:
+                tk.Label(head, text=hint, bg=T.surface, fg=T.dim2,
+                         font=(T.f_ui, 9)).pack(side="right")
+
+
+class Toast(tk.Frame):
+    """右下角轻提示，2.6 秒自动消失。"""
+
+    def __init__(self, master):
+        super().__init__(master, bg=T.surface2, highlightbackground=T.border,
+                         highlightthickness=1, bd=0)
+        self._label = tk.Label(self, text="", bg=T.surface2, fg=T.text,
+                               font=(T.f_ui, 10), padx=16, pady=10)
+        self._label.pack()
+        self._job = None
+
+    def show(self, text, kind="ok"):
+        color = {"ok": T.green, "warn": T.amber, "err": T.red}.get(kind, T.text)
+        self._label.configure(text=text, fg=color)
+        self.place(relx=1.0, rely=1.0, x=-20, y=-20, anchor="se")
+        self.lift()
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(2800, self.hide)
+
+    def hide(self):
+        self.place_forget()
+
+
+# --------------------------------------------------------------------------- 采集后端
+class AudioCapture:
+    def __init__(self, on_level, on_tick):
+        self.on_level, self.on_tick = on_level, on_tick
+        self.stop_evt = threading.Event()
+        self.thread = None
+        self.path = None
+        self.capturing = False
+        self.device_name = ""
+
+    def start(self, path):
+        import soundcard as sc
+        self.path = path
+        self.stop_evt.clear()
+        self.capturing = True
+        spk = sc.default_speaker()
+        self.device_name = spk.name
+        mic = sc.get_microphone(id=str(spk.id), include_loopback=True)
+
+        def run():
+            chunks, t0 = [], time.time()
+            with mic.recorder(samplerate=SR, channels=2) as rec:
+                while not self.stop_evt.is_set():
+                    d = rec.record(numframes=4800)
+                    chunks.append(d)
+                    self.on_level(float(np.abs(d).max()))
+                    self.on_tick(time.time() - t0)
+            data = np.concatenate(chunks) if chunks else np.zeros((0, 2), "float32")
+            pcm = (np.clip(data, -1, 1) * 32767).astype("<i2")
+            with wave.open(self.path, "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(SR)
+                w.writeframes(pcm.tobytes())
+            self.capturing = False
+
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+        return self.device_name
+
+    def stop(self, timeout=15):
+        self.stop_evt.set()
+        if self.thread:
+            self.thread.join(timeout=timeout)
+
+
+# --------------------------------------------------------------------------- 主应用
+class Studio:
+    def __init__(self, root):
+        self.root = root
+        self.st = load_settings()
+        self.q = queue.Queue()
+        self.cap = None
+        self.cap_path = None
+        self.video = None
+        self.video_path = None
+        self.video_t0 = None
+        self._thumb = None
+        self.pages = {}
+        self.nav = {}
+        self.cur = None
+
+        self._dirs()
+        self._build()
+        self.root.after(80, self._pump)
+        self.select("shot")
+
+    # ---------- 目录 ----------
+    def _dirs(self):
+        root = self.st.get("out_root") or os.path.join(HERE, "captures")
+        self.out_shot = os.path.join(root, "screens")
+        self.out_audio = os.path.join(root, "audio")
+        self.out_screen = os.path.join(root, "screen")
+        for d in (self.out_shot, self.out_audio, self.out_screen):
+            os.makedirs(d, exist_ok=True)
+
+    # ---------- 框架 ----------
+    def _build(self):
+        self.root.title(APP_NAME)
+        self.root.geometry("1000x680")
+        self.root.minsize(900, 620)
+        self.root.configure(bg=T.bg)
+
+        body = tk.Frame(self.root, bg=T.bg)
+        body.pack(fill="both", expand=True)
+
+        # 左侧导航
+        rail = tk.Frame(body, bg=T.bg, width=212)
+        rail.pack(side="left", fill="y")
+        rail.pack_propagate(False)
+
+        logo = tk.Frame(rail, bg=T.bg)
+        logo.pack(fill="x", padx=18, pady=(20, 22))
+        badge = tk.Canvas(logo, width=34, height=34, bg=T.bg, highlightthickness=0)
+        badge.pack(side="left")
+        round_rect(badge, 1, 1, 33, 33, 9, fill=T.accent, outline="")
+        badge.create_text(17, 17, text="L", fill="#08101E", font=(T.f_num, 14, "bold"))
+        box = tk.Frame(logo, bg=T.bg)
+        box.pack(side="left", padx=10)
+        tk.Label(box, text=APP_NAME, bg=T.bg, fg=T.text,
+                 font=(T.f_ui, 11, "bold")).pack(anchor="w")
+        tk.Label(box, text="Capture · Record · Transcribe", bg=T.bg, fg=T.dim2,
+                 font=(T.f_ui, 7)).pack(anchor="w")
+
+        for key, icon, label in (("shot", I_SHOT, "截图"), ("audio", I_MIC, "录音"),
+                                 ("screen", I_VIDEO, "录屏"), ("text", I_DOC, "转写")):
+            item = NavItem(rail, icon, label, lambda k=key: self.select(k))
+            item.pack(padx=16, pady=2)
+            self.nav[key] = item
+
+        tk.Frame(rail, bg=T.border, height=1).pack(fill="x", padx=18, pady=12)
+
+        for key, icon, label in (("settings", I_GEAR, "设置"), ("about", I_INFO, "关于")):
+            item = NavItem(rail, icon, label, lambda k=key: self.select(k))
+            item.pack(padx=16, pady=2)
+            self.nav[key] = item
+
+        tk.Label(rail, text="v%s" % APP_VER, bg=T.bg, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="bottom", pady=14)
+
+        # 右侧
+        right = tk.Frame(body, bg=T.bg)
+        right.pack(side="left", fill="both", expand=True)
+
+        head = tk.Frame(right, bg=T.bg, height=64)
+        head.pack(fill="x", padx=(0, 22), pady=(16, 0))
+        head.pack_propagate(False)
+        self.lb_title = tk.Label(head, text="", bg=T.bg, fg=T.text,
+                                 font=(T.f_ui, 16, "bold"))
+        self.lb_title.pack(side="left", padx=(4, 0))
+        self.lb_sub = tk.Label(head, text="", bg=T.bg, fg=T.dim,
+                               font=(T.f_ui, 9))
+        self.lb_sub.pack(side="left", padx=12, pady=(8, 0))
+
+        self.host = tk.Frame(right, bg=T.bg)
+        self.host.pack(fill="both", expand=True, padx=(0, 22), pady=(6, 0))
+
+        bar = tk.Frame(right, bg=T.bg, height=34)
+        bar.pack(fill="x", padx=(0, 22), pady=(0, 10))
+        bar.pack_propagate(False)
+        self.lb_status = tk.Label(bar, text="就绪", bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_status.pack(side="left", padx=4)
+        self.lb_out = tk.Label(bar, text="", bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_out.pack(side="right", padx=4)
+        self.lb_out.configure(text="输出  " + shorten(self.st.get("out_root"), 46))
+
+        self.toast = Toast(self.root)
+
+        self._page_shot()
+        self._page_audio()
+        self._page_screen()
+        self._page_text()
+        self._page_settings()
+        self._page_about()
+
+    # ---------- 页面切换 ----------
+    META = {
+        "shot": ("截图", "全屏 / 区域 / 延时，存 PNG 并复制到剪贴板"),
+        "audio": ("录音", "抓系统声音，停止后自动切段并转写"),
+        "screen": ("录屏", "录桌面画面，可同时抓声音并合流"),
+        "text": ("转写", "对已有音频/视频做离线转写"),
+        "settings": ("设置", "模型、语种与输出位置"),
+        "about": ("关于", "版本信息与快捷键"),
+    }
+
+    def select(self, key):
+        if self.cur == key:
+            return
+        for k, item in self.nav.items():
+            item.set_active(k == key)
+        self.cur = key
+        for p in self.pages.values():
+            p.pack_forget()
+        self.pages[key].pack(fill="both", expand=True)
+        title, sub = self.META[key]
+        self.lb_title.configure(text=title)
+        self.lb_sub.configure(text=sub)
+
+    # ---------- 截图页 ----------
+    def _page_shot(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["shot"] = p
+
+        c1 = Card(p, "抓取方式")
+        c1.pack(fill="x")
+        row = tk.Frame(c1.inner, bg=T.surface)
+        row.pack(fill="x")
+        Button(row, "全屏截图", "primary", self.shot_full, width=130, icon=I_SHOT).pack(side="left")
+        Button(row, "区域截图", "secondary", self.shot_region, width=130).pack(side="left", padx=10)
+        Button(row, "3 秒延时", "ghost", self.shot_delay, width=110).pack(side="left")
+        self.sw_after = Switch(row, True, bg=T.surface)
+        self.sw_after.pack(side="left", padx=(18, 6))
+        tk.Label(row, text="存完自动复制", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+
+        c2 = Card(p, "预览", "最近一张")
+        c2.pack(fill="both", expand=True, pady=10)
+        self.shot_prev = tk.Label(c2.inner, text="还没有截图\n\n点上面的按钮抓一张",
+                                  bg=T.surface2, fg=T.dim2, font=(T.f_ui, 10))
+        self.shot_prev.pack(fill="both", expand=True)
+
+        foot = tk.Frame(c2.inner, bg=T.surface)
+        foot.pack(fill="x", pady=(10, 0))
+        self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, 9))
+        self.lb_shot.pack(side="left")
+        Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_shot),
+               width=104, icon=I_FOLDER, height=32).pack(side="right")
+
+    # ---------- 录音页 ----------
+    def _page_audio(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["audio"] = p
+
+        left = Card(p, "录制")
+        left.pack(side="left", fill="y")
+        mid = tk.Frame(left.inner, bg=T.surface)
+        mid.pack(expand=True)
+        self.btn_rec = tk.Canvas(mid, width=104, height=104, bg=T.surface,
+                                 highlightthickness=0, cursor="hand2")
+        self.btn_rec.pack(pady=(6, 8))
+        self.btn_rec.bind("<Button-1>", lambda e: self.toggle_audio())
+        self._draw_rec_button(False)
+
+        self.lb_atimer = tk.Label(mid, text="00:00", bg=T.surface, fg=T.text,
+                                  font=(T.f_num, 20, "bold"))
+        self.lb_atimer.pack()
+        tk.Label(mid, text="点击圆钮开始 / 停止", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(pady=(2, 10))
+        self.meter = LevelMeter(mid, width=210, height=8, bg=T.surface)
+        self.meter.pack(pady=(0, 12))
+        self.lb_adev = tk.Label(mid, text="待机", bg=T.surface, fg=T.dim2,
+                                font=(T.f_ui, 8), wraplength=210, justify="center")
+        self.lb_adev.pack()
+
+        right = Card(p, "转写结果", "停止后自动生成")
+        right.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        wrap = tk.Frame(right.inner, bg=T.surface)
+        wrap.pack(fill="both", expand=True)
+        self.txt_a = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                             insertbackground=T.text, font=(T.f_num, 9),
+                             padx=12, pady=10, wrap="word")
+        ThinScroll(wrap, self.txt_a).pack(side="right", fill="y", padx=(6, 0))
+        self.txt_a.pack(side="left", fill="both", expand=True)
+        self.txt_a.configure(state="disabled")
+        self._placeholder(self.txt_a, "停止录音后，这里会显示自动转写结果，" + chr(10) + "同时会在录音文件旁边生成同名 .txt。")
+        foot = tk.Frame(right.inner, bg=T.surface)
+        foot.pack(fill="x", pady=(10, 0))
+        Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_audio),
+               width=104, height=32, icon=I_FOLDER).pack(side="right")
+        Button(foot, "复制全文", "ghost", self.copy_transcript, width=110,
+               icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
+
+    def _draw_rec_button(self, recording):
+        cv = self.btn_rec
+        cv.delete("all")
+        cv.create_oval(2, 2, 102, 102, fill="#1A2130" if not recording else "#2A1519",
+                       outline=T.border)
+        if recording:
+            round_rect(cv, 36, 36, 68, 68, 6, fill=T.red, outline="")
+        else:
+            cv.create_oval(34, 34, 70, 70, fill=T.red, outline="")
+
+    # ---------- 录屏页 ----------
+    def _page_screen(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["screen"] = p
+
+        c1 = Card(p, "录制参数")
+        c1.pack(fill="x")
+        row = tk.Frame(c1.inner, bg=T.surface)
+        row.pack(fill="x")
+        tk.Label(row, text="分辨率", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.cb_res = ttk.Combobox(row, values=["2560x1440", "1920x1080", "3840x2160"],
+                                   state="readonly", width=12)
+        self.cb_res.set("%dx%d" % (self.st["video_w"], self.st["video_h"]))
+        self.cb_res.pack(side="left", padx=(8, 18))
+        tk.Label(row, text="帧率", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.cb_fps = ttk.Combobox(row, values=["30", "60"], state="readonly", width=6)
+        self.cb_fps.set(str(self.st["fps"]))
+        self.cb_fps.pack(side="left", padx=(8, 18))
+        self.sw_va = Switch(row, True, bg=T.surface)
+        self.sw_va.pack(side="left")
+        tk.Label(row, text="同时抓声音", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
+
+        c2 = Card(p, "录制")
+        c2.pack(fill="x", pady=10)
+        row2 = tk.Frame(c2.inner, bg=T.surface)
+        row2.pack(fill="x")
+        self.btn_vid = Button(row2, "开始录屏", "primary", self.toggle_video,
+                              width=130, icon=I_PLAY)
+        self.btn_vid.pack(side="left")
+        self.lb_vtimer = tk.Label(row2, text="00:00", bg=T.surface, fg=T.text,
+                                  font=(T.f_num, 16, "bold"))
+        self.lb_vtimer.pack(side="left", padx=16)
+        self.lb_vpath = tk.Label(row2, text="待机", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_vpath.pack(side="left")
+
+        c3 = Card(p, "记录")
+        c3.pack(fill="both", expand=True)
+        self.txt_v = tk.Text(c3.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
+                             font=(T.f_num, 9), padx=12, pady=10, wrap="word")
+        self.txt_v.pack(fill="both", expand=True)
+        self.txt_v.configure(state="disabled")
+        self._placeholder(self.txt_v, "录制日志会出现在这里。")
+
+    # ---------- 转写页 ----------
+    def _page_text(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["text"] = p
+
+        c1 = Card(p, "选择素材", "支持粘贴路径")
+        c1.pack(fill="x")
+
+        row = tk.Frame(c1.inner, bg=T.surface)
+        row.pack(fill="x")
+        holder = tk.Frame(row, bg=T.surface2, highlightbackground=T.border,
+                          highlightcolor=T.accent, highlightthickness=1)
+        holder.pack(side="left", fill="x", expand=True)
+        self.var_path = tk.StringVar()
+        self.entry_path = tk.Entry(holder, textvariable=self.var_path, bg=T.surface2,
+                                   fg=T.dim2, insertbackground=T.text, relief="flat",
+                                   bd=0, font=(T.f_ui, 9), highlightthickness=0)
+        self.entry_path.pack(fill="x", padx=10, pady=7)
+        self._ph_path = "粘贴或输入文件路径，回车开始转写"
+        self.var_path.set(self._ph_path)
+        self.entry_path.bind("<FocusIn>", self._path_focus_in)
+        self.entry_path.bind("<FocusOut>", self._path_focus_out)
+        self.entry_path.bind("<Return>", lambda e: self.run_pasted())
+        self.entry_path.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
+
+        Button(row, "转写", "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
+        Button(row, "浏览…", "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
+
+        self.lb_hint = tk.Label(c1.inner,
+                                text="把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。",
+                                bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_hint.pack(anchor="w", pady=(8, 0))
+        self.lb_file = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim,
+                                font=(T.f_ui, 8))
+        self.lb_file.pack(anchor="w", pady=(4, 0))
+        p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
+
+        c2 = Card(p, "结果")
+        c2.pack(fill="both", expand=True, pady=10)
+        self.txt_t = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                             font=(T.f_num, 9), padx=12, pady=10, wrap="word")
+        self.txt_t.pack(fill="both", expand=True)
+        self.txt_t.configure(state="disabled")
+        self._placeholder(self.txt_t, "选一个音频或视频，转写结果会出现在这里。")
+        foot = tk.Frame(c2.inner, bg=T.surface)
+        foot.pack(fill="x", pady=(10, 0))
+        Button(foot, "复制全文", "ghost", lambda: self._copy_widget(self.txt_t),
+               width=110, icon=I_COPY, height=32).pack(side="right")
+
+    # ---------- 设置页 ----------
+    def _page_settings(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["settings"] = p
+
+        c1 = Card(p, "转写")
+        c1.pack(fill="x")
+        r1 = tk.Frame(c1.inner, bg=T.surface)
+        r1.pack(fill="x", pady=3)
+        tk.Label(r1, text="模型", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_model = ttk.Combobox(r1, values=["small", "medium", "large-v3"],
+                                     state="readonly", width=14)
+        self.cb_model.set(self.st["model"])
+        self.cb_model.pack(side="left", padx=8)
+        tk.Label(r1, text="small≈460MB / medium≈1.5GB / large-v3≈3GB，首次使用会下载",
+                 bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=10)
+
+        r2 = tk.Frame(c1.inner, bg=T.surface)
+        r2.pack(fill="x", pady=3)
+        tk.Label(r2, text="语种", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_lang = ttk.Combobox(r2, values=["en", "zh", "auto"], state="readonly", width=14)
+        self.cb_lang.set(self.st["lang"])
+        self.cb_lang.pack(side="left", padx=8)
+
+        c2 = Card(p, "输出")
+        c2.pack(fill="x", pady=10)
+        r3 = tk.Frame(c2.inner, bg=T.surface)
+        r3.pack(fill="x", pady=3)
+        tk.Label(r3, text="目录", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.lb_root = tk.Label(r3, text=shorten(self.st["out_root"], 62), bg=T.surface,
+                                fg=T.text, font=(T.f_ui, 9), anchor="w")
+        self.lb_root.pack(side="left", padx=8)
+        box = tk.Frame(c2.inner, bg=T.surface)
+        box.pack(fill="x", pady=(8, 0))
+        Button(box, "更改目录", "ghost", self.pick_root, width=112, height=30,
+               icon=I_FOLDER).pack(side="left")
+        Button(box, "打开目录", "ghost", lambda: os.startfile(self.st["out_root"]),
+               width=112, height=30).pack(side="left", padx=8)
+
+        c3 = Card(p, "保存")
+        c3.pack(fill="x")
+        Button(c3.inner, "保存设置", "primary", self.save_st, width=130).pack(anchor="w")
+
+    # ---------- 关于页 ----------
+    def _page_about(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["about"] = p
+        c1 = Card(p, "版本")
+        c1.pack(fill="x")
+        info = tk.Frame(c1.inner, bg=T.surface)
+        info.pack(fill="x")
+        tk.Label(info, text=APP_NAME, bg=T.surface, fg=T.text,
+                 font=(T.f_ui, 13, "bold")).pack(anchor="w")
+        tk.Label(info, text="v%s · 本地运行，不联网上传" % APP_VER, bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(anchor="w", pady=(2, 10))
+        for line in self._deps():
+            tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
+                     font=(T.f_num, 8)).pack(anchor="w")
+
+        c2 = Card(p, "快捷键")
+        c2.pack(fill="x", pady=10)
+        for k, v in (("F1 … F4", "切换 截图 / 录音 / 录屏 / 转写"),
+                     ("F5", "开始 / 停止 录音"),
+                     ("F6", "开始 / 停止 录屏"),
+                     ("F7", "全屏截图"),
+                     ("Esc", "取消区域截图")):
+            row = tk.Frame(c2.inner, bg=T.surface)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=k, width=10, anchor="w", bg=T.surface, fg=T.accent,
+                     font=(T.f_num, 9)).pack(side="left")
+            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self._bind_keys()
+
+    def _deps(self):
+        out = []
+        for mod, name in (("faster_whisper", "faster-whisper"), ("soundcard", "soundcard"),
+                          ("PIL", "Pillow"), ("numpy", "numpy")):
+            try:
+                m = __import__(mod)
+                v = getattr(m, "__version__", "") or "installed"
+                out.append("%s %s" % (name, v))
+            except Exception:
+                out.append("%s (未安装)" % name)
+        return out
+
+    def _bind_keys(self):
+        self.root.bind("<F1>", lambda e: self.select("shot"))
+        self.root.bind("<F2>", lambda e: self.select("audio"))
+        self.root.bind("<F3>", lambda e: self.select("screen"))
+        self.root.bind("<F4>", lambda e: self.select("text"))
+        self.root.bind("<F5>", lambda e: self.toggle_audio())
+        self.root.bind("<F6>", lambda e: self.toggle_video())
+        self.root.bind("<F7>", lambda e: self.shot_full())
+        self.root.bind("<F8>", lambda e: self.select("settings"))
+        self.root.bind("<F9>", lambda e: self.select("about"))
+
+    # ---------- 通用 ----------
+    def status(self, s):
+        self.lb_status.configure(text=s)
+
+    def _pump(self):
+        try:
+            while True:
+                kind, val = self.q.get_nowait()
+                if kind == "level":
+                    self.meter.set(val)
+                elif kind == "atime":
+                    self.lb_atimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+                elif kind == "vtime":
+                    self.lb_vtimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+                elif kind == "log_a":
+                    self._append(self.txt_a, val)
+                elif kind == "log_v":
+                    self._append(self.txt_v, val)
+                elif kind == "log_t":
+                    self._append(self.txt_t, val)
+                elif kind == "status":
+                    self.status(val)
+                elif kind == "toast":
+                    self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
+        except queue.Empty:
+            pass
+        self.root.after(80, self._pump)
+
+    def _placeholder(self, w, text):
+        w.configure(state="normal")
+        w.insert("1.0", text)
+        w.configure(state="disabled", fg=T.dim2)
+        w._ph = True
+
+    def _append(self, w, text):
+        if getattr(w, "_ph", False):
+            w.configure(state="normal")
+            w.delete("1.0", "end")
+            w.configure(fg=T.text)
+            w._ph = False
+        w.configure(state="normal")
+        w.insert("end", text + "\n")
+        w.see("end")
+        w.configure(state="disabled")
+
+    def _copy_widget(self, w):
+        text = w.get("1.0", "end").strip()
+        if not text:
+            self.toast.show("没有可复制的内容", "warn")
+            return
+        self.toast.show("已复制 %d 字" % len(text), "ok" if copy_text(text) else "err")
+
+    def copy_transcript(self):
+        self._copy_widget(self.txt_a)
+
+    # ---------- 截图 ----------
+    def _save_shot(self, img, tag=""):
+        path = os.path.join(self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag))
+        img.save(path)
+        ok = copy_image(img)
+        self._thumb = self._make_thumb(img)
+        self.shot_prev.configure(image=self._thumb, text="")
+        self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
+                                                     " · 已复制" if ok else ""))
+        self.toast.show("已保存 %s" % os.path.basename(path), "ok")
+
+    def _make_thumb(self, img):
+        from PIL import ImageTk
+        im = img.copy()
+        w = max(320, self.host.winfo_width() - 80)
+        h = max(180, self.host.winfo_height() - 260)
+        im.thumbnail((w, h))
+        return ImageTk.PhotoImage(im)
+
+    def shot_full(self):
+        self.root.withdraw()
+        self.root.after(180, self._do_full)
+
+    def _do_full(self):
+        try:
+            self._save_shot(grab_all())
+        except Exception as e:
+            self.toast.show("截图失败：%s" % e, "err")
+        finally:
+            self.root.deiconify()
+
+    def shot_delay(self):
+        for i in (3, 2, 1):
+            self.root.after((3 - i) * 1000, lambda n=i: self.status("%d 秒后截图…" % n))
+        self.root.after(3000, self.shot_full)
+
+    def shot_region(self):
+        self.root.withdraw()
+        self.root.after(200, self._do_region)
+
+    def _do_region(self):
+        vx, vy, vw, vh = virtual_screen()
+        img = grab_all()
+        top = tk.Toplevel(self.root)
+        top.overrideredirect(True)
+        top.geometry("%dx%d+%d+%d" % (vw, vh, vx, vy))
+        top.attributes("-alpha", 0.32, "-topmost", True)
+        top.configure(bg="black")
+        cv = tk.Canvas(top, bg="black", highlightthickness=0, cursor="cross")
+        cv.pack(fill="both", expand=True)
+        cv.create_text(vw // 2, 44, text="拖拽选择区域 · Esc 取消", fill="#E9EDF4",
+                       font=(T.f_ui, 16))
+        st = {"x": 0, "y": 0, "rect": None}
+
+        def press(e):
+            st["x"], st["y"] = e.x, e.y
+            if st["rect"]:
+                cv.delete(st["rect"])
+            st["rect"] = cv.create_rectangle(e.x, e.y, e.x, e.y, outline=T.accent, width=2)
+
+        def drag(e):
+            if st["rect"]:
+                cv.coords(st["rect"], st["x"], st["y"], e.x, e.y)
+
+        def release(e):
+            x1, y1, x2, y2 = st["x"], st["y"], e.x, e.y
+            top.destroy()
+            self.root.deiconify()
+            box = (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+            if box[2] - box[0] < 6 or box[3] - box[1] < 6:
+                self.status("已取消")
+                return
+            try:
+                self._save_shot(img.crop(box), "_area")
+            except Exception as ex:
+                self.toast.show("截图失败：%s" % ex, "err")
+
+        cv.bind("<ButtonPress-1>", press)
+        cv.bind("<B1-Motion>", drag)
+        cv.bind("<ButtonRelease-1>", release)
+        top.bind("<Escape>", lambda e: (top.destroy(), self.root.deiconify(), self.status("已取消")))
+        top.focus_force()
+
+    # ---------- 转写 ----------
+    def _transcribe(self, path, sink, model=None):
+        model = model or self.st["model"]
+        try:
+            self.q.put((sink, "转写中…（模型 %s，首次会下载）" % model))
+            audio = decode_16k(path)
+            if not len(audio):
+                self.q.put((sink, "解码失败或无音轨"))
+                return
+            from faster_whisper import WhisperModel
+            m = WhisperModel(model, device="cpu", compute_type="int8")
+            kw = dict(beam_size=5, vad_filter=True, condition_on_previous_text=False)
+            if self.st["lang"] != "auto":
+                kw["language"] = self.st["lang"]
+            segs, _ = m.transcribe(audio, **kw)
+            lines = ["[%6.2f-%6.2f] %s" % (s.start, s.end, s.text.strip()) for s in segs]
+            self.q.put((sink, "———— 结果 ————"))
+            for ln in lines or ["(没识别出语音)"]:
+                self.q.put((sink, ln))
+            if path.lower().endswith(".wav"):
+                with open(path[:-4] + ".txt", "w", encoding="utf-8") as fh:
+                    fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
+            self.q.put(("toast", ("转写完成", "ok")))
+        except Exception as e:
+            self.q.put((sink, "转写失败：%s" % e))
+            self.q.put(("toast", ("转写失败", "err")))
+
+    def _path_focus_in(self, _=None):
+        if self.var_path.get() == self._ph_path:
+            self.var_path.set("")
+            self.entry_path.configure(fg=T.text)
+
+    def _path_focus_out(self, _=None):
+        if not self.var_path.get().strip():
+            self.var_path.set(self._ph_path)
+            self.entry_path.configure(fg=T.dim2)
+
+    def _paste_path(self):
+        try:
+            import win32clipboard
+            win32clipboard.OpenClipboard()
+            try:
+                data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
+            finally:
+                win32clipboard.CloseClipboard()
+        except Exception:
+            self.toast.show("剪贴板里没有可用的文本", "warn")
+            return
+        self._path_focus_in()
+        if self.entry_path.selection_present():
+            self.entry_path.delete("sel.first", "sel.last")
+        if self.entry_path.focus_get() is self.entry_path:
+            self.entry_path.insert("insert", clean_path(data))
+        else:
+            self.var_path.set(clean_path(data))
+        self.entry_path.focus_set()
+        self.entry_path.icursor("end")
+
+    def run_pasted(self):
+        raw = self.var_path.get()
+        path = "" if raw == getattr(self, "_ph_path", None) else clean_path(raw)
+        if not path:
+            self.toast.show("先粘贴一个文件路径", "warn")
+            return
+        if not os.path.exists(path):
+            self.toast.show("路径不存在：%s" % shorten(path, 42), "err")
+            return
+        self.var_path.set(path)
+        self.lb_file.configure(text="正在处理 " + os.path.basename(path))
+        self.txt_t.configure(state="normal")
+        self.txt_t.delete("1.0", "end")
+        self.txt_t.configure(state="disabled", fg=T.text)
+        self.txt_t._ph = False
+        threading.Thread(target=self._transcribe, args=(path, "log_t"), daemon=True).start()
+
+    def pick_file(self):
+        p = filedialog.askopenfilename(
+            title="选择音频或视频",
+            filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
+                       ("全部文件", "*.*")])
+        if not p:
+            return
+        self.var_path.set(p)
+        self.lb_file.configure(text="正在处理 " + os.path.basename(p))
+        self.txt_t.configure(state="normal")
+        self.txt_t.delete("1.0", "end")
+        self.txt_t.configure(state="disabled", fg=T.text)
+        self.txt_t._ph = False
+        threading.Thread(target=self._transcribe, args=(p, "log_t"), daemon=True).start()
+
+    # ---------- 录音 ----------
+    def toggle_audio(self):
+        if self.cap and self.cap.capturing:
+            self.stop_audio()
+        else:
+            self.start_audio()
+
+    def start_audio(self):
+        self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
+                                lambda t: self.q.put(("atime", t)))
+        self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
+        dev = self.cap.start(self.cap_path)
+        self._draw_rec_button(True)
+        self.lb_adev.configure(text=dev)
+        self.status("录音中")
+        self.toast.show("开始录音", "ok")
+
+    def stop_audio(self):
+        self.cap.stop()
+        path = self.cap_path
+        self._draw_rec_button(False)
+        self.status("已停止")
+        self.lb_adev.configure(text="处理中…")
+        threading.Thread(target=self._audio_pipeline, args=(path,), daemon=True).start()
+
+    def _audio_pipeline(self, path):
+        try:
+            w = wave.open(path)
+            data = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels())
+            mono = data.mean(axis=1) / 32768.0
+            secs = int(len(mono) / SR)
+            rms = [float(np.sqrt((mono[i * SR:(i + 1) * SR] ** 2).mean())) for i in range(secs)]
+            pk = [float(np.abs(mono[i * SR:(i + 1) * SR]).max()) for i in range(secs)]
+            cut = path
+            if rms:
+                floor = float(np.percentile(rms, 25))
+                thr = max(floor * 1.6, 0.012)
+                loud = [(rms[i] > thr) or (pk[i] > max(floor * 4, 0.06)) for i in range(secs)]
+                frac = sum(loud) / float(secs)
+                self.q.put(("log_a", "电平：噪声底 %.3f 阈值 %.3f 有声 %.0f%%" % (floor, thr, frac * 100)))
+                if 0.05 < frac <= 0.9:
+                    a = loud.index(True)
+                    b = secs - 1 - loud[::-1].index(True)
+                    a, b = max(0, a - 1), min(secs, b + 2)
+                    cut = path.replace(".wav", "_seg.wav")
+                    seg = (np.clip(mono[a * SR:b * SR], -1, 1) * 32767).astype("<i2")
+                    with wave.open(cut, "wb") as o:
+                        o.setnchannels(1)
+                        o.setsampwidth(2)
+                        o.setframerate(SR)
+                        o.writeframes(seg.tobytes())
+                    self.q.put(("log_a", "切出语音段 %d–%ds" % (a, b)))
+                elif frac <= 0.05 and (not len(mono) or float(np.abs(mono).max()) < 0.05):
+                    self.q.put(("log_a", "几乎全程静音：设备不对或当时没声音"))
+                    self.q.put(("toast", ("没有检测到声音", "warn")))
+                    return
+            self._transcribe(cut, "log_a")
+            self.q.put(("status", "就绪"))
+        except Exception as e:
+            self.q.put(("log_a", "处理失败：%s" % e))
+
+    # ---------- 录屏 ----------
+    def toggle_video(self):
+        if self.video:
+            self.stop_video()
+        else:
+            self.start_video()
+
+    def start_video(self):
+        res = self.cb_res.get().split("x")
+        w, h = int(res[0]), int(res[1])
+        fps = int(self.cb_fps.get())
+        self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            self.video = subprocess.Popen(
+                [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab", "-framerate", str(fps),
+                 "-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an", "-c:v", "h264_nvenc",
+                 "-preset", "p5", "-cq", "26", "-pix_fmt", "yuv420p", "-y", self.video_path],
+                stdin=subprocess.PIPE)
+        except Exception as e:
+            self.toast.show("录屏启动失败：%s" % e, "err")
+            self.video = None
+            return
+        self.video_t0 = time.time()
+        self.btn_vid._text = "停止录屏"
+        self.btn_vid._kind = "danger"
+        self.btn_vid._icon = I_STOP
+        self.btn_vid._draw()
+        self.lb_vpath.configure(text=os.path.basename(self.video_path))
+        self.status("录屏中")
+        if self.sw_va.get():
+            self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
+                                    lambda t: self.q.put(("atime", t)))
+            self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
+            self.cap.start(self.cap_path)
+            self.q.put(("log_v", "同时抓声音 ← %s" % self.cap.device_name))
+        threading.Thread(target=self._vtick, daemon=True).start()
+
+    def _vtick(self):
+        while self.video and self.video.poll() is None:
+            self.q.put(("vtime", time.time() - self.video_t0))
+            time.sleep(0.4)
+        self.q.put(("vtime", 0))
+
+    def stop_video(self):
+        try:
+            self.video.stdin.write(b"q")
+            self.video.stdin.flush()
+            self.video.wait(timeout=15)
+        except Exception:
+            try:
+                self.video.kill()
+            except Exception:
+                pass
+        self.video = None
+        self.btn_vid._text = "开始录屏"
+        self.btn_vid._kind = "primary"
+        self.btn_vid._icon = I_PLAY
+        self.btn_vid._draw()
+        self.status("已停止")
+        self.q.put(("log_v", "视频已保存 %s" % os.path.basename(self.video_path)))
+        if self.cap and self.cap.capturing:
+            threading.Thread(target=self._mux, daemon=True).start()
+
+    def _mux(self):
+        self.cap.stop()
+        wav, vid = self.cap_path, self.video_path
+        if not (os.path.exists(wav) and os.path.exists(vid)):
+            return
+        self.q.put(("log_v", "合流中…"))
+        out = vid.replace(".mp4", "_av.mp4")
+        r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
+                            "-c:a", "aac", "-b:a", "160k", "-shortest", out], capture_output=True)
+        if r.returncode == 0:
+            self.q.put(("log_v", "带声音的视频 → %s" % os.path.basename(out)))
+            self.q.put(("toast", ("录屏已合成", "ok")))
+        else:
+            self.q.put(("log_v", "合流失败：%s" % r.stderr.decode("utf-8", "ignore")[:200]))
+            self.q.put(("toast", ("合流失败", "err")))
+
+    # ---------- 设置 ----------
+    def pick_root(self):
+        d = filedialog.askdirectory(title="选择输出目录")
+        if d:
+            self.st["out_root"] = d
+            self.lb_root.configure(text=shorten(d, 62))
+            self.lb_out.configure(text="输出  " + shorten(d, 46))
+
+    def save_st(self):
+        self.st["model"] = self.cb_model.get()
+        self.st["lang"] = self.cb_lang.get()
+        try:
+            w, h = self.cb_res.get().split("x")
+            self.st["video_w"], self.st["video_h"] = int(w), int(h)
+            self.st["fps"] = int(self.cb_fps.get())
+        except Exception:
+            pass
+        save_settings(self.st)
+        self._dirs()
+        self.toast.show("设置已保存", "ok")
+
+
+def main():
+    root = tk.Tk()
+    try:
+        root.call("tk", "scaling", 1.2)
+    except Exception:
+        pass
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except Exception:
+        pass
+    style.configure("TCombobox", fieldbackground=T.surface2, background=T.surface2,
+                    foreground=T.text, arrowcolor=T.dim, bordercolor=T.border,
+                    lightcolor=T.surface2, darkcolor=T.surface2, padding=4)
+    style.map("TCombobox", fieldbackground=[("readonly", T.surface2)],
+              foreground=[("readonly", T.text)])
+    style.layout("Dark.Vertical.TScrollbar", [
+        ("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    style.configure("Dark.Vertical.TScrollbar", background=T.surface3,
+                    troughcolor=T.surface, bordercolor=T.surface, arrowcolor=T.surface,
+                    width=9, relief="flat")
+    app = Studio(root)
+    dark_titlebar(root)
+    if "--shot-once" in sys.argv:
+        root.after(700, app.shot_full)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

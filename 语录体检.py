@@ -1,0 +1,206 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""语录体检 —— 把一段"点着听语录"的录音，自动切成一条条、逐条转写、
+再和包内该角色的所有语录做模糊匹配，输出「这条音频到底念的是哪一句」。
+
+用法:
+    python 语录体检.py 录音.wav --prefix 19551501 [--model medium] [--out 报告.csv]
+
+原理与边界:
+- 切段靠静音间隔（阈值随噪声底自适应），不需要知道点击节奏。
+- 每条语音转写后，和该角色语段里**所有** EN 台词做模糊匹配（difflib + 词重叠），
+  所以不依赖列表顺序，也不怕你跳着点。
+- 三类结果：
+    一致   —— 相似度高，基本就是这条；
+    存疑   —— 有文本但对不上任何一条，或相似度低（多为短句、语气词、BGM 干扰）；
+    无匹配 —— 有声但转写为空 / 整段静音里没有语音。
+- 已知盲区：BGM 没关时信噪比低，短句容易被听成别的词；"某个条目完全没声"仅靠音频
+  无法定位到具体条目，需要在报告里按"没匹配上的条目"反推再人工确认。
+"""
+import argparse
+import csv
+import difflib
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import wave
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(HERE, "langpack", "langpack.db")
+SR = 16000
+FFMPEG = "ffmpeg"
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+
+
+def load_audio(path):
+    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
+                          "-f", "f32le", "-"], capture_output=True).stdout
+    if not raw:
+        raise SystemExit("ffmpeg 解码失败：%s" % path)
+    return np.frombuffer(raw, dtype="float32")
+
+
+def normalize(s):
+    s = (s or "").lower()
+    s = re.sub(r"<[^>]+>", " ", s)          # 富文本标签
+    s = re.sub(r"[^a-z0-9' ]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def segment(audio, sr=SR, min_seg=0.28, min_gap=0.60, pad=0.10):
+    """按能量切段：返回 [(start, end)] 秒。"""
+    frame = int(sr * 0.02)
+    n = len(audio) // frame
+    if n == 0:
+        return []
+    rms = np.array([float(np.sqrt((audio[i * frame:(i + 1) * frame] ** 2).mean())) for i in range(n)])
+    floor = float(np.percentile(rms, 20))
+    thr = max(floor * 2.2, 0.006)
+    voiced = rms > thr
+    segs, i = [], 0
+    while i < n:
+        if voiced[i]:
+            j = i
+            gap = 0
+            while j < n:
+                if voiced[j]:
+                    gap = 0
+                else:
+                    gap += 1
+                    if gap * 0.02 >= min_gap:
+                        break
+                j += 1
+            end = j - gap
+            if (end - i) * 0.02 >= min_seg:
+                segs.append((max(0.0, i * 0.02 - pad), min(len(audio) / sr, end * 0.02 + pad)))
+            i = j
+        else:
+            i += 1
+    return segs
+
+
+def load_quotes(prefix):
+    conn = sqlite3.connect(DB)
+    rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
+                        (prefix + "%",)).fetchall()
+    conn.close()
+    return [(r[0], r[1] or "", r[2] or "") for r in rows if r[2]]
+
+
+def score(asr_norm, en_norm):
+    """词级匹配：按词序列算 F1 + 序列相似度。
+
+    字符级"包含度"会在短句上严重误报（"New moon strike" 曾经被算成 0.92 命中
+    一条完全无关的台词），所以只用词。
+    """
+    aw, ew = asr_norm.split(), en_norm.split()
+    if not aw or not ew:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, aw, ew)
+    common = sum(b.size for b in sm.get_matching_blocks())
+    prec = common / float(len(aw))     # 听到的词有多少能在候选里找到
+    rec = common / float(len(ew))      # 候选句被覆盖了多少
+    f1 = 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0
+    return round(0.65 * f1 + 0.35 * sm.ratio(), 3)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("wav")
+    ap.add_argument("--prefix", required=True, help="语段前缀，如 19551501（Ashley）")
+    ap.add_argument("--model", default="medium")
+    ap.add_argument("--min-gap", type=float, default=0.60)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+
+    audio = load_audio(args.wav)
+    segs = segment(audio, min_gap=args.min_gap)
+    quotes = load_quotes(args.prefix)
+    print("音频 %.1fs，切出 %d 段；候选台词 %d 条（%s）" %
+          (len(audio) / SR, len(segs), len(quotes), args.prefix))
+
+    from faster_whisper import WhisperModel
+    model = WhisperModel(args.model, device="cpu", compute_type="int8")
+
+    rows = []
+    for k, (s, e) in enumerate(segs, 1):
+        clip = audio[int(s * SR):int(e * SR)]
+        if len(clip) < int(0.2 * SR):
+            continue
+        peak = float(np.abs(clip).max())
+        clip = clip / max(peak, 1e-6) * 0.9           # 归一化，避免小声听不见
+        out, _ = model.transcribe(clip, language="en", beam_size=8, vad_filter=False,
+                                  condition_on_previous_text=False, temperature=0.0)
+        text = " ".join(x.text.strip() for x in out).strip()
+        n = normalize(text)
+        ranked = sorted(((score(n, normalize(en)), idx, en) for idx, _zh, en in quotes),
+                        reverse=True)[:3]
+        best = ranked[0] if ranked else (0.0, "", "")
+        verdict = ("一致" if best[0] >= 0.55 else ("部分" if best[0] >= 0.3 else ("存疑" if text else "无匹配")))
+        rows.append(dict(seg=k, start=round(s, 2), end=round(e, 2), asr=text,
+                         best_score=best[0], best_idx=best[1], best_en=best[2],
+                         alt1=(ranked[1][1] if len(ranked) > 1 else ""),
+                         alt2=(ranked[2][1] if len(ranked) > 2 else ""),
+                         verdict=verdict))
+        print("[%2d] %5.2f-%5.2f  %-6s %.2f %s | ASR: %s" %
+              (k, s, e, verdict, best[0], best[1] or "-", text[:90]))
+
+    # ---- 条目级合并：一条语录常被切成 2-3 段，允许把相邻几段拼起来再匹配 ----
+    def best_match(text):
+        n = normalize(text)
+        ranked = sorted(((score(n, normalize(en)), idx, en) for idx, _zh, en in quotes), reverse=True)
+        return (ranked[0][0], ranked[0][1], ranked[0][2]) if ranked else (0.0, "", "")
+
+    items, i = [], 0
+    while i < len(rows):
+        cand = None
+        for k in (1, 2, 3):
+            if i + k > len(rows):
+                break
+            text = " ".join(r["asr"] for r in rows[i:i + k])
+            sc, idx, en = best_match(text)
+            if cand is None or sc > cand[0] + 0.02:
+                cand = (sc, idx, en, k, text)
+        sc, idx, en, k, text = cand
+        items.append(dict(idx=idx, score=round(sc, 3), k=k, asr=text.strip(),
+                          start=rows[i]["start"], end=rows[i + k - 1]["end"]))
+        i += k
+
+    print(""); print("===== 条目级 =====")
+    for it in items:
+        tag = "一致" if it["score"] >= 0.55 else ("部分" if it["score"] >= 0.32 else "存疑")
+        print("%-12s %-4s %.2f (%d段) | %s" % (it["idx"] or "-", tag, it["score"], it["k"], it["asr"][:76]))
+    hit2 = {it["idx"] for it in items if it["score"] >= 0.32}
+    print(""); print("覆盖 %d 条；未覆盖：" % len(hit2))
+    for idx, zh, en in quotes:
+        if idx not in hit2:
+            print("   ", idx, "|", (zh or "")[:20], "|", (en or "")[:52])
+
+    out_path = args.out or (os.path.splitext(args.wav)[0] + "_体检.csv")
+    with open(out_path, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=["seg", "start", "end", "asr", "best_score",
+                                           "best_idx", "best_en", "alt1", "alt2", "verdict"])
+        w.writeheader()
+        w.writerows(rows)
+    item_path = out_path.replace(".csv", "_条目.csv")
+    with open(item_path, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=["start", "end", "k", "idx", "score", "asr"])
+        w.writeheader()
+        w.writerows(items)
+    print("条目级报告：%s" % item_path)
+    hit = {r["best_idx"] for r in rows if r["verdict"] == "一致"}
+    missing = [q for q in quotes if q[0] not in hit]
+    print("\n匹配到 %d / %d 条候选；报告：%s" % (len(hit), len(quotes), out_path))
+    if missing:
+        print("候选里没被匹配上的（可能是没点、没声、或没听准）：")
+        for idx, zh, en in missing[:20]:
+            print("   ", idx, "|", zh[:24], "|", en[:60])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
