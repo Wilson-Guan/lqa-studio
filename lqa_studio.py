@@ -22,7 +22,10 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, filedialog
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    HERE = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
 APP_VER = "1.0.0"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")

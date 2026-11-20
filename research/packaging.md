@@ -14,7 +14,7 @@
 
 ## 关键坑
 1. ctranslate2 无 PyInstaller hook，DLL 在包根目录（ctranslate2.dll / cudnn64_9.dll / libiomp5md.dll / _ext.cp313-win_amd64.pyd），必须 `--collect-all ctranslate2`。
-2. 体积炸弹：`cudnn64_9.dll`（cuDNN，几百 MB），即使 CPU int8 推理也会被打进包。单文件 exe 预估 500MB~1GB+。
+2. ~~体积炸弹：`cudnn64_9.dll`~~ **已修正（2026-11-21 实测）**：本机 wheel 的 cudnn64_9.dll 仅 0.3 MB（不是完整 cuDNN），ctranslate2 全部 DLL 合计 61 MB（其中 ctranslate2.dll 58.5 MB）。打包体积预估不是 500MB~1GB+，实际 one-dir 大约 200~400 MB。
 3. faster_whisper 需 `--collect-data`（拿 `assets/silero_vad_v6.onnx`，否则 `vad_filter=True` 运行时报错）+ `--collect-submodules`。
 4. soundcard 自带 hook 开箱即用；保险加 `--hidden-import cffi --hidden-import _cffi_backend`。
 5. 模型文件不打进包：保持「首次联网下载」（`HF_ENDPOINT` 已设 hf-mirror）。
