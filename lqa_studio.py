@@ -238,6 +238,7 @@ class Studio:
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
         Button(foot, "插到飞书", "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
+        Button(foot, "批量插图", "ghost", self._batch_push_feishu, width=88, height=32).pack(side="right", padx=4)
         Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
 
@@ -988,6 +989,46 @@ class Studio:
             err = ((r.stdout or "") + (r.stderr or "")).strip()
             self.toast.show("插图失败", "err")
             self.status("插图失败：%s" % err[:60])
+
+    def _batch_push_feishu(self):
+        start = self.var_feishu_row.get().strip()
+        if not start.isdigit():
+            self.toast.show("先填起始行号（数字）", "warn")
+            return
+        start = int(start)
+        paths = getattr(self, "_gal_paths", []) or []
+        if not paths:
+            self.toast.show("画廊里没有截图", "warn")
+            return
+        ordered = list(reversed(paths))  # 最旧 → 最新
+        self.toast.show("批量插图 %d 张 → 行 %d-%d" %
+                        (len(ordered), start, start + len(ordered) - 1), "ok")
+        threading.Thread(target=self._batch_worker, args=(ordered, start), daemon=True).start()
+
+    def _batch_worker(self, paths, start):
+        tok = self.st.get("feishu_token", "")
+        sheet = self.st.get("feishu_sheet", "")
+        col = (self.st.get("feishu_col", "I") or "I").upper()
+        if not tok or not sheet:
+            self.q.put(("toast", ("飞书配置缺失", "err")))
+            return
+        ok = 0
+        for i, path in enumerate(paths):
+            row = start + i
+            d = os.path.dirname(path)
+            fn = os.path.basename(path)
+            cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
+                   '--sheet-id %s --range %s%d --image "./%s"' % (tok, sheet, col, row, fn))
+            try:
+                r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True,
+                                   text=True, encoding="utf-8", timeout=90)
+                if json.loads(r.stdout or "{}").get("ok"):
+                    ok += 1
+            except Exception:
+                pass
+            self.q.put(("status", "批量插图 %d/%d" % (i + 1, len(paths))))
+        self.q.put(("toast", ("批量插图完成：%d/%d" % (ok, len(paths)), "ok" if ok else "err")))
+        self.q.put(("status", "就绪"))
 
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
