@@ -1207,9 +1207,13 @@ class Studio:
                     self.q.put(("progress", sink, min(99, int(s.end / total * 100))))
             if not lines:
                 self.q.put((sink, "(没识别出语音)"))
-            if path.lower().endswith(".wav"):
-                with open(path[:-4] + ".txt", "w", encoding="utf-8") as fh:
+            out_txt = os.path.splitext(path)[0] + ".txt"
+            try:
+                with open(out_txt, "w", encoding="utf-8") as fh:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
+                self.q.put((sink, "已存 %s" % os.path.basename(out_txt)))
+            except Exception:
+                pass
             self.q.put(("progress", sink, 100))
             self.q.put(("toast", ("转写完成", "ok")))
         except Exception as e:
