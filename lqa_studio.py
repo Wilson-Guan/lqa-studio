@@ -27,7 +27,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.0.0"
+APP_VER = "1.5.0"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
@@ -547,7 +547,6 @@ class Studio:
         self.video = None
         self.video_path = None
         self.video_t0 = None
-        self._thumb = None
         self.pages = {}
         self.nav = {}
         self.cur = None
@@ -1079,6 +1078,19 @@ class Studio:
             tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
                      font=(T.f_num, 8)).pack(anchor="w")
 
+        c0 = Card(p, "功能")
+        c0.pack(fill="x", pady=(10, 0))
+        for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + 飞书插图"),
+                     ("录音", "loopback 端点可选 + 停止自动切段转写"),
+                     ("录屏", "NVENC / CPU 软编自动回退 + 合流"),
+                     ("转写", "faster-whisper CPU + 实时进度"),
+                     ("语言包", "langpack.db 中英搜索")):
+            row = tk.Frame(c0.inner, bg=T.surface)
+            row.pack(fill="x", pady=1)
+            tk.Label(row, text=k, width=8, anchor="w", bg=T.surface, fg=T.accent,
+                     font=(T.f_ui, 9)).pack(side="left")
+            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+
         c2 = Card(p, "快捷键")
         c2.pack(fill="x", pady=10)
         for k, v in (("F1 … F4", "切换 截图 / 录音 / 录屏 / 转写"),
@@ -1229,14 +1241,6 @@ class Studio:
         self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
                                                      " · 已复制" if ok else ""))
         self.toast.show("已保存 %s" % os.path.basename(path), "ok")
-
-    def _make_thumb(self, img):
-        from PIL import ImageTk
-        im = img.copy()
-        w = max(320, self.host.winfo_width() - 80)
-        h = max(180, self.host.winfo_height() - 260)
-        im.thumbnail((w, h))
-        return ImageTk.PhotoImage(im)
 
     def _load_gallery(self):
         d = self.out_shot
