@@ -1286,8 +1286,20 @@ class Studio:
         out = vid.replace(".mp4", "_av.mp4")
         r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
                             "-c:a", "aac", "-b:a", "160k", "-shortest", out], capture_output=True)
-        if r.returncode == 0:
+        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+            removed = []
+            for tmp in (vid, wav):
+                try:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                        removed.append(os.path.basename(tmp))
+                except Exception:
+                    pass
             self.q.put(("log_v", "带声音的视频 → %s" % os.path.basename(out)))
+            if removed:
+                self.q.put(("log_v", "已清理中间产物：%s" % "、".join(removed)))
+            self.video_path = out
+            self.cap_path = None
             self.q.put(("toast", ("录屏已合成", "ok")))
         else:
             self.q.put(("log_v", "合流失败：%s" % r.stderr.decode("utf-8", "ignore")[:200]))
