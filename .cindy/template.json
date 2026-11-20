@@ -1,0 +1,9 @@
+{
+  "version": 7,
+  "files": {
+    "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+    "AGENTS.md": "f47d9fa823d461e32cc723d5fb23057c4a036deb3a9a437f32fee283533069f2",
+    ".cindy/memory/README.md": "06621a1dc68fda0dfea7c3c2b6f743b382bf04bdda0086652f21ac51a06d63a2",
+    ".agents/skills/hand-off/SKILL.md": "f781e7e00ed32c50c0ec8c7f8e4b9bd2bdc7a0552ec651dd375716de0c514d11"
+  }
+}
