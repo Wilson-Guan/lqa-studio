@@ -1205,6 +1205,7 @@ class Studio:
                 self.q.put((sink, "解码失败或无音轨"))
                 self.q.put(("progress", sink, 100))
                 return
+            self.q.put((sink, "音频时长 %.1f 秒" % (len(audio) / 16000.0)))
             from faster_whisper import WhisperModel
             self.q.put((sink, "加载模型中…"))
             m = WhisperModel(model, device="cpu", compute_type="int8")
@@ -1279,7 +1280,11 @@ class Studio:
             self.toast.show("路径不存在：%s" % shorten(path, 42), "err")
             return
         self.var_path.set(path)
-        self.lb_file.configure(text="正在处理 " + os.path.basename(path))
+        try:
+            finfo = "（%s）" % human_size(os.path.getsize(path))
+        except Exception:
+            finfo = ""
+        self.lb_file.configure(text="正在处理 " + os.path.basename(path) + finfo)
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
@@ -1294,7 +1299,11 @@ class Studio:
         if not p:
             return
         self.var_path.set(p)
-        self.lb_file.configure(text="正在处理 " + os.path.basename(p))
+        try:
+            finfo = "（%s）" % human_size(os.path.getsize(p))
+        except Exception:
+            finfo = ""
+        self.lb_file.configure(text="正在处理 " + os.path.basename(p) + finfo)
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
