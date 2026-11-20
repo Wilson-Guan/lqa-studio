@@ -548,6 +548,7 @@ class Studio:
             threading.Thread(target=self._prewarm_encoder, daemon=True).start()
         except Exception:
             pass
+        self.root.after(300, self._load_gallery)
 
     # ---------- 目录 ----------
     def _dirs(self):
@@ -677,11 +678,14 @@ class Studio:
         tk.Label(row, text="存完自动复制", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
-        c2 = Card(p, "预览", "最近一张")
+        c2 = Card(p, "预览", "点击缩略图切换")
         c2.pack(fill="both", expand=True, pady=10)
         self.shot_prev = tk.Label(c2.inner, text="还没有截图\n\n点上面的按钮抓一张",
                                   bg=T.surface2, fg=T.dim2, font=(T.f_ui, 10))
         self.shot_prev.pack(fill="both", expand=True)
+
+        self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
+        self.gal_frame.pack(fill="x", pady=(10, 0))
 
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
@@ -1048,8 +1052,7 @@ class Studio:
         path = os.path.join(self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag))
         img.save(path)
         ok = copy_image(img)
-        self._thumb = self._make_thumb(img)
-        self.shot_prev.configure(image=self._thumb, text="")
+        self._load_gallery()
         self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
                                                      " · 已复制" if ok else ""))
         self.toast.show("已保存 %s" % os.path.basename(path), "ok")
@@ -1061,6 +1064,54 @@ class Studio:
         h = max(180, self.host.winfo_height() - 260)
         im.thumbnail((w, h))
         return ImageTk.PhotoImage(im)
+
+    def _load_gallery(self):
+        d = self.out_shot
+        files = []
+        try:
+            for fn in os.listdir(d):
+                if fn.lower().endswith(".png"):
+                    p = os.path.join(d, fn)
+                    files.append((os.path.getmtime(p), p))
+        except Exception:
+            pass
+        files.sort(reverse=True)
+        files = files[:8]
+        for w in self.gal_frame.winfo_children():
+            w.destroy()
+        self._gal_thumbs = []
+        self._gal_paths = [p for _, p in files]
+        from PIL import Image, ImageTk
+        for p in self._gal_paths:
+            try:
+                im = Image.open(p)
+                im.thumbnail((72, 40))
+                tkimg = ImageTk.PhotoImage(im)
+                self._gal_thumbs.append(tkimg)
+                lb = tk.Label(self.gal_frame, image=tkimg, bg=T.surface2, bd=0,
+                              highlightthickness=1, highlightbackground=T.border,
+                              cursor="hand2")
+                lb.pack(side="left", padx=3)
+                lb.bind("<Button-1>", lambda e, path=p: self._show_gal(path))
+            except Exception:
+                continue
+        if self._gal_paths:
+            self._show_gal(self._gal_paths[0])
+
+    def _show_gal(self, path):
+        try:
+            from PIL import Image, ImageTk
+            im = Image.open(path)
+            orig_w, orig_h = im.size
+            w = max(320, self.host.winfo_width() - 80)
+            h = max(180, self.host.winfo_height() - 320)
+            im.thumbnail((w, h))
+            self._gal_big = ImageTk.PhotoImage(im)
+            self.shot_prev.configure(image=self._gal_big, text="")
+            self.lb_shot.configure(text="%s · %dx%d" % (os.path.basename(path), orig_w, orig_h))
+        except Exception as e:
+            self.shot_prev.configure(image="", text="无法预览：%s" % e)
+            self.lb_shot.configure(text=os.path.basename(path))
 
     def shot_full(self):
         self.root.withdraw()
