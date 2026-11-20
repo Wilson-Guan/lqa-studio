@@ -11,9 +11,9 @@
 - [x] 截图历史画廊：大预览 + 最近 8 张缩略图条，点击切换
 - [x] 转写结果统一存同名 .txt（修复 path[:-4] 对 .m4a/.flac 截错）
 - [x] 语言包查询页：读 langpack.db，按 key/中英模糊搜索（只读）
+- [x] 飞书 Buglist 回填：截图页选中截图+填行号一键插图（工具供测试员调用）
 
 ## 待做（按优先级）
-- [ ] 飞书 Buglist 回填：批量插图整合进主程序（工具供测试员调用，不抢队友行）
 - [ ] 打包 exe（PyInstaller，已调研：ctranslate2 DLL + cudnn 体积炸弹，见 research/packaging.md）
 - [ ] 1319 行单文件模块化拆分
 

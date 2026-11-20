@@ -78,6 +78,9 @@ def default_settings():
         "video_audio": True,
         "langpack_db": os.path.normpath(os.path.join(
             HERE, "..", "..", "bot_1794293694328_6w9b2k", "workspace", "langpack", "langpack.db")),
+        "feishu_token": "Txj2sKJY3hnzExtP0HTcpei9npd",
+        "feishu_sheet": "dRvwfm",
+        "feishu_col": "I",
     }
 
 
@@ -699,6 +702,12 @@ class Studio:
         foot.pack(fill="x", pady=(10, 0))
         self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, 9))
         self.lb_shot.pack(side="left")
+        tk.Label(foot, text="Buglist 行", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
+        self.var_feishu_row = tk.StringVar()
+        tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
+        Button(foot, "插到飞书", "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
         Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
 
@@ -1001,6 +1010,35 @@ class Studio:
         tk.Label(r2, text="录屏默认同时抓声音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=8)
 
+        c_f = Card(p, "飞书 Buglist")
+        c_f.pack(fill="x", pady=10)
+        r1 = tk.Frame(c_f.inner, bg=T.surface)
+        r1.pack(fill="x", pady=3)
+        tk.Label(r1, text="token", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.var_feishu_token = tk.StringVar(value=self.st.get("feishu_token", ""))
+        tk.Entry(r1, textvariable=self.var_feishu_token, bg=T.surface2, fg=T.text,
+                 relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
+                 highlightbackground=T.border).pack(side="left", fill="x", expand=True, padx=8, ipady=3)
+        r2 = tk.Frame(c_f.inner, bg=T.surface)
+        r2.pack(fill="x", pady=3)
+        tk.Label(r2, text="sheet_id", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.var_feishu_sheet = tk.StringVar(value=self.st.get("feishu_sheet", ""))
+        tk.Entry(r2, textvariable=self.var_feishu_sheet, bg=T.surface2, fg=T.text,
+                 relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
+                 highlightbackground=T.border).pack(side="left", fill="x", expand=True, padx=8, ipady=3)
+        r3 = tk.Frame(c_f.inner, bg=T.surface)
+        r3.pack(fill="x", pady=3)
+        tk.Label(r3, text="截图列", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.var_feishu_col = tk.StringVar(value=self.st.get("feishu_col", "I"))
+        tk.Entry(r3, textvariable=self.var_feishu_col, width=8, bg=T.surface2, fg=T.text,
+                 relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
+                 highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
+        tk.Label(r3, text="默认截图列 I", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c3 = Card(p, "保存")
         c3.pack(fill="x")
         Button(c3.inner, "保存设置", "primary", self.save_st, width=130).pack(anchor="w")
@@ -1198,6 +1236,7 @@ class Studio:
             self._show_gal(self._gal_paths[0])
 
     def _show_gal(self, path):
+        self._gal_cur = path
         try:
             from PIL import Image, ImageTk
             im = Image.open(path)
@@ -1211,6 +1250,45 @@ class Studio:
         except Exception as e:
             self.shot_prev.configure(image="", text="无法预览：%s" % e)
             self.lb_shot.configure(text=os.path.basename(path))
+
+    def _push_to_feishu(self):
+        row = self.var_feishu_row.get().strip()
+        if not row.isdigit():
+            self.toast.show("先填 Buglist 行号（数字）", "warn")
+            return
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show("先点一张截图", "warn")
+            return
+        tok = self.st.get("feishu_token", "")
+        sheet = self.st.get("feishu_sheet", "")
+        col = (self.st.get("feishu_col", "I") or "I").upper()
+        if not tok or not sheet:
+            self.toast.show("飞书配置缺失，去设置里填 token / sheet", "err")
+            return
+        d = os.path.dirname(path)
+        fn = os.path.basename(path)
+        cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
+               '--sheet-id %s --range %s%s --image "./%s"' % (tok, sheet, col, row, fn))
+        self.status("插图到飞书 %s%s…" % (col, row))
+        try:
+            r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True,
+                               text=True, encoding="utf-8", timeout=90)
+        except Exception as e:
+            self.toast.show("插图失败：%s" % e, "err")
+            self.status("就绪")
+            return
+        try:
+            ok = bool(json.loads(r.stdout).get("ok"))
+        except Exception:
+            ok = False
+        if ok:
+            self.toast.show("已插入 %s%s" % (col, row), "ok")
+            self.status("已插入 %s%s" % (col, row))
+        else:
+            err = ((r.stdout or "") + (r.stderr or "")).strip()
+            self.toast.show("插图失败", "err")
+            self.status("插图失败：%s" % err[:60])
 
     def shot_full(self):
         self.root.withdraw()
@@ -1624,6 +1702,9 @@ class Studio:
             pass
         self.st["keep_raw_video"] = self.sw_keep_raw.get()
         self.st["video_audio"] = self.sw_va_default.get()
+        self.st["feishu_token"] = self.var_feishu_token.get().strip()
+        self.st["feishu_sheet"] = self.var_feishu_sheet.get().strip()
+        self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
