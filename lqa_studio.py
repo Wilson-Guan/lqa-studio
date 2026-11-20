@@ -63,6 +63,7 @@ I_COPY = "\uE8C8"
 I_FOLDER = "\uE838"
 I_PLAY = "\uE768"
 I_STOP = "\uE71A"
+I_SEARCH = "\uE721"
 
 
 def default_settings():
@@ -75,6 +76,8 @@ def default_settings():
         "fps": 30,
         "keep_raw_video": False,
         "video_audio": True,
+        "langpack_db": os.path.normpath(os.path.join(
+            HERE, "..", "..", "bot_1794293694328_6w9b2k", "workspace", "langpack", "langpack.db")),
     }
 
 
@@ -590,7 +593,8 @@ class Studio:
                  font=(T.f_ui, 7)).pack(anchor="w")
 
         for key, icon, label in (("shot", I_SHOT, "截图"), ("audio", I_MIC, "录音"),
-                                 ("screen", I_VIDEO, "录屏"), ("text", I_DOC, "转写")):
+                                 ("screen", I_VIDEO, "录屏"), ("text", I_DOC, "转写"),
+                                 ("lang", I_SEARCH, "语言包")):
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
             item.pack(padx=16, pady=2)
             self.nav[key] = item
@@ -637,6 +641,7 @@ class Studio:
         self._page_audio()
         self._page_screen()
         self._page_text()
+        self._page_lang()
         self._page_settings()
         self._page_about()
 
@@ -646,6 +651,7 @@ class Studio:
         "audio": ("录音", "抓系统声音，停止后自动切段并转写"),
         "screen": ("录屏", "录桌面画面，可同时抓声音并合流"),
         "text": ("转写", "对已有音频/视频做离线转写"),
+        "lang": ("语言包", "按 key / 中文 / English 搜语言包，辅助判定文本"),
         "settings": ("设置", "模型、语种与输出位置"),
         "about": ("关于", "版本信息与快捷键"),
     }
@@ -864,6 +870,72 @@ class Studio:
         Button(foot, "复制全文", "ghost", lambda: self._copy_widget(self.txt_t),
                width=110, icon=I_COPY, height=32).pack(side="right")
 
+    # ---------- 语言包页 ----------
+    def _page_lang(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["lang"] = p
+
+        c1 = Card(p, "搜索语言包", "按 Key / 中文 / English 模糊匹配")
+        c1.pack(fill="x")
+        row = tk.Frame(c1.inner, bg=T.surface)
+        row.pack(fill="x")
+        self.var_lang = tk.StringVar()
+        ent = tk.Entry(row, textvariable=self.var_lang, bg=T.surface2, fg=T.text,
+                       insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 10),
+                       highlightthickness=1, highlightbackground=T.border,
+                       highlightcolor=T.accent)
+        ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        ent.bind("<Return>", lambda e: self._do_lang_search())
+        Button(row, "搜索", "primary", self._do_lang_search, width=88,
+               icon=I_SEARCH).pack(side="left")
+        self.lb_lang_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
+                                     font=(T.f_ui, 8))
+        self.lb_lang_info.pack(anchor="w", pady=(8, 0))
+
+        c2 = Card(p, "结果")
+        c2.pack(fill="both", expand=True, pady=10)
+        self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                                font=(T.f_num, 9), padx=12, pady=10, wrap="word")
+        self.txt_lang.pack(fill="both", expand=True)
+        self.txt_lang.configure(state="disabled")
+        self._placeholder(self.txt_lang, "输入关键词回车，匹配的条目会显示在这里（最多 200 条）。")
+        foot = tk.Frame(c2.inner, bg=T.surface)
+        foot.pack(fill="x", pady=(10, 0))
+        Button(foot, "复制结果", "ghost", lambda: self._copy_widget(self.txt_lang),
+               width=110, icon=I_COPY, height=32).pack(side="right")
+
+    def _do_lang_search(self):
+        q = self.var_lang.get().strip()
+        if not q:
+            self.toast.show("先输入关键词", "warn")
+            return
+        db = self.st.get("langpack_db", "")
+        if not db or not os.path.exists(db):
+            self.toast.show("语言包数据库不存在，去设置里指定", "err")
+            self.lb_lang_info.configure(text="数据库不存在：%s" % db)
+            return
+        try:
+            import sqlite3
+            con = sqlite3.connect(db)
+            like = "%" + q + "%"
+            rows = con.execute(
+                "select idx, key, zh, en from lp where key like ? or zh like ? "
+                "or en like ? order by idx limit 200", (like, like, like)).fetchall()
+            con.close()
+        except Exception as e:
+            self.toast.show("查询失败：%s" % e, "err")
+            return
+        self.txt_lang.configure(state="normal")
+        self.txt_lang.delete("1.0", "end")
+        self.txt_lang._ph = False
+        if not rows:
+            self.txt_lang.insert("end", "没有匹配「%s」的条目" % q)
+        else:
+            lines = ["%s | %s | %s | %s" % (idx, key, zh or "", en or "") for idx, key, zh, en in rows]
+            self.txt_lang.insert("end", "\n".join(lines))
+        self.txt_lang.configure(state="disabled", fg=T.text)
+        self.lb_lang_info.configure(text="%d 条匹配（最多显示 200）" % len(rows))
+
     # ---------- 设置页 ----------
     def _page_settings(self):
         p = tk.Frame(self.host, bg=T.bg)
@@ -905,6 +977,14 @@ class Studio:
                icon=I_FOLDER).pack(side="left")
         Button(box, "打开目录", "ghost", lambda: os.startfile(self.st["out_root"]),
                width=112, height=30).pack(side="left", padx=8)
+        r_db = tk.Frame(c2.inner, bg=T.surface)
+        r_db.pack(fill="x", pady=(8, 0))
+        tk.Label(r_db, text="语言包", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
+                                  bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+        self.lb_langdb.pack(side="left", padx=8)
+        Button(r_db, "选择…", "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
 
         c2b = Card(p, "录屏")
         c2b.pack(fill="x", pady=10)
@@ -947,6 +1027,7 @@ class Studio:
                      ("F5", "开始 / 停止 录音"),
                      ("F6", "开始 / 停止 录屏"),
                      ("F7", "全屏截图"),
+                     ("F10", "切换 语言包"),
                      ("Esc", "取消区域截图"),
                      ("Ctrl+Alt+S", "全局：全屏截图（窗口失焦也可用）"),
                      ("Ctrl+Alt+A", "全局：区域截图"),
@@ -982,6 +1063,7 @@ class Studio:
         self.root.bind("<F7>", lambda e: self.shot_full())
         self.root.bind("<F8>", lambda e: self.select("settings"))
         self.root.bind("<F9>", lambda e: self.select("about"))
+        self.root.bind("<F10>", lambda e: self.select("lang"))
 
     def _on_hotkey(self, i):
         if i == 1:
@@ -1523,6 +1605,13 @@ class Studio:
             self.st["out_root"] = d
             self.lb_root.configure(text=shorten(d, 62))
             self.lb_out.configure(text="输出  " + shorten(d, 46))
+
+    def pick_langdb(self):
+        f = filedialog.askopenfilename(title="选择语言包数据库",
+                                       filetypes=[("SQLite", "*.db *.sqlite"), ("全部", "*.*")])
+        if f:
+            self.st["langpack_db"] = f
+            self.lb_langdb.configure(text=shorten(f, 50))
 
     def save_st(self):
         self.st["model"] = self.cb_model.get()
