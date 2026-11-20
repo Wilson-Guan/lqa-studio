@@ -408,6 +408,7 @@ class Studio:
         self.lb_prog_t.pack(side="left")
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
+        Button(foot, "导出 CSV", "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, "打开 txt", "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, "复制全文", "ghost", lambda: self._copy_widget(self.txt_t),
                width=110, icon=I_COPY, height=32).pack(side="right")
@@ -857,6 +858,34 @@ class Studio:
             os.startfile(p)
         else:
             self.toast.show("还没有转写结果 txt", "warn")
+
+    def _export_csv(self):
+        text = self.txt_t.get("1.0", "end").strip()
+        if not text:
+            self.toast.show("没有可导出的转写结果", "warn")
+            return
+        rows = []
+        for line in text.splitlines():
+            m = re.match(r"\[\s*(\d+\.\d+)\s*-\s*(\d+\.\d+)\]\s*(.*)", line)
+            if m:
+                rows.append((float(m.group(1)), float(m.group(2)), m.group(3).strip()))
+        if not rows:
+            self.toast.show("没解析到带时间戳的行", "warn")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".csv",
+                                            filetypes=[("CSV", "*.csv")],
+                                            title="导出转写结果")
+        if not path:
+            return
+        try:
+            import csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = csv.writer(fh)
+                w.writerow(["start", "end", "text"])
+                w.writerows(rows)
+            self.toast.show("已导出 %d 行" % len(rows), "ok")
+        except Exception as e:
+            self.toast.show("导出失败：%s" % e, "err")
 
     # ---------- 截图 ----------
     def _save_shot(self, img, tag=""):
