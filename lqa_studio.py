@@ -157,6 +157,17 @@ def shorten(path, maxlen=58):
     return path[:head] + "..." + path[-tail:]
 
 
+def human_size(n):
+    try:
+        n = float(n)
+    except Exception:
+        return "?"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return "%d B" % n if unit == "B" else "%.1f %s" % (n, unit)
+        n /= 1024.0
+
+
 def dark_titlebar(root):
     """Win10/11 深色标题栏，让窗口和深色界面连成一体。"""
     try:
@@ -533,6 +544,10 @@ class Studio:
                              daemon=True).start()
         except Exception:
             pass
+        try:
+            threading.Thread(target=self._prewarm_encoder, daemon=True).start()
+        except Exception:
+            pass
 
     # ---------- 目录 ----------
     def _dirs(self):
@@ -759,6 +774,13 @@ class Studio:
         tk.Label(row, text="同时抓声音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
 
+        encrow = tk.Frame(c1.inner, bg=T.surface)
+        encrow.pack(fill="x", pady=(8, 0))
+        tk.Label(encrow, text="编码器", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.lb_enc = tk.Label(encrow, text="检测中…", bg=T.surface, fg=T.dim2,
+                               font=(T.f_ui, 9))
+        self.lb_enc.pack(side="left", padx=8)
+
         c2 = Card(p, "录制")
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
@@ -984,6 +1006,8 @@ class Studio:
                     self.status(val)
                 elif kind == "hotkey":
                     self._on_hotkey(val)
+                elif kind == "enc_status":
+                    self.lb_enc.configure(text=self._enc_label(val))
                 elif kind == "progress":
                     self._set_progress(*val)
                 elif kind == "toast":
@@ -1281,6 +1305,20 @@ class Studio:
         self._video_enc = enc
         return enc
 
+    def _prewarm_encoder(self):
+        try:
+            enc = self._pick_video_encoder()
+            self.q.put(("enc_status", enc))
+        except Exception:
+            self.q.put(("enc_status", "unknown"))
+
+    def _enc_label(self, enc):
+        if enc == "h264_nvenc":
+            return "NVENC（硬件加速）"
+        if enc == "libx264":
+            return "libx264（CPU 软编）"
+        return "未知"
+
     def toggle_video(self):
         if self.video:
             self.stop_video()
@@ -1354,7 +1392,11 @@ class Studio:
         self.btn_vid._icon = I_PLAY
         self.btn_vid._draw()
         self.status("已停止")
-        self.q.put(("log_v", "视频已保存 %s" % os.path.basename(self.video_path)))
+        try:
+            vinfo = "（%s）" % human_size(os.path.getsize(self.video_path))
+        except Exception:
+            vinfo = ""
+        self.q.put(("log_v", "视频已保存 %s%s" % (os.path.basename(self.video_path), vinfo)))
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
 
@@ -1376,7 +1418,11 @@ class Studio:
                         removed.append(os.path.basename(tmp))
                 except Exception:
                     pass
-            self.q.put(("log_v", "带声音的视频 → %s" % os.path.basename(out)))
+            try:
+                vinfo = "（%s）" % human_size(os.path.getsize(out))
+            except Exception:
+                vinfo = ""
+            self.q.put(("log_v", "带声音的视频 → %s%s" % (os.path.basename(out), vinfo)))
             if removed:
                 self.q.put(("log_v", "已清理中间产物：%s" % "、".join(removed)))
             self.video_path = out
