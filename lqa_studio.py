@@ -490,12 +490,19 @@ class AudioCapture:
         self.capturing = False
         self.device_name = ""
 
-    def start(self, path):
+    def start(self, path, speaker_name=None):
         import soundcard as sc
         self.path = path
         self.stop_evt.clear()
         self.capturing = True
-        spk = sc.default_speaker()
+        spk = None
+        if speaker_name:
+            for s in sc.all_speakers():
+                if s.name == speaker_name:
+                    spk = s
+                    break
+        if spk is None:
+            spk = sc.default_speaker()
         self.device_name = spk.name
         mic = sc.get_microphone(id=str(spk.id), include_loopback=True)
 
@@ -554,6 +561,10 @@ class Studio:
             pass
         try:
             threading.Thread(target=self._prewarm_encoder, daemon=True).start()
+        except Exception:
+            pass
+        try:
+            threading.Thread(target=self._list_endpoints, daemon=True).start()
         except Exception:
             pass
         self.root.after(300, self._load_gallery)
@@ -718,6 +729,12 @@ class Studio:
 
         left = Card(p, "录制")
         left.pack(side="left", fill="y")
+        dev_row = tk.Frame(left.inner, bg=T.surface)
+        dev_row.pack(fill="x", pady=(0, 6))
+        tk.Label(dev_row, text="端点", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        self.cb_adev = ttk.Combobox(dev_row, values=["自动（默认端点）"], state="readonly", width=24)
+        self.cb_adev.current(0)
+        self.cb_adev.pack(side="left", padx=6)
         mid = tk.Frame(left.inner, bg=T.surface)
         mid.pack(expand=True)
         self.btn_rec = tk.Canvas(mid, width=104, height=104, bg=T.surface,
@@ -1123,6 +1140,20 @@ class Studio:
             self.prog_a.set(pct)
             self.lb_prog_a.configure(text="%d%%" % pct)
 
+    def _list_endpoints(self):
+        try:
+            import soundcard as sc
+            eps = [(str(s.id), s.name) for s in sc.all_speakers()]
+        except Exception:
+            eps = []
+        self.q.put(("endpoints", eps))
+
+    def _set_endpoints(self, eps):
+        self._endpoints = eps
+        names = ["自动（默认端点）"] + [n for _, n in eps]
+        self.cb_adev["values"] = names
+        self.cb_adev.current(0)
+
     # ---------- 通用 ----------
     def status(self, s):
         self.lb_status.configure(text=s)
@@ -1151,6 +1182,8 @@ class Studio:
                     self.lb_enc.configure(text=self._enc_label(val))
                 elif kind == "progress":
                     self._set_progress(*val)
+                elif kind == "endpoints":
+                    self._set_endpoints(val)
                 elif kind == "toast":
                     self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
         except queue.Empty:
@@ -1481,7 +1514,11 @@ class Studio:
         self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                 lambda t: self.q.put(("atime", t)))
         self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
-        dev = self.cap.start(self.cap_path)
+        sel = self.cb_adev.current()
+        name = None
+        if sel and sel > 0 and hasattr(self, "_endpoints") and sel - 1 < len(self._endpoints):
+            name = self._endpoints[sel - 1][1]
+        dev = self.cap.start(self.cap_path, speaker_name=name)
         self._draw_rec_button(True)
         self.lb_adev.configure(text=dev)
         self.status("录音中")
