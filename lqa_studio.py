@@ -424,7 +424,7 @@ class ThinScroll(tk.Canvas):
 class Progress(tk.Canvas):
     def __init__(self, master, width=240, height=6, bg=T.surface):
         super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0)
-        self._w = width
+        self.cw, self.ch = width, height
         self._v = 0
         self._draw()
 
@@ -434,10 +434,10 @@ class Progress(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        self.create_rectangle(0, 0, self._w, 6, fill=T.surface2, outline="")
-        w = int(self._w * self._v / 100)
+        self.create_rectangle(0, 0, self.cw, self.ch, fill=T.surface2, outline="")
+        w = int(self.cw * self._v / 100)
         if w > 0:
-            self.create_rectangle(0, 0, w, 6, fill=T.accent, outline="")
+            self.create_rectangle(0, 0, w, self.ch, fill=T.accent, outline="")
 
 
 class Card(tk.Frame):
