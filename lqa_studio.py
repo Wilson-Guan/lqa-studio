@@ -684,7 +684,8 @@ class Studio:
 
         c3 = Card(p, "保存")
         c3.pack(fill="x")
-        Button(c3.inner, "保存设置", "primary", self.save_st, width=130).pack(anchor="w")
+        Button(c3.inner, "保存设置", "primary", self.save_st, width=130).pack(side="left")
+        Button(c3.inner, "恢复默认", "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
 
     # ---------- 关于页 ----------
     def _page_about(self):
@@ -1570,6 +1571,25 @@ class Studio:
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
+
+    def reset_settings(self):
+        self.st = default_settings()
+        save_settings(self.st)
+        try:
+            self.cb_model.set(self.st["model"])
+            self.cb_lang.set(self.st["lang"])
+            self.cb_beam.set(str(self.st["beam_size"]))
+            self.sw_vad.set(self.st["vad_filter"])
+            self.cb_res.set("%dx%d" % (self.st["video_w"], self.st["video_h"]))
+            self.cb_fps.set(str(self.st["fps"]))
+            self.sw_keep_raw.set(self.st["keep_raw_video"])
+            self.sw_va_default.set(self.st["video_audio"])
+            self.lb_root.configure(text=shorten(self.st["out_root"], 62))
+            self.lb_langdb.configure(text=shorten(self.st["langpack_db"], 50))
+            self._dirs()
+        except Exception:
+            pass
+        self.toast.show("已恢复默认设置", "ok")
 
 
 def main():
