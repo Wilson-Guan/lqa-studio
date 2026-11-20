@@ -86,6 +86,8 @@ def default_settings():
         "feishu_token": "Txj2sKJY3hnzExtP0HTcpei9npd",
         "feishu_sheet": "dRvwfm",
         "feishu_col": "I",
+        "beam_size": 5,
+        "vad_filter": True,
     }
 
 
@@ -1129,6 +1131,20 @@ class Studio:
         self.cb_lang.set(self.st["lang"])
         self.cb_lang.pack(side="left", padx=8)
 
+        r4 = tk.Frame(c1.inner, bg=T.surface)
+        r4.pack(fill="x", pady=3)
+        tk.Label(r4, text="beam", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_beam = ttk.Combobox(r4, values=["1", "5", "8"], state="readonly", width=8)
+        self.cb_beam.set(str(self.st.get("beam_size", 5)))
+        self.cb_beam.pack(side="left", padx=8)
+        tk.Label(r4, text="越小越快，越大越准", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+        self.sw_vad = Switch(r4, self.st.get("vad_filter", True), bg=T.surface)
+        self.sw_vad.pack(side="left", padx=(16, 6))
+        tk.Label(r4, text="VAD 滤静音", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+
         c2 = Card(p, "输出")
         c2.pack(fill="x", pady=10)
         r3 = tk.Frame(c2.inner, bg=T.surface)
@@ -1578,7 +1594,9 @@ class Studio:
             self.q.put((sink, "加载模型中…"))
             m = WhisperModel(model, device="cpu", compute_type="int8")
             self.q.put((sink, "开始识别…"))
-            kw = dict(beam_size=5, vad_filter=True, condition_on_previous_text=False)
+            kw = dict(beam_size=int(self.st.get("beam_size", 5)),
+                      vad_filter=bool(self.st.get("vad_filter", True)),
+                      condition_on_previous_text=False)
             if self.st["lang"] != "auto":
                 kw["language"] = self.st["lang"]
             segs, info = m.transcribe(audio, **kw)
@@ -1917,6 +1935,8 @@ class Studio:
         self.st["feishu_token"] = self.var_feishu_token.get().strip()
         self.st["feishu_sheet"] = self.var_feishu_sheet.get().strip()
         self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
+        self.st["beam_size"] = int(self.cb_beam.get())
+        self.st["vad_filter"] = self.sw_vad.get()
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
