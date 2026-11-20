@@ -1186,6 +1186,20 @@ class Studio:
             self.q.put(("log_a", "处理失败：%s" % e))
 
     # ---------- 录屏 ----------
+    def _pick_video_encoder(self):
+        if getattr(self, "_video_enc", None):
+            return self._video_enc
+        enc = "libx264"
+        try:
+            r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"],
+                               capture_output=True, timeout=15)
+            if b"h264_nvenc" in r.stdout:
+                enc = "h264_nvenc"
+        except Exception:
+            pass
+        self._video_enc = enc
+        return enc
+
     def toggle_video(self):
         if self.video:
             self.stop_video()
@@ -1197,16 +1211,31 @@ class Studio:
         w, h = int(res[0]), int(res[1])
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
+        enc = self._pick_video_encoder()
+        enc_args = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "26"]
+                    if enc == "h264_nvenc"
+                    else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"])
+        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab", "-framerate", str(fps),
+               "-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
+              ["-pix_fmt", "yuv420p", "-y", self.video_path]
         try:
-            self.video = subprocess.Popen(
-                [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab", "-framerate", str(fps),
-                 "-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an", "-c:v", "h264_nvenc",
-                 "-preset", "p5", "-cq", "26", "-pix_fmt", "yuv420p", "-y", self.video_path],
-                stdin=subprocess.PIPE)
+            self.video = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         except Exception as e:
             self.toast.show("录屏启动失败：%s" % e, "err")
             self.video = None
             return
+        time.sleep(0.8)
+        if self.video.poll() is not None:
+            self.video = None
+            if enc == "h264_nvenc":
+                self._video_enc = "libx264"
+                self.q.put(("log_v", "NVENC 启动失败，改用 libx264 重试"))
+                self.start_video()
+                return
+            self.toast.show("录屏启动失败（编码器不可用）", "err")
+            self.status("录屏失败")
+            return
+        self.q.put(("log_v", "编码器：%s" % enc))
         self.video_t0 = time.time()
         self.btn_vid._text = "停止录屏"
         self.btn_vid._kind = "danger"
