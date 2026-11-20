@@ -402,6 +402,25 @@ class ThinScroll(tk.Canvas):
         self.widget.yview_moveto(max(0.0, min(1.0 - span, frac)))
 
 
+class Progress(tk.Canvas):
+    def __init__(self, master, width=240, height=6, bg=T.surface):
+        super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0)
+        self._w = width
+        self._v = 0
+        self._draw()
+
+    def set(self, v):
+        self._v = max(0, min(100, int(v)))
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        self.create_rectangle(0, 0, self._w, 6, fill=T.surface2, outline="")
+        w = int(self._w * self._v / 100)
+        if w > 0:
+            self.create_rectangle(0, 0, w, 6, fill=T.accent, outline="")
+
+
 class Card(tk.Frame):
     def __init__(self, master, title=None, hint=None, padding=16):
         super().__init__(master, bg=T.surface, highlightbackground=T.border,
@@ -693,6 +712,13 @@ class Studio:
         self.txt_a.pack(side="left", fill="both", expand=True)
         self.txt_a.configure(state="disabled")
         self._placeholder(self.txt_a, "停止录音后，这里会显示自动转写结果，" + chr(10) + "同时会在录音文件旁边生成同名 .txt。")
+        prow = tk.Frame(right.inner, bg=T.surface)
+        prow.pack(fill="x", pady=(0, 6))
+        tk.Label(prow, text="进度", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        self.prog_a = Progress(prow, width=240)
+        self.prog_a.pack(side="left", padx=8)
+        self.lb_prog_a = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
+        self.lb_prog_a.pack(side="left")
         foot = tk.Frame(right.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_audio),
@@ -798,6 +824,13 @@ class Studio:
         self.txt_t.pack(fill="both", expand=True)
         self.txt_t.configure(state="disabled")
         self._placeholder(self.txt_t, "选一个音频或视频，转写结果会出现在这里。")
+        prow = tk.Frame(c2.inner, bg=T.surface)
+        prow.pack(fill="x", pady=(0, 6))
+        tk.Label(prow, text="进度", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        self.prog_t = Progress(prow, width=240)
+        self.prog_t.pack(side="left", padx=8)
+        self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
+        self.lb_prog_t.pack(side="left")
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, "复制全文", "ghost", lambda: self._copy_widget(self.txt_t),
@@ -919,6 +952,14 @@ class Studio:
         elif i == 5:
             self.toggle_video()
 
+    def _set_progress(self, sink, pct):
+        if sink == "log_t":
+            self.prog_t.set(pct)
+            self.lb_prog_t.configure(text="%d%%" % pct)
+        elif sink == "log_a":
+            self.prog_a.set(pct)
+            self.lb_prog_a.configure(text="%d%%" % pct)
+
     # ---------- 通用 ----------
     def status(self, s):
         self.lb_status.configure(text=s)
@@ -943,6 +984,8 @@ class Studio:
                     self.status(val)
                 elif kind == "hotkey":
                     self._on_hotkey(val)
+                elif kind == "progress":
+                    self._set_progress(*val)
                 elif kind == "toast":
                     self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
         except queue.Empty:
@@ -1064,26 +1107,39 @@ class Studio:
         model = model or self.st["model"]
         try:
             self.q.put((sink, "转写中…（模型 %s，首次会下载）" % model))
+            self.q.put(("progress", sink, 0))
             audio = decode_16k(path)
             if not len(audio):
                 self.q.put((sink, "解码失败或无音轨"))
+                self.q.put(("progress", sink, 100))
                 return
             from faster_whisper import WhisperModel
+            self.q.put((sink, "加载模型中…"))
             m = WhisperModel(model, device="cpu", compute_type="int8")
+            self.q.put((sink, "开始识别…"))
             kw = dict(beam_size=5, vad_filter=True, condition_on_previous_text=False)
             if self.st["lang"] != "auto":
                 kw["language"] = self.st["lang"]
-            segs, _ = m.transcribe(audio, **kw)
-            lines = ["[%6.2f-%6.2f] %s" % (s.start, s.end, s.text.strip()) for s in segs]
+            segs, info = m.transcribe(audio, **kw)
+            total = info.duration or 0
+            lines = []
             self.q.put((sink, "———— 结果 ————"))
-            for ln in lines or ["(没识别出语音)"]:
-                self.q.put((sink, ln))
+            for s in segs:
+                line = "[%6.2f-%6.2f] %s" % (s.start, s.end, s.text.strip())
+                lines.append(line)
+                self.q.put((sink, line))
+                if total:
+                    self.q.put(("progress", sink, min(99, int(s.end / total * 100))))
+            if not lines:
+                self.q.put((sink, "(没识别出语音)"))
             if path.lower().endswith(".wav"):
                 with open(path[:-4] + ".txt", "w", encoding="utf-8") as fh:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
+            self.q.put(("progress", sink, 100))
             self.q.put(("toast", ("转写完成", "ok")))
         except Exception as e:
             self.q.put((sink, "转写失败：%s" % e))
+            self.q.put(("progress", sink, 100))
             self.q.put(("toast", ("转写失败", "err")))
 
     def _path_focus_in(self, _=None):
