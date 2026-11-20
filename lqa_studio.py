@@ -183,6 +183,19 @@ def human_size(n):
         n /= 1024.0
 
 
+def make_icon():
+    from PIL import Image, ImageDraw, ImageFont, ImageTk
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([2, 2, 62, 62], radius=14, fill=(76, 141, 255, 255))
+    try:
+        font = ImageFont.truetype("segoeui.ttf", 34)
+    except Exception:
+        font = ImageFont.load_default()
+    d.text((32, 31), "L", fill=(8, 16, 30, 255), font=font, anchor="mm")
+    return ImageTk.PhotoImage(img)
+
+
 def normalize_quotes(s):
     s = (s or "").lower()
     s = re.sub(r"<[^>]+>", " ", s)
@@ -956,6 +969,7 @@ class Studio:
         self.lb_prog_t.pack(side="left")
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
+        Button(foot, "打开 txt", "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, "复制全文", "ghost", lambda: self._copy_widget(self.txt_t),
                width=110, icon=I_COPY, height=32).pack(side="right")
 
@@ -1363,6 +1377,8 @@ class Studio:
                     self.txt_ocr.insert("end", val)
                     self.txt_ocr.configure(state="disabled", fg=T.text)
                     self.status("OCR 完成")
+                elif kind == "txt_path":
+                    self._last_txt = val
                 elif kind == "toast":
                     self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
         except queue.Empty:
@@ -1395,6 +1411,13 @@ class Studio:
 
     def copy_transcript(self):
         self._copy_widget(self.txt_a)
+
+    def _open_last_txt(self):
+        p = getattr(self, "_last_txt", None)
+        if p and os.path.exists(p):
+            os.startfile(p)
+        else:
+            self.toast.show("还没有转写结果 txt", "warn")
 
     # ---------- 截图 ----------
     def _save_shot(self, img, tag=""):
@@ -1616,6 +1639,7 @@ class Studio:
                 with open(out_txt, "w", encoding="utf-8") as fh:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
                 self.q.put((sink, "已存 %s" % os.path.basename(out_txt)))
+                self.q.put(("txt_path", out_txt))
             except Exception:
                 pass
             self.q.put(("progress", sink, 100))
@@ -1977,6 +2001,12 @@ def run_global_hotkeys(on_hotkey):
 
 def main():
     root = tk.Tk()
+    try:
+        _icon = make_icon()
+        root.iconphoto(True, _icon)
+        root._icon = _icon
+    except Exception:
+        pass
     try:
         root.call("tk", "scaling", 1.2)
     except Exception:
