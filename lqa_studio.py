@@ -296,6 +296,9 @@ class Studio:
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_audio),
                width=104, height=32, icon=I_FOLDER).pack(side="right")
+        Button(foot, "导出 CSV", "ghost", lambda: self._export_csv_from(self.txt_a),
+               width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, "打开 txt", "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, "复制全文", "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
 
@@ -865,7 +868,10 @@ class Studio:
             self.toast.show("还没有转写结果 txt", "warn")
 
     def _export_csv(self):
-        text = self.txt_t.get("1.0", "end").strip()
+        self._export_csv_from(self.txt_t)
+
+    def _export_csv_from(self, widget):
+        text = widget.get("1.0", "end").strip()
         if not text:
             self.toast.show("没有可导出的转写结果", "warn")
             return
