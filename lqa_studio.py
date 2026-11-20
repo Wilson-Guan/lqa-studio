@@ -217,6 +217,11 @@ class Studio:
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
         self.gal_frame.pack(fill="x", pady=(10, 0))
 
+        self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
+        self.ocr_bar.pack(fill="x", pady=(10, 0))
+        Button(self.ocr_bar, "OCR 判读", "ghost", self._do_ocr, width=96, height=30).pack(side="left")
+        Button(self.ocr_bar, "匹配语言包", "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
+
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
         self.txt_ocr.pack(fill="x", pady=(10, 0))
@@ -235,7 +240,6 @@ class Studio:
         Button(foot, "插到飞书", "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
         Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
-        Button(foot, "OCR 判读", "ghost", self._do_ocr, width=88, height=32).pack(side="right", padx=(0, 4))
 
     # ---------- 录音页 ----------
     def _page_audio(self):
@@ -1004,6 +1008,60 @@ class Studio:
                 self.q.put(("ocr", text))
         except Exception as e:
             self.q.put(("ocr", "OCR 失败：%s" % e))
+
+    def _match_ocr_to_lang(self):
+        text = self.txt_ocr.get("1.0", "end").strip()
+        if not text or getattr(self.txt_ocr, "_ph", False):
+            self.toast.show("先 OCR 读出一段文本", "warn")
+            return
+        db = self.st.get("langpack_db", "")
+        if not db or not os.path.exists(db):
+            self.toast.show("语言包数据库不存在", "err")
+            return
+        self.status("匹配语言包中…")
+        threading.Thread(target=self._ocr_match_worker, args=(text, db), daemon=True).start()
+
+    def _ocr_match_worker(self, text, db):
+        try:
+            import sqlite3
+            con = sqlite3.connect(db)
+            en_rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
+            con.close()
+            cands = []
+            for idx, en in en_rows:
+                n = normalize_quotes(en)
+                if n:
+                    cands.append((idx, en, n))
+            lines = [l.strip() for l in text.splitlines() if l.strip()]
+            out = []
+            for line in lines:
+                nl = normalize_quotes(line)
+                if not nl:
+                    continue
+                words = set(w for w in nl.split() if len(w) >= 3)
+                pool = []
+                for idx, en, n in cands:
+                    if words and not (words & set(w for w in n.split() if len(w) >= 3)):
+                        continue
+                    pool.append((idx, en, n))
+                if not pool:
+                    out.append("%s  =>  （无匹配）" % line)
+                    continue
+                best = None
+                for idx, en, n in pool:
+                    sc = score_quotes(nl, n)
+                    if best is None or sc > best[0]:
+                        best = (sc, idx, en)
+                if best and best[0] >= 0.3:
+                    out.append("%s  =>  [%.2f] %s | %s" % (line, best[0], best[1], best[2]))
+                else:
+                    out.append("%s  =>  （无匹配）" % line)
+            self.q.put(("ocr", "\n".join(out)))
+            self.q.put(("status", "匹配完成"))
+            self.q.put(("toast", ("匹配完成", "ok")))
+        except Exception as e:
+            self.q.put(("ocr", "匹配失败：%s" % e))
+            self.q.put(("toast", ("匹配失败", "err")))
 
     def shot_full(self):
         self.root.withdraw()
