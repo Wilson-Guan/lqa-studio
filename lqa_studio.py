@@ -51,6 +51,7 @@ class Studio:
         self.root = root
         self.st = load_settings()
         set_lang(self.st.get("ui_lang", "zh"))
+        T.apply(self.st.get("theme", "dark"))
         self.q = queue.Queue()
         self._trans_cancel = threading.Event()
         self._trans_busy = False
@@ -742,6 +743,16 @@ class Studio:
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
         self.cb_ui_lang.pack(side="left", padx=8)
         tk.Label(r_ui, text="中文 / English / 日本語 / 한국어（重启后生效）", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
+        r_theme = tk.Frame(c_ui.inner, bg=T.surface)
+        r_theme.pack(fill="x", pady=3)
+        tk.Label(r_theme, text="主题", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
+        self.cb_theme.set(self.st.get("theme", "dark"))
+        self.cb_theme.pack(side="left", padx=8)
+        tk.Label(r_theme, text="深色 / 浅色（重启后生效）", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
@@ -1892,6 +1903,7 @@ class Studio:
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
         self.st["ui_lang"] = self.cb_ui_lang.get()
+        self.st["theme"] = self.cb_theme.get()
         set_lang(self.st["ui_lang"])
         save_settings(self.st)
         self._dirs()

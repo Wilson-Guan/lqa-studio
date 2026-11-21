@@ -45,6 +45,7 @@ def default_settings():
         "win_h": 680,
         "last_page": "shot",
         "ui_lang": "zh",
+        "theme": "dark",
         "video_quality": "medium",
     }
 
