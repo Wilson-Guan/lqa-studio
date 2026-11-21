@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "schedules": [
+    {
+      "id": "teammate-memory-review",
+      "name": "LQA Studio 产品工程师 · 整理记忆",
+      "prompt": "Review LQA Studio 产品工程师's conversations from the last day (teammate id bot_1795186040793_rbb58d). Keep only durable, useful knowledge in this project's memory and reusable, proven procedures in its skills. Search existing files first: update a related record or skill instead of adding a duplicate. Review related existing material for duplication, contradictions, obsolete status and unnecessary detail; keep concise facts and actionable steps, not conversation logs or one-off task progress. Preserve the owner's rules and intent. Before merging or removing content, verify the evidence and keep a recoverable copy or a targeted Git commit; leave uncertain items intact. Read .cindy/memory/README.md before memory maintenance. Skills live in .agents/skills; keep SKILL.md focused and move detailed examples to on-demand references when useful. Do not invent a skill just because a review ran. If no meaningful improvement is justified, finish quietly.",
+      "cronExpr": "30 3 * * *",
+      "timezone": "Asia/Shanghai",
+      "recurring": true,
+      "persistentSession": true,
+      "silentWhenIdle": true,
+      "agentKind": "pi",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "providerId": "xd",
+      "effort": "high",
+      "fastMode": false,
+      "preRunHook": {
+        "command": "cindy-node-script \"../.memory-review-check-v1.cjs\"",
+        "timeoutMs": 10000
+      }
+    },
+    {
+      "id": "lqa-studio-upgrade",
+      "name": "LQA Studio 产品工程师 · 继续升级",
+      "prompt": "继续推进 LQA Studio 的升级（本 workspace 的 lqa_studio.py 等 5 个模块）。先读 UPGRADE_PLAN.md 和 git log 了解已完成进度，找一个有价值的新升级点（功能/界面/健壮性），改代码、python -m py_compile 验证、git commit。一次只做一个主题。推进到 2026-11-23 周一早上为止，之后或确实没有升级点就静默结束。边界：不写飞书真实表格（除非主人明确要求）、不安装系统级包、不碰游戏包体、不付款、不删用户文件。",
+      "cronExpr": "0 */2 * * *",
+      "timezone": "Asia/Shanghai",
+      "recurring": true,
+      "persistentSession": true,
+      "silentWhenIdle": true,
+      "agentKind": "pi",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "providerId": "xd",
+      "effort": "high",
+      "fastMode": false
+    }
+  ]
+}
