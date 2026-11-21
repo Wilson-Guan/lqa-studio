@@ -28,7 +28,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
-                   clean_path, shorten, human_size, disk_free, make_icon,
+                   clean_path, shorten, human_size, disk_free, make_icon, check_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff,
                    dark_titlebar, round_rect, run_global_hotkeys)
 

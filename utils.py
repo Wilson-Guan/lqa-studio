@@ -138,6 +138,31 @@ def enum_windows():
         return []
 
 
+def _ver_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).lstrip("vV").split("."))
+    except Exception:
+        return (0,)
+
+
+def check_update(current_ver, repo="xindong/lqa-studio"):
+    """检查 GitHub 最新 release，返回 (latest_tag, html_url) 或 None。"""
+    import json as _json
+    import urllib.request
+    try:
+        url = "https://api.github.com/repos/%s/releases/latest" % repo
+        req = urllib.request.Request(url, headers={"User-Agent": "LQA-Studio"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = _json.loads(r.read().decode("utf-8"))
+        latest = data.get("tag_name", "")
+        html = data.get("html_url", "")
+        if latest and _ver_tuple(latest) > _ver_tuple(current_ver):
+            return latest, html
+    except Exception:
+        pass
+    return None
+
+
 def enum_monitors():
     """逐块枚举显示器：(x, y, w, h)，按 主屏优先 + 左上到右下 排序。"""
     rects = []
