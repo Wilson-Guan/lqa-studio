@@ -767,7 +767,7 @@ class Studio:
         self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
         self.cb_ui_lang.pack(side="left", padx=8)
-        tk.Label(r_ui, text="中文 / English / 日本語 / 한국어（重启后生效）", bg=T.surface, fg=T.dim2,
+        tk.Label(r_ui, text="中文 / English / 日本語 / 한국어（立即生效）", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         r_theme = tk.Frame(c_ui.inner, bg=T.surface)
@@ -777,7 +777,7 @@ class Studio:
         self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
         self.cb_theme.set(self.st.get("theme", "dark"))
         self.cb_theme.pack(side="left", padx=8)
-        tk.Label(r_theme, text="深色 / 浅色（重启后生效）", bg=T.surface, fg=T.dim2,
+        tk.Label(r_theme, text="深色 / 浅色（立即生效）", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
@@ -2047,6 +2047,55 @@ class Studio:
             self.st["langpack_db"] = f
             self.lb_langdb.configure(text=shorten(f, 50))
 
+    def _task_busy(self):
+        """正在录屏/录音/转写时不能重建界面：会丢掉按钮状态和进行中的提示。"""
+        return bool(self.video or (self.cap and self.cap.capturing) or self._trans_busy)
+
+    def _rebuild_ui(self):
+        """重建全部界面。tk 控件的颜色在创建时就定死了，换主题/语言只能重建。"""
+        cur = self.cur or "shot"
+        try:
+            w, h = self.root.winfo_width(), self.root.winfo_height()
+        except Exception:
+            w, h = 0, 0
+        keep_path = self.var_path.get()
+        keep_row = self.var_feishu_row.get()
+        try:                      # 旧 toast 的定时器要撤，不然 destroy 后回调报错
+            if getattr(self.toast, "_job", None):
+                self.toast.after_cancel(self.toast._job)
+                self.toast._job = None
+        except Exception:
+            pass
+        for child in list(self.root.winfo_children()):
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        self.pages.clear()
+        self.nav.clear()
+        T.apply(self.st.get("theme", "dark"))
+        apply_ttk_style(self.root)
+        self._build()
+        if w > 1 and h > 1:
+            try:
+                self.root.geometry("%dx%d" % (w, h))
+            except Exception:
+                pass
+        self.cur = None
+        self.select(cur)
+        if keep_path:
+            self.var_path.set(keep_path)
+            try:
+                self.entry_path.configure(fg=T.text)
+            except Exception:
+                pass
+        try:
+            self.var_feishu_row.set(keep_row)
+        except Exception:
+            pass
+        self._load_gallery()
+        dark_titlebar(self.root, dark=(self.st.get("theme", "dark") != "light"))
+
     def save_st(self):
         self.st["model"] = self.cb_model.get()
         self.st["lang"] = self.cb_lang.get()
@@ -2065,15 +2114,19 @@ class Studio:
         self.st["vad_filter"] = self.sw_vad.get()
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
+        old_lang = self.st.get("ui_lang", "zh")
+        old_theme = self.st.get("theme", "dark")
         self.st["ui_lang"] = self.cb_ui_lang.get()
-        new_theme = self.cb_theme.get()
-        theme_changed = new_theme != self.st.get("theme", "dark")
-        self.st["theme"] = new_theme
+        self.st["theme"] = self.cb_theme.get()
         set_lang(self.st["ui_lang"])
         save_settings(self.st)
         self._dirs()
-        if theme_changed:
-            self.toast.show(t("msg_theme_restart"), "warn")
+        if self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme:
+            if self._task_busy():
+                self.toast.show(t("msg_visual_restart"), "warn")
+            else:
+                self._rebuild_ui()
+                self.toast.show(t("msg_visual_applied"), "ok")
         else:
             self.toast.show("设置已保存", "ok")
 
