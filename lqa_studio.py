@@ -30,7 +30,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, make_icon, check_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff,
-                   dark_titlebar, round_rect, run_global_hotkeys)
+                   dark_titlebar, round_rect, run_global_hotkeys, open_path)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
                    I_FOLDER, I_PLAY, I_STOP, I_SEARCH, I_HISTORY)
@@ -288,7 +288,7 @@ class Studio:
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
         Button(foot, t("btn_push_feishu"), "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
         Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=88, height=32).pack(side="right", padx=4)
-        Button(foot, t("btn_open_dir"), "ghost", lambda: os.startfile(self.out_shot),
+        Button(foot, t("btn_open_dir"), "ghost", lambda: open_path(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
         self._refresh_windows()
 
@@ -346,7 +346,7 @@ class Studio:
         self.lb_prog_a.pack(side="left")
         foot = tk.Frame(right.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
-        Button(foot, t("btn_open_dir"), "ghost", lambda: os.startfile(self.out_audio),
+        Button(foot, t("btn_open_dir"), "ghost", lambda: open_path(self.out_audio),
                width=104, height=32, icon=I_FOLDER).pack(side="right")
         Button(foot, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))
@@ -714,7 +714,7 @@ class Studio:
         if idx < len(self._hist_paths):
             path = self._hist_paths[idx]
             if os.path.exists(path):
-                os.startfile(path)
+                open_path(path)
             else:
                 self.toast.show(t("msg_audio_missing") % path, "err")
 
@@ -793,7 +793,7 @@ class Studio:
         box.pack(fill="x", pady=(8, 0))
         Button(box, t("btn_pick_root"), "ghost", self.pick_root, width=112, height=30,
                icon=I_FOLDER).pack(side="left")
-        Button(box, t("btn_open_dir"), "ghost", lambda: os.startfile(self.st["out_root"]),
+        Button(box, t("btn_open_dir"), "ghost", lambda: open_path(self.st["out_root"]),
                width=112, height=30).pack(side="left", padx=8)
         r_db = tk.Frame(c2.inner, bg=T.surface)
         r_db.pack(fill="x", pady=(8, 0))
@@ -904,7 +904,7 @@ class Studio:
 
         c3 = Card(p, t("card_quick_access"))
         c3.pack(fill="x", pady=10)
-        Button(c3.inner, t("btn_open_dir"), "ghost", lambda: os.startfile(self.st["out_root"]),
+        Button(c3.inner, t("btn_open_dir"), "ghost", lambda: open_path(self.st["out_root"]),
                width=140, icon=I_FOLDER, height=32).pack(side="left")
         Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
                width=140, height=32).pack(side="left", padx=8)
@@ -913,7 +913,7 @@ class Studio:
         if not os.path.exists(SETTINGS_PATH):
             save_settings(self.st)
         try:
-            os.startfile(SETTINGS_PATH)
+            open_path(SETTINGS_PATH)
         except Exception as e:
             self.toast.show(t("msg_open_settings_fail") % e, "err")
 
@@ -1083,7 +1083,7 @@ class Studio:
     def _open_last_txt(self):
         p = getattr(self, "_last_txt", None)
         if p and os.path.exists(p):
-            os.startfile(p)
+            open_path(p)
         else:
             self.toast.show("还没有转写结果 txt", "warn")
 

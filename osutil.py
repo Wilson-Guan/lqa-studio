@@ -1,0 +1,244 @@
+# -*- coding: utf-8 -*-
+"""平台抽象层：Windows / Mac 的平台相关操作。
+
+Windows 实现与历史行为完全一致；Mac 分支为后续跨端预留（录屏/录音/窗口枚举等
+在 Mac 上需分别用 avfoundation / Quartz / CoreAudio 实现，此处先给等价占位）。
+"""
+import io
+import os
+import subprocess
+import sys
+import time
+
+IS_WIN = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
+
+
+def open_path(path):
+    """用系统默认程序打开文件/目录。"""
+    try:
+        if IS_WIN:
+            os.startfile(path)
+        else:
+            subprocess.Popen(["open", path])
+    except Exception:
+        pass
+
+
+def virtual_screen():
+    """虚拟桌面 (x, y, w, h)。"""
+    if IS_WIN:
+        import ctypes
+        u = ctypes.windll.user32
+        return (u.GetSystemMetrics(76), u.GetSystemMetrics(77),
+                u.GetSystemMetrics(78), u.GetSystemMetrics(79))
+    try:
+        import Quartz
+        m = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
+        return (0, 0, int(m.size.width), int(m.size.height))
+    except Exception:
+        return (0, 0, 1440, 900)
+
+
+def enum_windows():
+    """枚举可见窗口 [(标题, (x, y, w, h))]，过滤最小化和过小窗口。"""
+    if IS_WIN:
+        try:
+            import win32gui
+            out = []
+
+            def cb(hwnd, _):
+                if not win32gui.IsWindowVisible(hwnd):
+                    return
+                title = win32gui.GetWindowText(hwnd)
+                if not title or len(title) < 2:
+                    return
+                x1, y1, x2, y2 = win32gui.GetWindowRect(hwnd)
+                w, h = x2 - x1, y2 - y1
+                if x1 <= -32000 or y1 <= -32000:
+                    return
+                if w < 60 or h < 40:
+                    return
+                out.append((title, (x1, y1, w, h)))
+
+            win32gui.EnumWindows(cb, None)
+            return out
+        except Exception:
+            return []
+    # Mac：后续用 Quartz CGWindowListCopyWindowInfo 实现，先返回空
+    return []
+
+
+def enum_monitors():
+    """逐块枚举显示器 (x, y, w, h)，主屏优先排序。"""
+    if IS_WIN:
+        rects = []
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
+                                        ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+            def _cb(_hmon, _hdc, lprc, _lparam):
+                r = lprc.contents
+                rects.append((int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)))
+                return True
+
+            user32.EnumDisplayMonitors(None, None, proc_t(_cb), 0)
+        except Exception:
+            return []
+        rects = [r for r in rects if r[2] > 0 and r[3] > 0]
+        rects.sort(key=lambda r: (0 if (r[0] <= 0 < r[0] + r[2] and r[1] <= 0 < r[1] + r[3]) else 1,
+                                  r[0], r[1]))
+        return rects
+    # Mac：主屏
+    vx, vy, vw, vh = virtual_screen()
+    return [(0, 0, vw, vh)]
+
+
+def grab_all():
+    from PIL import ImageGrab
+    return ImageGrab.grab(all_screens=True)
+
+
+CLIP_TRIES = 4
+CLIP_WAIT = 0.08
+
+
+def _with_clipboard(fn, tries=CLIP_TRIES):
+    """Windows：拿到剪贴板后执行 fn(win32clipboard)，退避重试。"""
+    import win32clipboard
+    last = None
+    for i in range(tries):
+        try:
+            win32clipboard.OpenClipboard()
+        except Exception as e:
+            last = e
+            time.sleep(CLIP_WAIT * (i + 1))
+            continue
+        try:
+            return fn(win32clipboard)
+        except Exception as e:
+            last = e
+            time.sleep(CLIP_WAIT * (i + 1))
+        finally:
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception:
+                pass
+    raise last if last is not None else OSError("clipboard busy")
+
+
+def copy_image(img):
+    if IS_WIN:
+        try:
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, "BMP")
+            dib = buf.getvalue()[14:]
+
+            def _put(cb):
+                cb.EmptyClipboard()
+                cb.SetClipboardData(cb.CF_DIB, dib)
+                return True
+
+            return bool(_with_clipboard(_put))
+        except Exception:
+            return False
+    # Mac：后续用 NSPasteboard 写图片，先返回 False
+    return False
+
+
+def copy_text(s):
+    if IS_WIN:
+        try:
+            def _put(cb):
+                cb.EmptyClipboard()
+                cb.SetClipboardText(s)
+                return True
+
+            return bool(_with_clipboard(_put))
+        except Exception:
+            return False
+    # Mac：pbcopy
+    try:
+        p = subprocess.Popen(["pbcopy"], stdin=subprocess.PIPE)
+        p.communicate(s.encode("utf-8"))
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def get_clipboard_text():
+    """读剪贴板文本；失败返回空串。"""
+    if IS_WIN:
+        try:
+            def _get(cb):
+                if not cb.IsClipboardFormatAvailable(cb.CF_UNICODETEXT):
+                    return ""
+                return cb.GetClipboardData(cb.CF_UNICODETEXT) or ""
+
+            return str(_with_clipboard(_get) or "")
+        except Exception:
+            return ""
+    # Mac：pbpaste
+    try:
+        return subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+    except Exception:
+        return ""
+
+
+def dark_titlebar(root):
+    """Windows：深色标题栏 + Win11 圆角；Mac 原生深色，无需处理。"""
+    if not IS_WIN:
+        return
+    try:
+        import ctypes
+        root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        for attr in (20, 19):
+            val = ctypes.c_int(1)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
+                break
+        val = ctypes.c_int(2)  # DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 33, ctypes.byref(val), ctypes.sizeof(val))  # DWMWA_WINDOW_CORNER_PREFERENCE
+    except Exception:
+        pass
+
+
+# --------------------------------------------------------------------------- 全局热键
+HOTKEY_BINDINGS = (
+    (1, 0x2 | 0x1, 0x53),  # Ctrl+Alt+S  全屏截图
+    (2, 0x2 | 0x1, 0x41),  # Ctrl+Alt+A  区域截图
+    (3, 0x2 | 0x1, 0x54),  # Ctrl+Alt+T  延时截图
+    (4, 0x2 | 0x1, 0x52),  # Ctrl+Alt+R  开始/停止录音
+    (5, 0x2 | 0x1, 0x56),  # Ctrl+Alt+V  开始/停止录屏
+)
+
+
+def run_global_hotkeys(on_hotkey):
+    """后台线程注册系统级热键（窗口失焦也可触发）。返回成功注册数。"""
+    if not IS_WIN:
+        # Mac：后续用 pynput / Quartz Event Tap 实现，先返回 0
+        return 0
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    msg = wintypes.MSG()
+    user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
+    ok = 0
+    for hot_id, mods, vk in HOTKEY_BINDINGS:
+        try:
+            if user32.RegisterHotKey(None, hot_id, mods | 0x4000, vk):
+                ok += 1
+        except Exception:
+            pass
+    WM_HOTKEY = 0x0312
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        if msg.message == WM_HOTKEY:
+            try:
+                on_hotkey(msg.wParam)
+            except Exception:
+                pass

@@ -12,6 +12,10 @@ import time
 
 import numpy as np
 
+from osutil import (open_path, virtual_screen, enum_windows, enum_monitors,
+                    grab_all, copy_image, copy_text, get_clipboard_text,
+                    dark_titlebar, run_global_hotkeys, HOTKEY_BINDINGS)
+
 if getattr(sys, "frozen", False):
     HERE = os.path.dirname(os.path.abspath(sys.executable))
 else:
@@ -105,39 +109,6 @@ def decode_16k(path, cancel=None):
             pass
 
 
-def virtual_screen():
-    import ctypes
-    u = ctypes.windll.user32
-    return (u.GetSystemMetrics(76), u.GetSystemMetrics(77),
-            u.GetSystemMetrics(78), u.GetSystemMetrics(79))
-
-
-def enum_windows():
-    """枚举可见窗口，返回 [(标题, (x, y, w, h))]，过滤最小化和过小的窗口。"""
-    try:
-        import win32gui
-        out = []
-
-        def cb(hwnd, _):
-            if not win32gui.IsWindowVisible(hwnd):
-                return
-            title = win32gui.GetWindowText(hwnd)
-            if not title or len(title) < 2:
-                return
-            x1, y1, x2, y2 = win32gui.GetWindowRect(hwnd)
-            w, h = x2 - x1, y2 - y1
-            if x1 <= -32000 or y1 <= -32000:
-                return
-            if w < 60 or h < 40:
-                return
-            out.append((title, (x1, y1, w, h)))
-
-        win32gui.EnumWindows(cb, None)
-        return out
-    except Exception:
-        return []
-
-
 def _ver_tuple(v):
     try:
         return tuple(int(x) for x in str(v).lstrip("vV").split("."))
@@ -170,110 +141,6 @@ def check_update(current_ver, repo="xindong/lqa-studio"):
     except Exception:
         pass
     return None
-
-
-def enum_monitors():
-    """逐块枚举显示器：(x, y, w, h)，按 主屏优先 + 左上到右下 排序。"""
-    rects = []
-    try:
-        import ctypes
-        from ctypes import wintypes
-        user32 = ctypes.windll.user32
-        proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
-                                    ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
-
-        def _cb(_hmon, _hdc, lprc, _lparam):
-            r = lprc.contents
-            rects.append((int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)))
-            return True
-
-        user32.EnumDisplayMonitors(None, None, proc_t(_cb), 0)
-    except Exception:
-        return []
-    rects = [r for r in rects if r[2] > 0 and r[3] > 0]
-    # 主屏（包含原点）排第一，其余按 x、y 排，录屏下拉的顺序才稳定
-    rects.sort(key=lambda r: (0 if (r[0] <= 0 < r[0] + r[2] and r[1] <= 0 < r[1] + r[3]) else 1,
-                              r[0], r[1]))
-    return rects
-
-
-def grab_all():
-    from PIL import ImageGrab
-    return ImageGrab.grab(all_screens=True)
-
-
-CLIP_TRIES = 4
-CLIP_WAIT = 0.08
-
-
-def _with_clipboard(fn, tries=CLIP_TRIES):
-    """拿到剪贴板后执行 fn(win32clipboard)。
-
-    Windows 上 Excel / 微信 / 远程桌面经常占着剪贴板，OpenClipboard 会直接报错；
-    这不是「复制不了」，只是此刻抢不到，退避重试一下基本都能拿到。
-    打开成功但读/写失败的（对方在中间抢回去了）同样重试。
-    """
-    import win32clipboard
-    last = None
-    for i in range(tries):
-        try:
-            win32clipboard.OpenClipboard()
-        except Exception as e:
-            last = e
-            time.sleep(CLIP_WAIT * (i + 1))
-            continue
-        try:
-            return fn(win32clipboard)
-        except Exception as e:
-            last = e
-            time.sleep(CLIP_WAIT * (i + 1))
-        finally:
-            try:
-                win32clipboard.CloseClipboard()
-            except Exception:
-                pass
-    raise last if last is not None else OSError("clipboard busy")
-
-
-def copy_image(img):
-    try:
-        buf = io.BytesIO()
-        img.convert("RGB").save(buf, "BMP")
-        dib = buf.getvalue()[14:]
-
-        def _put(cb):
-            cb.EmptyClipboard()
-            cb.SetClipboardData(cb.CF_DIB, dib)
-            return True
-
-        return bool(_with_clipboard(_put))
-    except Exception:
-        return False
-
-
-def copy_text(s):
-    try:
-        def _put(cb):
-            cb.EmptyClipboard()
-            cb.SetClipboardText(s)
-            return True
-
-        return bool(_with_clipboard(_put))
-    except Exception:
-        return False
-
-
-def get_clipboard_text():
-    """读剪贴板文本。占用多次抢不到或里面不是文本时返回 ""。"""
-    try:
-        def _get(cb):
-            if not cb.IsClipboardFormatAvailable(cb.CF_UNICODETEXT):
-                return ""
-            return cb.GetClipboardData(cb.CF_UNICODETEXT) or ""
-
-        return str(_with_clipboard(_get) or "")
-    except Exception:
-        return ""
 
 
 def clean_path(text):
@@ -403,58 +270,7 @@ def word_diff(a, b):
     return " ".join(ops)
 
 
-def dark_titlebar(root):
-    """Win10/11 深色标题栏 + Win11 圆角，让窗口和深色界面连成一体。"""
-    try:
-        import ctypes
-        root.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
-        for attr in (20, 19):
-            val = ctypes.c_int(1)
-            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
-                break
-        val = ctypes.c_int(2)  # DWMWCP_ROUND
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, 33, ctypes.byref(val), ctypes.sizeof(val))  # DWMWA_WINDOW_CORNER_PREFERENCE
-    except Exception:
-        pass
-
-
 def round_rect(cv, x1, y1, x2, y2, r, **kw):
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
     return cv.create_polygon(pts, smooth=True, **kw)
-
-
-# --------------------------------------------------------------------------- 全局热键
-HOTKEY_BINDINGS = (
-    (1, 0x2 | 0x1, 0x53),  # Ctrl+Alt+S  全屏截图
-    (2, 0x2 | 0x1, 0x41),  # Ctrl+Alt+A  区域截图
-    (3, 0x2 | 0x1, 0x54),  # Ctrl+Alt+T  延时截图
-    (4, 0x2 | 0x1, 0x52),  # Ctrl+Alt+R  开始/停止录音
-    (5, 0x2 | 0x1, 0x56),  # Ctrl+Alt+V  开始/停止录屏
-)
-
-
-def run_global_hotkeys(on_hotkey):
-    """后台线程注册系统级热键（窗口失焦也可触发）。返回成功注册数。"""
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.windll.user32
-    msg = wintypes.MSG()
-    user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
-    ok = 0
-    for hot_id, mods, vk in HOTKEY_BINDINGS:
-        try:
-            if user32.RegisterHotKey(None, hot_id, mods | 0x4000, vk):
-                ok += 1
-        except Exception:
-            pass
-    WM_HOTKEY = 0x0312
-    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        if msg.message == WM_HOTKEY:
-            try:
-                on_hotkey(msg.wParam)
-            except Exception:
-                pass
