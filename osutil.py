@@ -98,6 +98,21 @@ def enum_monitors():
 
 
 def grab_all():
+    if IS_MAC:
+        import tempfile
+        from PIL import Image
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        try:
+            subprocess.run(["screencapture", "-x", tmp], check=True, timeout=30)
+            img = Image.open(tmp)
+            img.load()
+            return img
+        finally:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
     from PIL import ImageGrab
     return ImageGrab.grab(all_screens=True)
 
@@ -145,8 +160,22 @@ def copy_image(img):
             return bool(_with_clipboard(_put))
         except Exception:
             return False
-    # Mac：后续用 NSPasteboard 写图片，先返回 False
-    return False
+    # Mac：临时 PNG + osascript 写剪贴板
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    try:
+        img.convert("RGB").save(tmp, "PNG")
+        scpt = 'set the clipboard to (read (POSIX file "%s") as «class PNGf»)' % tmp
+        subprocess.run(["osascript", "-e", scpt], capture_output=True, timeout=10)
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
 
 
 def copy_text(s):
