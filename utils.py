@@ -148,10 +148,19 @@ def _ver_tuple(v):
 def check_update(current_ver, repo="xindong/lqa-studio"):
     """检查 GitHub 最新 release，返回 (latest_tag, html_url) 或 None。"""
     import json as _json
+    import subprocess as _sp
     import urllib.request
     try:
         url = "https://api.github.com/repos/%s/releases/latest" % repo
-        req = urllib.request.Request(url, headers={"User-Agent": "LQA-Studio"})
+        headers = {"User-Agent": "LQA-Studio"}
+        try:
+            token = _sp.run(["gh", "auth", "token"], capture_output=True,
+                            text=True, timeout=5).stdout.strip()
+            if token:
+                headers["Authorization"] = "token " + token
+        except Exception:
+            pass
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as r:
             data = _json.loads(r.read().decode("utf-8"))
         latest = data.get("tag_name", "")
