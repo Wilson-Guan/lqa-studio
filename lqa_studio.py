@@ -284,6 +284,7 @@ class Studio:
         Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=88, height=32).pack(side="right", padx=4)
         Button(foot, t("btn_open_dir"), "ghost", lambda: os.startfile(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
+        self._refresh_windows()
 
     # ---------- 录音页 ----------
     def _page_audio(self):
@@ -406,6 +407,15 @@ class Studio:
         tk.Label(qrow, text=t("label_quality_hint"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
+        wrow = tk.Frame(c1.inner, bg=T.surface)
+        wrow.pack(fill="x", pady=(8, 0))
+        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.cb_win_vid = ttk.Combobox(wrow, values=[], state="readonly", width=30)
+        self.cb_win_vid.pack(side="left", padx=8)
+        Button(wrow, t("btn_refresh"), "ghost", self._refresh_win_vid, width=64, height=28).pack(side="left", padx=8)
+        tk.Label(wrow, text="选窗口则优先录窗口，不选则按上方区域", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c2 = Card(p, t("card_record"))
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
@@ -426,6 +436,7 @@ class Studio:
         self.txt_v.pack(fill="both", expand=True)
         self.txt_v.configure(state="disabled")
         self._placeholder(self.txt_v, t("ph_screen_log"))
+        self._refresh_win_vid()
 
     # ---------- 转写页 ----------
     def _page_text(self):
@@ -1813,13 +1824,22 @@ class Studio:
         else:
             self.start_video()
 
+    def _refresh_win_vid(self):
+        self._win_vid = enum_windows()
+        self.cb_win_vid["values"] = [t for t, _ in self._win_vid]
+        if self._win_vid:
+            self.cb_win_vid.current(0)
+
+    def _selected_window_title(self):
+        try:
+            sel = self.cb_win_vid.current()
+            if sel >= 0 and sel < len(getattr(self, "_win_vid", [])):
+                return self._win_vid[sel][0]
+        except Exception:
+            pass
+        return None
+
     def start_video(self):
-        w, h, ox, oy = self._cur_res()
-        vx, vy, vw, vh = virtual_screen()
-        if vw > 0 and vh > 0 and (ox + w > vx + vw or oy + h > vy + vh):
-            self.toast.show(t("msg_area_out") % (w, h, vw, vh), "err")
-            self.status("录屏区域超出桌面")
-            return
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
         enc = self._pick_video_encoder()
@@ -1828,12 +1848,26 @@ class Studio:
         enc_args = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", cq]
                     if enc == "h264_nvenc"
                     else ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf])
-        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
-               "-framerate", str(fps)]
-        if ox or oy:
-            cmd += ["-offset_x", str(ox), "-offset_y", str(oy)]
-        cmd += ["-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
-            ["-pix_fmt", "yuv420p", "-y", self.video_path]
+        win_title = self._selected_window_title()
+        if win_title:
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
+                   "-framerate", str(fps), "-i", "title=%s" % win_title, "-an"] + enc_args + \
+                ["-pix_fmt", "yuv420p", "-y", self.video_path]
+            area_label = win_title
+        else:
+            w, h, ox, oy = self._cur_res()
+            vx, vy, vw, vh = virtual_screen()
+            if vw > 0 and vh > 0 and (ox + w > vx + vw or oy + h > vy + vh):
+                self.toast.show(t("msg_area_out") % (w, h, vw, vh), "err")
+                self.status("录屏区域超出桌面")
+                return
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
+                   "-framerate", str(fps)]
+            if ox or oy:
+                cmd += ["-offset_x", str(ox), "-offset_y", str(oy)]
+            cmd += ["-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
+                ["-pix_fmt", "yuv420p", "-y", self.video_path]
+            area_label = self.cb_res.get()
         try:
             self.video = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         except Exception as e:
@@ -1851,7 +1885,7 @@ class Studio:
             self.toast.show(t("msg_enc_unavailable"), "err")
             self.status("录屏失败")
             return
-        self.q.put(("log_v", t("msg_encoder_area") % (enc, self.cb_res.get())))
+        self.q.put(("log_v", t("msg_encoder_area") % (enc, area_label)))
         self.video_t0 = time.time()
         self.btn_vid._text = t("btn_vid_stop")
         self.btn_vid._kind = "danger"
