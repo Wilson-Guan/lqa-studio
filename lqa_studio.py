@@ -289,6 +289,8 @@ class Studio:
                                  highlightthickness=0, cursor="hand2")
         self.btn_rec.pack(pady=(6, 8))
         self.btn_rec.bind("<Button-1>", lambda e: self.toggle_audio())
+        self.btn_rec.bind("<Enter>", lambda e: self._rec_hover(True))
+        self.btn_rec.bind("<Leave>", lambda e: self._rec_hover(False))
         self._draw_rec_button(False)
 
         self.lb_atimer = tk.Label(mid, text="00:00", bg=T.surface, fg=T.text,
@@ -330,11 +332,18 @@ class Studio:
         Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
 
+    def _rec_hover(self, v):
+        self._rec_hovered = v
+        self._draw_rec_button(bool(self.cap and self.cap.capturing))
+
     def _draw_rec_button(self, recording):
         cv = self.btn_rec
         cv.delete("all")
-        cv.create_oval(2, 2, 102, 102, fill="#1A2130" if not recording else "#2A1519",
-                       outline=T.border)
+        hov = getattr(self, "_rec_hovered", False)
+        base = "#1A2130" if not recording else "#2A1519"
+        if hov:
+            base = "#232D3A" if not recording else "#3A2530"
+        cv.create_oval(2, 2, 102, 102, fill=base, outline=T.border)
         if recording:
             round_rect(cv, 36, 36, 68, 68, 6, fill=T.red, outline="")
         else:
