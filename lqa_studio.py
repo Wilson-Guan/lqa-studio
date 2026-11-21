@@ -1488,6 +1488,7 @@ class Studio:
         """可抓取区域：逐块屏幕 + 全部屏幕 + 常用档位。返回 [(标签, (w, h, ox, oy))]。"""
         opts, seen = [], set()
         mons = enum_monitors()
+        vx, vy, vw_max, vh_max = virtual_screen()
         for i, (x, y, w, h) in enumerate(mons):
             label = "%s %dx%d" % ("主屏" if i == 0 else "屏幕%d" % (i + 1), w, h)
             opts.append((label, (w, h, max(0, x), max(0, y))))
@@ -1498,9 +1499,13 @@ class Studio:
                 opts.append(("全部屏幕 %dx%d" % (vw, vh), (vw, vh, max(0, vx), max(0, vy))))
                 seen.add((vw, vh))
         for w, h in ((2560, 1440), (1920, 1080), (3840, 2160)):
-            if (w, h) not in seen:
-                opts.append(("%dx%d" % (w, h), (w, h, 0, 0)))
-                seen.add((w, h))
+            if (w, h) in seen:
+                continue
+            # 比桌面还大的档位选下去 gdigrab 会直接报「extends outside window」，按当前桌面过滤
+            if mons and (w > vw_max or h > vh_max):
+                continue
+            opts.append(("%dx%d" % (w, h), (w, h, 0, 0)))
+            seen.add((w, h))
         return opts
 
     def _cur_res(self):
@@ -1563,6 +1568,11 @@ class Studio:
 
     def start_video(self):
         w, h, ox, oy = self._cur_res()
+        vx, vy, vw, vh = virtual_screen()
+        if vw > 0 and vh > 0 and (ox + w > vx + vw or oy + h > vy + vh):
+            self.toast.show("抓取区域 %dx%d 超出桌面 %dx%d" % (w, h, vw, vh), "err")
+            self.status("录屏区域超出桌面")
+            return
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
         enc = self._pick_video_encoder()
