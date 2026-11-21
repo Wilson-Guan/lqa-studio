@@ -348,6 +348,16 @@ class Studio:
                                font=(T.f_ui, 9))
         self.lb_enc.pack(side="left", padx=8)
 
+        qrow = tk.Frame(c1.inner, bg=T.surface)
+        qrow.pack(fill="x", pady=(8, 0))
+        tk.Label(qrow, text="质量", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.cb_quality = ttk.Combobox(qrow, values=["高", "中", "低"], state="readonly", width=8)
+        self.cb_quality.set({"high": "高", "medium": "中", "low": "低"}.get(
+            self.st.get("video_quality", "medium"), "中"))
+        self.cb_quality.pack(side="left", padx=8)
+        tk.Label(qrow, text="高=清晰大文件，低=省空间", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c2 = Card(p, "录制")
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
@@ -1447,9 +1457,11 @@ class Studio:
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
         enc = self._pick_video_encoder()
-        enc_args = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "26"]
+        cq, crf = {"high": ("20", "18"), "medium": ("26", "23"), "low": ("32", "28")}.get(
+            self.st.get("video_quality", "medium"), ("26", "23"))
+        enc_args = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", cq]
                     if enc == "h264_nvenc"
-                    else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"])
+                    else ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf])
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab", "-framerate", str(fps),
                "-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
               ["-pix_fmt", "yuv420p", "-y", self.video_path]
@@ -1586,6 +1598,8 @@ class Studio:
         self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
         self.st["beam_size"] = int(self.cb_beam.get())
         self.st["vad_filter"] = self.sw_vad.get()
+        self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
+            self.cb_quality.get(), "medium")
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
@@ -1602,6 +1616,7 @@ class Studio:
             self.cb_fps.set(str(self.st["fps"]))
             self.sw_keep_raw.set(self.st["keep_raw_video"])
             self.sw_va_default.set(self.st["video_audio"])
+            self.cb_quality.set("中")
             self.lb_root.configure(text=shorten(self.st["out_root"], 62))
             self.lb_langdb.configure(text=shorten(self.st["langpack_db"], 50))
             self._dirs()

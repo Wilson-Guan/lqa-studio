@@ -42,6 +42,7 @@ def default_settings():
         "win_w": 1000,
         "win_h": 680,
         "last_page": "shot",
+        "video_quality": "medium",
     }
 
 
