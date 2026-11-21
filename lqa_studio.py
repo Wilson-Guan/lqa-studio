@@ -237,7 +237,7 @@ class Studio:
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
-        self.shot_prev = tk.Label(c2.inner, text="还没有截图\n\n点上面的按钮抓一张",
+        self.shot_prev = tk.Label(c2.inner, text=t("ph_shot_empty"),
                                   bg=T.surface2, fg=T.dim2, font=(T.f_ui, 10))
         self.shot_prev.pack(fill="both", expand=True)
 
@@ -254,7 +254,7 @@ class Studio:
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
         self.txt_ocr.pack(fill="x", pady=(10, 0))
         self.txt_ocr.configure(state="disabled")
-        self._placeholder(self.txt_ocr, "OCR 判读结果会显示在这里（点右下角『OCR 判读』）。")
+        self._placeholder(self.txt_ocr, t("ph_ocr"))
 
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
@@ -314,7 +314,7 @@ class Studio:
         ThinScroll(wrap, self.txt_a).pack(side="right", fill="y", padx=(6, 0))
         self.txt_a.pack(side="left", fill="both", expand=True)
         self.txt_a.configure(state="disabled")
-        self._placeholder(self.txt_a, "停止录音后，这里会显示自动转写结果，" + chr(10) + "同时会在录音文件旁边生成同名 .txt。")
+        self._placeholder(self.txt_a, t("ph_audio"))
         prow = tk.Frame(right.inner, bg=T.surface)
         prow.pack(fill="x", pady=(0, 6))
         tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
@@ -410,7 +410,7 @@ class Studio:
                              font=(T.f_num, 9), padx=12, pady=10, wrap="word")
         self.txt_v.pack(fill="both", expand=True)
         self.txt_v.configure(state="disabled")
-        self._placeholder(self.txt_v, "录制日志会出现在这里。")
+        self._placeholder(self.txt_v, t("ph_screen_log"))
 
     # ---------- 转写页 ----------
     def _page_text(self):
@@ -465,7 +465,7 @@ class Studio:
                              font=(T.f_num, 9), padx=12, pady=10, wrap="word")
         self.txt_t.pack(fill="both", expand=True)
         self.txt_t.configure(state="disabled")
-        self._placeholder(self.txt_t, "选一个音频或视频，转写结果会出现在这里。")
+        self._placeholder(self.txt_t, t("ph_text"))
         prow = tk.Frame(c2.inner, bg=T.surface)
         prow.pack(fill="x", pady=(0, 6))
         tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
@@ -525,7 +525,7 @@ class Studio:
                                 font=(T.f_num, 9), padx=12, pady=10, wrap="word")
         self.txt_lang.pack(fill="both", expand=True)
         self.txt_lang.configure(state="disabled")
-        self._placeholder(self.txt_lang, "输入关键词回车，匹配的条目会显示在这里（最多 200 条）。")
+        self._placeholder(self.txt_lang, t("ph_lang"))
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, "复制结果", "ghost", lambda: self._copy_widget(self.txt_lang),
@@ -538,7 +538,7 @@ class Studio:
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show("语言包数据库不存在，去设置里指定", "err")
+            self.toast.show(t("msg_no_langdb"), "err")
             self.lb_lang_info.configure(text="数据库不存在：%s" % db)
             return
         try:
@@ -550,7 +550,7 @@ class Studio:
                 "or en like ? order by idx limit 200", (like, like, like)).fetchall()
             con.close()
         except Exception as e:
-            self.toast.show("查询失败：%s" % e, "err")
+            self.toast.show(t("msg_query_fail") % e, "err")
             return
         self.txt_lang.configure(state="normal")
         self.txt_lang.delete("1.0", "end")
@@ -561,7 +561,7 @@ class Studio:
             lines = ["%s | %s | %s | %s" % (idx, key, zh or "", en or "") for idx, key, zh, en in rows]
             self.txt_lang.insert("end", "\n".join(lines))
         self.txt_lang.configure(state="disabled", fg=T.text)
-        self.lb_lang_info.configure(text="%d 条匹配（最多显示 200）" % len(rows))
+        self.lb_lang_info.configure(text=t("msg_match_count") % len(rows))
 
     def _do_quotes_check(self):
         path = self.var_qpath.get().strip()
@@ -570,11 +570,11 @@ class Studio:
             self.toast.show("填录音路径和前缀", "warn")
             return
         if not os.path.exists(path):
-            self.toast.show("录音不存在：%s" % shorten(path, 40), "err")
+            self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show("语言包数据库不存在，去设置里指定", "err")
+            self.toast.show(t("msg_no_langdb"), "err")
             return
         self.lb_lang_info.configure(text="语录体检中…")
         threading.Thread(target=self._quotes_worker, args=(path, prefix, db), daemon=True).start()
@@ -592,7 +592,7 @@ class Studio:
                                 (prefix + "%",)).fetchall()
             con.close()
             quotes = [(r[0], r[1] or "", r[2] or "") for r in qrows if r[2]]
-            self.q.put(("log_lang", "音频 %.1fs，切 %d 段；候选台词 %d 条（%s）" %
+            self.q.put(("log_lang", t("msg_quotes_summary") %
                         (len(audio) / 16000.0, len(segs), len(quotes), prefix)))
             if not quotes:
                 self.q.put(("log_lang", "前缀没有匹配到台词，检查前缀是否正确"))
@@ -620,11 +620,11 @@ class Studio:
                     hit += 1
                 self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %-6s %.2f %s | %s" %
                             (k, s, e, verdict, best[0], best[1] or "-", text[:80])))
-            self.q.put(("log_lang", "体检完成：一致 %d / %d 段" % (hit, len(segs))))
+            self.q.put(("log_lang", t("msg_quotes_done") % (hit, len(segs))))
             self.q.put(("toast", ("语录体检完成", "ok")))
         except Exception as e:
-            self.q.put(("log_lang", "体检失败：%s" % e))
-            self.q.put(("toast", ("体检失败", "err")))
+            self.q.put(("log_lang", t("msg_quotes_fail") % e))
+            self.q.put(("toast", (t("msg_quotes_fail"), "err")))
 
     # ---------- 设置页 ----------
     def _page_settings(self):
@@ -813,7 +813,7 @@ class Studio:
         try:
             os.startfile(SETTINGS_PATH)
         except Exception as e:
-            self.toast.show("打开设置文件失败：%s" % e, "err")
+            self.toast.show(t("msg_open_settings_fail") % e, "err")
 
     def _deps(self):
         out = []
@@ -925,7 +925,7 @@ class Studio:
                     self.txt_ocr._ph = False
                     self.txt_ocr.insert("end", val)
                     self.txt_ocr.configure(state="disabled", fg=T.text)
-                    self.status("OCR 完成")
+                    self.status(t("msg_ocr_done"))
                 elif kind == "txt_path":
                     self._last_txt = val
                 elif kind == "toast":
@@ -956,7 +956,7 @@ class Studio:
         if not text:
             self.toast.show("没有可复制的内容", "warn")
             return
-        self.toast.show("已复制 %d 字" % len(text), "ok" if copy_text(text) else "err")
+        self.toast.show(t("msg_copied") % len(text), "ok" if copy_text(text) else "err")
 
     def copy_transcript(self):
         self._copy_widget(self.txt_a)
@@ -995,9 +995,9 @@ class Studio:
                 w = csv.writer(fh)
                 w.writerow(["start", "end", "text"])
                 w.writerows(rows)
-            self.toast.show("已导出 %d 行" % len(rows), "ok")
+            self.toast.show(t("msg_exported") % len(rows), "ok")
         except Exception as e:
-            self.toast.show("导出失败：%s" % e, "err")
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     # ---------- 截图 ----------
     def _save_shot(self, img, tag=""):
@@ -1007,7 +1007,7 @@ class Studio:
         self._load_gallery()
         self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
                                                      " · 已复制" if ok else ""))
-        self.toast.show("已保存 %s" % os.path.basename(path), "ok")
+        self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
 
     def _load_gallery(self):
         d = self.out_shot
@@ -1061,7 +1061,7 @@ class Studio:
     def _push_to_feishu(self):
         row = self.var_feishu_row.get().strip()
         if not row.isdigit():
-            self.toast.show("先填 Buglist 行号（数字）", "warn")
+            self.toast.show(t("msg_need_row"), "warn")
             return
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
@@ -1071,7 +1071,7 @@ class Studio:
         sheet = self.st.get("feishu_sheet", "")
         col = (self.st.get("feishu_col", "I") or "I").upper()
         if not tok or not sheet:
-            self.toast.show("飞书配置缺失，去设置里填 token / sheet", "err")
+            self.toast.show(t("msg_no_feishu"), "err")
             return
         d = os.path.dirname(path)
         fn = os.path.basename(path)
@@ -1082,8 +1082,8 @@ class Studio:
             r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True,
                                text=True, encoding="utf-8", timeout=90)
         except Exception as e:
-            self.toast.show("插图失败：%s" % e, "err")
-            self.status("就绪")
+            self.toast.show(t("msg_push_fail") % e, "err")
+            self.status(t("msg_ready"))
             return
         try:
             ok = bool(json.loads(r.stdout).get("ok"))
@@ -1094,8 +1094,8 @@ class Studio:
             self.status("已插入 %s%s" % (col, row))
         else:
             err = ((r.stdout or "") + (r.stderr or "")).strip()
-            self.toast.show("插图失败", "err")
-            self.status("插图失败：%s" % err[:60])
+            self.toast.show(t("msg_push_failed"), "err")
+            self.status(t("msg_push_fail") % err[:60])
 
     def _batch_push_feishu(self):
         start = self.var_feishu_row.get().strip()
@@ -1117,7 +1117,7 @@ class Studio:
         sheet = self.st.get("feishu_sheet", "")
         col = (self.st.get("feishu_col", "I") or "I").upper()
         if not tok or not sheet:
-            self.q.put(("toast", ("飞书配置缺失", "err")))
+            self.q.put(("toast", (t("msg_no_feishu"), "err")))
             return
         ok = 0
         for i, path in enumerate(paths):
@@ -1133,9 +1133,9 @@ class Studio:
                     ok += 1
             except Exception:
                 pass
-            self.q.put(("status", "批量插图 %d/%d" % (i + 1, len(paths))))
-        self.q.put(("toast", ("批量插图完成：%d/%d" % (ok, len(paths)), "ok" if ok else "err")))
-        self.q.put(("status", "就绪"))
+            self.q.put(("status", t("msg_batch_progress") % (i + 1, len(paths))))
+        self.q.put(("toast", (t("msg_batch_done") % (ok, len(paths)), "ok" if ok else "err")))
+        self.q.put(("status", t("msg_ready")))
 
     def _copy_shot_path(self):
         path = getattr(self, "_gal_cur", None)
@@ -1149,7 +1149,7 @@ class Studio:
         if not path or not os.path.exists(path):
             self.toast.show("先点一张截图", "warn")
             return
-        self.status("OCR 判读中…")
+        self.status(t("msg_ocr_running"))
         threading.Thread(target=self._ocr_worker, args=(path,), daemon=True).start()
 
     def _ocr_worker(self, path):
@@ -1158,20 +1158,20 @@ class Studio:
                                capture_output=True, text=True, encoding="utf-8", timeout=180)
             text = (r.stdout or "").strip()
             if r.returncode != 0 or not text:
-                self.q.put(("ocr", "OCR 失败或没识别出文字：%s" % (r.stderr or "")[:200]))
+                self.q.put(("ocr", t("msg_ocr_fail") % (r.stderr or "")[:200]))
             else:
                 self.q.put(("ocr", text))
         except Exception as e:
-            self.q.put(("ocr", "OCR 失败：%s" % e))
+            self.q.put(("ocr", t("msg_ocr_fail") % e))
 
     def _match_ocr_to_lang(self):
         text = self.txt_ocr.get("1.0", "end").strip()
         if not text or getattr(self.txt_ocr, "_ph", False):
-            self.toast.show("先 OCR 读出一段文本", "warn")
+            self.toast.show(t("msg_need_ocr"), "warn")
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show("语言包数据库不存在", "err")
+            self.toast.show(t("msg_no_langdb"), "err")
             return
         self.status("匹配语言包中…")
         threading.Thread(target=self._ocr_match_worker, args=(text, db), daemon=True).start()
@@ -1212,11 +1212,11 @@ class Studio:
                 else:
                     out.append("%s  =>  （无匹配）" % line)
             self.q.put(("ocr", "\n".join(out)))
-            self.q.put(("status", "匹配完成"))
+            self.q.put(("status", t("msg_match_done")))
             self.q.put(("toast", ("匹配完成", "ok")))
         except Exception as e:
-            self.q.put(("ocr", "匹配失败：%s" % e))
-            self.q.put(("toast", ("匹配失败", "err")))
+            self.q.put(("ocr", t("msg_match_fail") % e))
+            self.q.put(("toast", (t("msg_match_fail"), "err")))
 
     def shot_full(self):
         self.root.withdraw()
@@ -1226,7 +1226,7 @@ class Studio:
         try:
             self._save_shot(grab_all())
         except Exception as e:
-            self.toast.show("截图失败：%s" % e, "err")
+            self.toast.show(t("msg_shot_fail") % e, "err")
         finally:
             self.root.deiconify()
 
@@ -1274,7 +1274,7 @@ class Studio:
             try:
                 self._save_shot(img.crop(box), "_area")
             except Exception as ex:
-                self.toast.show("截图失败：%s" % ex, "err")
+                self.toast.show(t("msg_shot_fail") % ex, "err")
 
         cv.bind("<ButtonPress-1>", press)
         cv.bind("<B1-Motion>", drag)
@@ -1286,14 +1286,14 @@ class Studio:
     def _transcribe(self, path, sink, model=None, lang=None):
         model = model or self.st["model"]
         try:
-            self.q.put((sink, "转写中…（模型 %s，首次会下载）" % model))
+            self.q.put((sink, t("msg_transcribing") % model))
             self.q.put(("progress", sink, 0))
             audio = decode_16k(path)
             if not len(audio):
                 self.q.put((sink, "解码失败或无音轨"))
                 self.q.put(("progress", sink, 100))
                 return
-            self.q.put((sink, "音频时长 %.1f 秒" % (len(audio) / 16000.0)))
+            self.q.put((sink, t("msg_audio_len") % (len(audio) / 16000.0)))
             from faster_whisper import WhisperModel
             if getattr(self, "_wm", None) is None or getattr(self, "_wm_key", None) != model:
                 self.q.put((sink, "加载模型中…"))
@@ -1323,16 +1323,16 @@ class Studio:
             try:
                 with open(out_txt, "w", encoding="utf-8") as fh:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
-                self.q.put((sink, "已存 %s" % os.path.basename(out_txt)))
+                self.q.put((sink, t("msg_saved_txt") % os.path.basename(out_txt)))
                 self.q.put(("txt_path", out_txt))
             except Exception:
                 pass
             self.q.put(("progress", sink, 100))
             self.q.put(("toast", ("转写完成", "ok")))
         except Exception as e:
-            self.q.put((sink, "转写失败：%s" % e))
+            self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
-            self.q.put(("toast", ("转写失败", "err")))
+            self.q.put(("toast", (t("msg_transcribe_fail"), "err")))
 
     def _path_focus_in(self, _=None):
         if self.var_path.get() == self._ph_path:
@@ -1372,14 +1372,14 @@ class Studio:
             self.toast.show("先粘贴一个文件路径", "warn")
             return
         if not os.path.exists(path):
-            self.toast.show("路径不存在：%s" % shorten(path, 42), "err")
+            self.toast.show(t("msg_path_missing") % shorten(path, 42), "err")
             return
         self.var_path.set(path)
         try:
             finfo = "（%s）" % human_size(os.path.getsize(path))
         except Exception:
             finfo = ""
-        self.lb_file.configure(text="正在处理 " + os.path.basename(path) + finfo)
+        self.lb_file.configure(text=t("msg_processing") + os.path.basename(path) + finfo)
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
@@ -1398,7 +1398,7 @@ class Studio:
             finfo = "（%s）" % human_size(os.path.getsize(p))
         except Exception:
             finfo = ""
-        self.lb_file.configure(text="正在处理 " + os.path.basename(p) + finfo)
+        self.lb_file.configure(text=t("msg_processing") + os.path.basename(p) + finfo)
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
@@ -1416,17 +1416,17 @@ class Studio:
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
-        self.lb_file.configure(text="批量转写 %d 个文件" % len(files))
+        self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
         threading.Thread(target=self._batch_transcribe_worker, args=(list(files),), daemon=True).start()
 
     def _batch_transcribe_worker(self, files):
         total = len(files)
         for i, f in enumerate(files, 1):
             self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
-            self.q.put(("status", "转写 %d/%d" % (i, total)))
+            self.q.put(("status", t("msg_transcribe_progress") % (i, total)))
             self._transcribe(f, "log_t")
         self.q.put(("toast", ("批量转写完成：%d 个" % total, "ok")))
-        self.q.put(("status", "就绪"))
+        self.q.put(("status", t("msg_ready")))
 
     # ---------- 录音 ----------
     def toggle_audio(self):
@@ -1471,7 +1471,7 @@ class Studio:
                 thr = max(floor * 1.6, 0.012)
                 loud = [(rms[i] > thr) or (pk[i] > max(floor * 4, 0.06)) for i in range(secs)]
                 frac = sum(loud) / float(secs)
-                self.q.put(("log_a", "电平：噪声底 %.3f 阈值 %.3f 有声 %.0f%%" % (floor, thr, frac * 100)))
+                self.q.put(("log_a", t("msg_level") % (floor, thr, frac * 100)))
                 if 0.05 < frac <= 0.9:
                     a = loud.index(True)
                     b = secs - 1 - loud[::-1].index(True)
@@ -1489,9 +1489,9 @@ class Studio:
                     self.q.put(("toast", ("没有检测到声音", "warn")))
                     return
             self._transcribe(cut, "log_a")
-            self.q.put(("status", "就绪"))
+            self.q.put(("status", t("msg_ready")))
         except Exception as e:
-            self.q.put(("log_a", "处理失败：%s" % e))
+            self.q.put(("log_a", t("msg_process_fail") % e))
 
     # ---------- 录屏 ----------
     def _res_options(self):
@@ -1580,7 +1580,7 @@ class Studio:
         w, h, ox, oy = self._cur_res()
         vx, vy, vw, vh = virtual_screen()
         if vw > 0 and vh > 0 and (ox + w > vx + vw or oy + h > vy + vh):
-            self.toast.show("抓取区域 %dx%d 超出桌面 %dx%d" % (w, h, vw, vh), "err")
+            self.toast.show(t("msg_area_out") % (w, h, vw, vh), "err")
             self.status("录屏区域超出桌面")
             return
         fps = int(self.cb_fps.get())
@@ -1600,7 +1600,7 @@ class Studio:
         try:
             self.video = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         except Exception as e:
-            self.toast.show("录屏启动失败：%s" % e, "err")
+            self.toast.show(t("msg_rec_start_fail") % e, "err")
             self.video = None
             return
         time.sleep(0.8)
@@ -1608,13 +1608,13 @@ class Studio:
             self.video = None
             if enc == "h264_nvenc":
                 self._video_enc = "libx264"
-                self.q.put(("log_v", "NVENC 启动失败，改用 libx264 重试"))
+                self.q.put(("log_v", t("msg_nvenc_fallback")))
                 self.start_video()
                 return
-            self.toast.show("录屏启动失败（编码器不可用）", "err")
+            self.toast.show(t("msg_enc_unavailable"), "err")
             self.status("录屏失败")
             return
-        self.q.put(("log_v", "编码器：%s · 区域 %s" % (enc, self.cb_res.get())))
+        self.q.put(("log_v", t("msg_encoder_area") % (enc, self.cb_res.get())))
         self.video_t0 = time.time()
         self.btn_vid._text = t("btn_vid_stop")
         self.btn_vid._kind = "danger"
@@ -1627,7 +1627,7 @@ class Studio:
                                     lambda t: self.q.put(("atime", t)))
             self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
             self.cap.start(self.cap_path)
-            self.q.put(("log_v", "同时抓声音 ← %s" % self.cap.device_name))
+            self.q.put(("log_v", t("msg_capture_audio_from") % self.cap.device_name))
         threading.Thread(target=self._vtick, daemon=True).start()
 
     def _vtick(self):
@@ -1660,7 +1660,7 @@ class Studio:
             vinfo = "（%s）" % human_size(os.path.getsize(self.video_path))
         except Exception:
             vinfo = ""
-        self.q.put(("log_v", "视频已保存 %s%s" % (os.path.basename(self.video_path), vinfo)))
+        self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
 
@@ -1687,7 +1687,7 @@ class Studio:
                 vinfo = "（%s）" % human_size(os.path.getsize(out))
             except Exception:
                 vinfo = ""
-            self.q.put(("log_v", "带声音的视频 → %s%s" % (os.path.basename(out), vinfo)))
+            self.q.put(("log_v", t("msg_video_muxed") % (os.path.basename(out), vinfo)))
             if removed:
                 self.q.put(("log_v", "已清理中间产物：%s" % "、".join(removed)))
             elif self.st.get("keep_raw_video", False):
