@@ -1022,6 +1022,7 @@ class Studio:
         elif kind == "edit_t":
             self.txt_t.configure(state="normal")
             self.txt_t._ph = False
+            self._tag_timestamps()
         elif kind == "toast":
             self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
 
@@ -1068,6 +1069,32 @@ class Studio:
             subprocess.Popen(["ffplay", "-nodisp", "-autoexit", p])
         except Exception as e:
             self.toast.show(t("msg_play_fail") % e, "err")
+
+    def _tag_timestamps(self):
+        self.txt_t.tag_remove("ts", "1.0", "end")
+        self.txt_t.tag_config("ts", foreground=T.accent, cursor="hand2")
+        text = self.txt_t.get("1.0", "end")
+        for m in re.finditer(r"\[(\d+\.\d+)-(\d+\.\d+)\]", text):
+            start = "1.0+%dc" % m.start()
+            end = "1.0+%dc" % m.end()
+            self.txt_t.tag_add("ts", start, end)
+        self.txt_t.tag_bind("ts", "<Button-1>", self._jump_ts)
+
+    def _jump_ts(self, e=None):
+        try:
+            idx = self.txt_t.index("@%d,%d" % (e.x, e.y))
+            linestart = self.txt_t.index(idx + " linestart")
+            line = self.txt_t.get(linestart, linestart + " lineend").strip()
+            m = re.match(r"\[(\d+\.\d+)-(\d+\.\d+)\]", line)
+            if not m:
+                return
+            p = getattr(self, "_cur_media", None)
+            if not p or not os.path.exists(p):
+                return
+            subprocess.Popen(["ffplay", "-nodisp", "-autoexit",
+                              "-ss", m.group(1), p])
+        except Exception:
+            pass
 
     def _export_csv(self):
         self._export_csv_from(self.txt_t)
