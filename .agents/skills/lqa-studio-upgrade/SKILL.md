@@ -1,0 +1,38 @@
+---
+name: lqa-studio-upgrade
+description: Run one verified upgrade cycle on the LQA Studio desktop app in this workspace — choose a topic, change the code, prove it on Windows, commit it, and record it in the blueprint. Use for the "继续升级" schedule, or whenever this project needs a single improvement landed safely.
+---
+
+# LQA Studio upgrade cycle
+
+One topic per cycle. Finish, verify and commit before reporting.
+
+## 1. Look before touching
+
+- `git status` and `git log --oneline -10`. If files are dirty that you did not write, another run is editing this workspace: stop, leave them alone, report. Details in memory `feedback_concurrent-writes`.
+- Read the last sections of `UPGRADE_PLAN.md` (已完成 / 待做 / 最近一次升级). Items listed as done are done; do not redo them.
+- Pick one topic you can finish and verify in this run, touching as few shared files as possible. Order of preference: a real bug, an item from 待做, then polish.
+
+## 2. Change
+
+- All user-facing text goes through `i18n.t("key")`; add the key to both `zh` and `en` in `i18n.py` (`ja`/`ko` fall back to English automatically).
+- Colors come from the active theme (`T.*`); never hardcode a color that must flip between light and dark.
+- Platform operations belong in `osutil.py` (`IS_WIN` / `IS_MAC` branches), not in UI code.
+- Bump `APP_VER` in `utils.py` — patch for fixes, minor for features.
+- Append one dated entry under 最近一次升级 in `UPGRADE_PLAN.md`: topic, cause, how verified. No diffs, no step log.
+
+## 3. Prove it
+
+`python -m py_compile` every module first, then use the recipes in `references/verification.md`: a stubbed GUI smoke run, plus a functional check for the behavior you changed.
+
+Tests must not write `settings.json` and must not delete user files; remove only artifacts the test created.
+
+## 4. Commit and report
+
+- `git add` only the files you changed, commit in Chinese in the existing style (`主题：一句话原因`).
+- `git show --stat HEAD` to confirm your files are in. If another commit absorbed them, verify content and add only what is missing.
+- Report in one short block: conclusion, what changed and why, how it was verified (with time), what remains.
+
+## Reference
+
+- `references/verification.md` — smoke skeleton, stubbed settings, functional checks, Windows console encoding, cleanup.
