@@ -26,7 +26,7 @@ from tkinter import ttk, filedialog
 
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    default_settings, load_settings, save_settings,
-                   decode_16k, virtual_screen, enum_monitors, grab_all, copy_image, copy_text,
+                   decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, make_icon,
                    normalize_quotes, segment_quotes, score_quotes, word_diff,
@@ -241,6 +241,14 @@ class Studio:
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
+
+        wrow = tk.Frame(c1.inner, bg=T.surface)
+        wrow.pack(fill="x", pady=(8, 0))
+        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.cb_win = ttk.Combobox(wrow, values=[], state="readonly", width=36)
+        self.cb_win.pack(side="left", padx=8)
+        Button(wrow, t("btn_shot_window"), "ghost", self.shot_window, width=96, height=30).pack(side="left", padx=8)
+        Button(wrow, t("btn_refresh"), "ghost", self._refresh_windows, width=64, height=30).pack(side="left")
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
@@ -1351,6 +1359,37 @@ class Studio:
     def shot_full(self):
         self.root.withdraw()
         self.root.after(180, self._do_full)
+
+    def _refresh_windows(self):
+        self._windows = enum_windows()
+        self.cb_win["values"] = [t for t, _ in self._windows]
+        if self._windows:
+            self.cb_win.current(0)
+
+    def shot_window(self):
+        if not getattr(self, "_windows", None):
+            self._refresh_windows()
+        sel = self.cb_win.current()
+        if sel < 0 or sel >= len(self._windows):
+            self.toast.show(t("msg_no_window"), "warn")
+            return
+        title, (x, y, w, h) = self._windows[sel]
+        try:
+            from PIL import ImageGrab
+            self.root.withdraw()
+            self.root.after(200, lambda: self._do_window_shot(x, y, w, h))
+        except Exception as e:
+            self.toast.show(t("msg_shot_fail") % e, "err")
+
+    def _do_window_shot(self, x, y, w, h):
+        try:
+            from PIL import ImageGrab
+            img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+            self._save_shot(img, "_win")
+        except Exception as e:
+            self.toast.show(t("msg_shot_fail") % e, "err")
+        finally:
+            self.root.deiconify()
 
     def _do_full(self):
         try:

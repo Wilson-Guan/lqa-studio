@@ -111,6 +111,32 @@ def virtual_screen():
             u.GetSystemMetrics(78), u.GetSystemMetrics(79))
 
 
+def enum_windows():
+    """枚举可见窗口，返回 [(标题, (x, y, w, h))]，过滤最小化和过小的窗口。"""
+    try:
+        import win32gui
+        out = []
+
+        def cb(hwnd, _):
+            if not win32gui.IsWindowVisible(hwnd):
+                return
+            title = win32gui.GetWindowText(hwnd)
+            if not title or len(title) < 2:
+                return
+            x1, y1, x2, y2 = win32gui.GetWindowRect(hwnd)
+            w, h = x2 - x1, y2 - y1
+            if x1 <= -32000 or y1 <= -32000:
+                return
+            if w < 60 or h < 40:
+                return
+            out.append((title, (x1, y1, w, h)))
+
+        win32gui.EnumWindows(cb, None)
+        return out
+    except Exception:
+        return []
+
+
 def enum_monitors():
     """逐块枚举显示器：(x, y, w, h)，按 主屏优先 + 左上到右下 排序。"""
     rects = []
