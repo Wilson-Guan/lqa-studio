@@ -987,6 +987,16 @@ class Studio:
         else:
             self.toast.show("还没有转写结果 txt", "warn")
 
+    def _play_media(self):
+        p = getattr(self, "_cur_media", None)
+        if not p or not os.path.exists(p):
+            self.toast.show(t("msg_no_media"), "warn")
+            return
+        try:
+            subprocess.Popen(["ffplay", "-nodisp", "-autoexit", p])
+        except Exception as e:
+            self.toast.show(t("msg_play_fail") % e, "err")
+
     def _export_csv(self):
         self._export_csv_from(self.txt_t)
 
@@ -1362,7 +1372,9 @@ class Studio:
             except Exception:
                 pass
             self.q.put(("progress", sink, 100))
-            self.q.put(("toast", ("转写完成", "ok")))
+            self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
+            if sink == "log_t":
+                self.q.put(("edit_t", True))
             return True
         except Exception as e:
             self.q.put((sink, t("msg_transcribe_fail") % e))
@@ -1427,6 +1439,7 @@ class Studio:
             self.toast.show(t("msg_path_missing") % shorten(path, 42), "err")
             return
         self.var_path.set(path)
+        self._cur_media = path
         try:
             finfo = "（%s）" % human_size(os.path.getsize(path))
         except Exception:
@@ -1453,6 +1466,7 @@ class Studio:
         if not p:
             return
         self.var_path.set(p)
+        self._cur_media = p
         try:
             finfo = "（%s）" % human_size(os.path.getsize(p))
         except Exception:
