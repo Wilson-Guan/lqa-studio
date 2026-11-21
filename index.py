@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""产物历史索引：SQLite 记录截图/录音/录屏元数据，支持搜索回溯。"""
+import os
+import sqlite3
+import time
+
+from utils import HERE
+
+DB_PATH = os.path.join(HERE, "history.db")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    size INTEGER,
+    text TEXT DEFAULT '',
+    created REAL
+);
+CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind);
+CREATE INDEX IF NOT EXISTS idx_items_created ON items(created);
+"""
+
+
+def init():
+    con = sqlite3.connect(DB_PATH)
+    con.executescript(_SCHEMA)
+    con.commit()
+    con.close()
+
+
+def add(kind, path, text=""):
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        size = os.path.getsize(path) if os.path.exists(path) else 0
+        con.execute(
+            "INSERT INTO items (kind, path, name, size, text, created) VALUES (?,?,?,?,?,?)",
+            (kind, path, os.path.basename(path), size, text, time.time()))
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+
+
+def update_text(path, text):
+    try:
+        con = sqlite3.connect(DB_PATH)
+        con.execute("UPDATE items SET text=? WHERE path=?", (text, path))
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+
+
+def search(query, limit=100):
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        like = "%" + (query or "") + "%"
+        rows = con.execute(
+            "SELECT kind, path, name, size, text, created FROM items "
+            "WHERE name LIKE ? OR text LIKE ? ORDER BY created DESC LIMIT ?",
+            (like, like, limit)).fetchall()
+        con.close()
+        return rows
+    except Exception:
+        return []
+
+
+def count():
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        n = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+        con.close()
+        return n
+    except Exception:
+        return 0

@@ -18,6 +18,7 @@ STRINGS = {
         "nav_lang": "语言包",
         "nav_settings": "设置",
         "nav_about": "关于",
+        "nav_history": "历史",
         # 页面标题 / 副标题
         "title_shot": "截图",
         "sub_shot": "全屏 / 区域 / 延时，存 PNG 并复制到剪贴板",
@@ -33,6 +34,8 @@ STRINGS = {
         "sub_settings": "模型、语种与输出位置",
         "title_about": "关于",
         "sub_about": "版本信息与快捷键",
+        "title_history": "历史",
+        "sub_history": "搜索截图 / 录音 / 录屏产物，双击打开",
         # 主要按钮
         "btn_shot_full": "全屏截图",
         "btn_shot_region": "区域截图",
@@ -194,6 +197,7 @@ STRINGS = {
         "nav_lang": "Lang Pack",
         "nav_settings": "Settings",
         "nav_about": "About",
+        "nav_history": "History",
         "title_shot": "Screenshot",
         "sub_shot": "Full screen / region / delay, save PNG and copy",
         "title_audio": "Audio",
@@ -208,6 +212,8 @@ STRINGS = {
         "sub_settings": "Model, language and output location",
         "title_about": "About",
         "sub_about": "Version and shortcuts",
+        "title_history": "History",
+        "sub_history": "Search captured items; double-click to open",
         "btn_shot_full": "Full Screen",
         "btn_shot_region": "Region",
         "btn_shot_delay": "3s Delay",

@@ -33,7 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    dark_titlebar, round_rect, run_global_hotkeys)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
-                   I_FOLDER, I_PLAY, I_STOP, I_SEARCH)
+                   I_FOLDER, I_PLAY, I_STOP, I_SEARCH, I_HISTORY)
 
 
 from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
@@ -42,6 +42,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 from audio import AudioCapture
 from i18n import t, set_lang, get_lang
+import index as history
 
 
 # --------------------------------------------------------------------------- 主应用
@@ -145,7 +146,8 @@ class Studio:
 
         for key, icon, label in (("shot", I_SHOT, t("nav_shot")), ("audio", I_MIC, t("nav_audio")),
                                  ("screen", I_VIDEO, t("nav_screen")), ("text", I_DOC, t("nav_text")),
-                                 ("lang", I_SEARCH, t("nav_lang"))):
+                                 ("lang", I_SEARCH, t("nav_lang")),
+                                 ("history", I_HISTORY, t("nav_history"))):
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
             item.pack(padx=16, pady=2)
             self.nav[key] = item
@@ -193,6 +195,7 @@ class Studio:
         self._page_screen()
         self._page_text()
         self._page_lang()
+        self._page_history()
         self._page_settings()
         self._page_about()
 
@@ -631,6 +634,64 @@ class Studio:
             self.q.put(("log_lang", t("msg_quotes_fail") % e))
             self.q.put(("toast", (t("msg_quotes_fail"), "err")))
 
+    # ---------- 历史页 ----------
+    def _page_history(self):
+        p = tk.Frame(self.host, bg=T.bg)
+        self.pages["history"] = p
+
+        c1 = Card(p, t("title_history"), t("sub_history"))
+        c1.pack(fill="x")
+        row = tk.Frame(c1.inner, bg=T.surface)
+        row.pack(fill="x")
+        self.var_hist = tk.StringVar()
+        ent = tk.Entry(row, textvariable=self.var_hist, bg=T.surface2, fg=T.text,
+                       insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 10),
+                       highlightthickness=1, highlightbackground=T.border,
+                       highlightcolor=T.accent)
+        ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        ent.bind("<Return>", lambda e: self._do_history_search())
+        Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
+               icon=I_SEARCH).pack(side="left")
+        self.lb_hist_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
+                                     font=(T.f_ui, 8))
+        self.lb_hist_info.pack(anchor="w", pady=(8, 0))
+
+        c2 = Card(p, t("card_result"))
+        c2.pack(fill="both", expand=True, pady=10)
+        self.lb_hist = tk.Listbox(c2.inner, bg=T.surface2, fg=T.text, bd=0,
+                                  relief="flat", font=(T.f_num, 9),
+                                  selectbackground=T.accent, selectforeground="#08101E",
+                                  activestyle="none", highlightthickness=0)
+        self.lb_hist.pack(side="left", fill="both", expand=True)
+        ThinScroll(c2.inner, self.lb_hist).pack(side="right", fill="y", padx=(6, 0))
+        self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
+        self._hist_paths = []
+        self._do_history_search()
+
+    def _do_history_search(self):
+        q = self.var_hist.get().strip()
+        rows = history.search(q)
+        self.lb_hist.delete(0, "end")
+        self._hist_paths = []
+        for kind, path, name, size, text, created in rows:
+            when = time.strftime("%m-%d %H:%M", time.localtime(created))
+            klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(kind, kind)
+            self.lb_hist.insert("end", "%s  %s  %s  %s" % (klabel, when, human_size(size or 0), name))
+            self._hist_paths.append(path)
+        self.lb_hist_info.configure(text=t("msg_match_count") % len(rows))
+
+    def _open_hist_selected(self, e=None):
+        sel = self.lb_hist.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        if idx < len(self._hist_paths):
+            path = self._hist_paths[idx]
+            if os.path.exists(path):
+                os.startfile(path)
+            else:
+                self.toast.show(t("msg_audio_missing") % path, "err")
+
     # ---------- 设置页 ----------
     def _page_settings(self):
         p = tk.Frame(self.host, bg=T.bg)
@@ -1032,6 +1093,7 @@ class Studio:
     def _save_shot(self, img, tag=""):
         path = os.path.join(self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag))
         img.save(path)
+        history.add("shot", path)
         ok = copy_image(img)
         self._load_gallery()
         self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
@@ -1584,6 +1646,7 @@ class Studio:
                     self.q.put(("toast", ("没有检测到声音", "warn")))
                     return
             self._transcribe(cut, "log_a", cancel=threading.Event())
+            history.add("audio", path)
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))
@@ -1756,6 +1819,7 @@ class Studio:
         except Exception:
             vinfo = ""
         self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
+        history.add("video", self.video_path)
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
 
