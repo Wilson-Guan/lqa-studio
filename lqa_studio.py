@@ -746,6 +746,18 @@ class Studio:
                 out.append("%s %s" % (name, v))
             except Exception:
                 out.append("%s (未安装)" % name)
+        try:
+            r = subprocess.run([FFMPEG, "-version"], capture_output=True, text=True, timeout=10)
+            line = (r.stdout or "").strip().splitlines()
+            out.append("ffmpeg " + (line[0].replace("ffmpeg version ", "")[:50] if line else "?"))
+        except Exception:
+            out.append("ffmpeg (未找到)")
+        try:
+            r = subprocess.run(["tesseract", "--version"], capture_output=True, text=True, timeout=10)
+            line = (r.stdout or "").strip().splitlines()
+            out.append("tesseract " + (line[0][:50] if line else "?"))
+        except Exception:
+            out.append("tesseract (未找到)")
         return out
 
     def _bind_keys(self):
