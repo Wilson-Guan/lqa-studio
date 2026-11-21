@@ -5,6 +5,7 @@ import difflib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -257,6 +258,22 @@ def shorten(path, maxlen=58):
     head = maxlen // 3
     tail = maxlen - head - 3
     return path[:head] + "..." + path[-tail:]
+
+
+def disk_free(path):
+    """path 所在磁盘的剩余字节；目录还不存在时向上找第一个存在的祖先；取不到返 None。"""
+    p = os.path.abspath(path or ".")
+    for _ in range(8):
+        if os.path.isdir(p):
+            break
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    try:
+        return shutil.disk_usage(p).free
+    except Exception:
+        return None
 
 
 def human_size(n):

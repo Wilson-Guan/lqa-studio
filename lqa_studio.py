@@ -28,7 +28,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
-                   clean_path, shorten, human_size, make_icon,
+                   clean_path, shorten, human_size, disk_free, make_icon,
                    normalize_quotes, segment_quotes, score_quotes, word_diff,
                    dark_titlebar, round_rect, run_global_hotkeys)
 
@@ -43,6 +43,12 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 from audio import AudioCapture
 from i18n import t, set_lang, get_lang
 import index as history
+
+# 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
+GB = 1024 ** 3
+VID_MIN_FREE = 3 * GB
+VID_WARN_FREE = 8 * GB
+VID_CRIT_FREE = int(1.5 * GB)
 
 
 # --------------------------------------------------------------------------- 主应用
@@ -1038,6 +1044,8 @@ class Studio:
             self.status(t("msg_ocr_done"))
         elif kind == "txt_path":
             self._last_txt = val
+        elif kind == "video_stop":
+            self._auto_stop_video(val)
         elif kind == "edit_t":
             self.txt_t.configure(state="normal")
             self.txt_t._ph = False
@@ -1842,6 +1850,16 @@ class Studio:
     def start_video(self):
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
+        free = disk_free(self.out_screen)
+        if free is not None:
+            if free < VID_MIN_FREE:
+                self.q.put(("log_v", t("msg_disk_low") % human_size(free)))
+                self.toast.show(t("msg_disk_low") % human_size(free), "err")
+                self.status(t("status_rec_blocked"))
+                return
+            self.q.put(("log_v", t("msg_disk_free") % human_size(free)))
+            if free < VID_WARN_FREE:
+                self.toast.show(t("msg_disk_warn") % human_size(free), "warn")
         enc = self._pick_video_encoder()
         cq, crf = {"high": ("20", "18"), "medium": ("26", "23"), "low": ("32", "28")}.get(
             self.st.get("video_quality", "medium"), ("26", "23"))
@@ -1902,14 +1920,30 @@ class Studio:
         threading.Thread(target=self._vtick, daemon=True).start()
 
     def _vtick(self):
+        tick = 0
         while self.video and self.video.poll() is None:
             self.q.put(("vtime", time.time() - self.video_t0))
             try:
                 self.q.put(("vsize", human_size(os.path.getsize(self.video_path))))
             except Exception:
                 pass
+            tick += 1
+            if tick % 8 == 0:      # 约每 3.2 秒查一次盘，录到写满才停就白录了
+                free = disk_free(self.out_screen)
+                if free is not None and free < VID_CRIT_FREE:
+                    self.q.put(("video_stop", free))
+                    break
             time.sleep(0.4)
         self.q.put(("vtime", 0))
+
+    def _auto_stop_video(self, free=None):
+        """磁盘快满时自动收尾：保住已录内容，而不是等写满后得到一个碎文件。"""
+        if not self.video:
+            return
+        left = human_size(free) if free is not None else "?"
+        self._append(self.txt_v, t("msg_disk_critical") % left)
+        self.toast.show(t("msg_disk_critical") % left, "err")
+        self.stop_video()
 
     def stop_video(self):
         try:
