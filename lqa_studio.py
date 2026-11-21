@@ -1263,6 +1263,7 @@ class Studio:
                 self.q.put(("ocr", t("msg_ocr_fail") % (r.stderr or "")[:200]))
             else:
                 self.q.put(("ocr", text))
+                history.update_text(path, text)
         except Exception as e:
             self.q.put(("ocr", t("msg_ocr_fail") % e))
 
@@ -1442,6 +1443,7 @@ class Studio:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
                 self.q.put((sink, t("msg_saved_txt") % os.path.basename(out_txt)))
                 self.q.put(("txt_path", out_txt))
+                history.update_text(path, "\n".join(lines))
             except Exception:
                 pass
             self.q.put(("progress", sink, 100))
