@@ -675,10 +675,10 @@ class Studio:
         r_ui.pack(fill="x", pady=3)
         tk.Label(r_ui, text=t("label_ui_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
-        self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en"], state="readonly", width=14)
+        self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
         self.cb_ui_lang.pack(side="left", padx=8)
-        tk.Label(r_ui, text="中文 / English（重启后生效）", bg=T.surface, fg=T.dim2,
+        tk.Label(r_ui, text="中文 / English / 日本語 / 한국어（重启后生效）", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
