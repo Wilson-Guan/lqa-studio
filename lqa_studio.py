@@ -479,6 +479,7 @@ class Studio:
         self.lb_prog_t.pack(side="left")
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
+        Button(foot, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
@@ -946,6 +947,9 @@ class Studio:
             self.status(t("msg_ocr_done"))
         elif kind == "txt_path":
             self._last_txt = val
+        elif kind == "edit_t":
+            self.txt_t.configure(state="normal")
+            self.txt_t._ph = False
         elif kind == "toast":
             self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
 
