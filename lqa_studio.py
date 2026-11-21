@@ -227,6 +227,7 @@ class Studio:
         self.ocr_bar.pack(fill="x", pady=(10, 0))
         Button(self.ocr_bar, "OCR 判读", "ghost", self._do_ocr, width=96, height=30).pack(side="left")
         Button(self.ocr_bar, "匹配语言包", "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, "复制路径", "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -1091,6 +1092,13 @@ class Studio:
             self.q.put(("status", "批量插图 %d/%d" % (i + 1, len(paths))))
         self.q.put(("toast", ("批量插图完成：%d/%d" % (ok, len(paths)), "ok" if ok else "err")))
         self.q.put(("status", "就绪"))
+
+    def _copy_shot_path(self):
+        path = getattr(self, "_gal_cur", None)
+        if path and copy_text(path):
+            self.toast.show("已复制路径", "ok")
+        else:
+            self.toast.show("先点一张截图", "warn")
 
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
