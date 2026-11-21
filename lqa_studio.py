@@ -222,7 +222,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["shot"] = p
 
-        c1 = Card(p, "抓取方式")
+        c1 = Card(p, t("card_shot_mode"))
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -234,7 +234,7 @@ class Studio:
         tk.Label(row, text="存完自动复制", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
-        c2 = Card(p, "预览", "点击缩略图切换")
+        c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
         self.shot_prev = tk.Label(c2.inner, text="还没有截图\n\n点上面的按钮抓一张",
                                   bg=T.surface2, fg=T.dim2, font=(T.f_ui, 10))
@@ -274,7 +274,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["audio"] = p
 
-        left = Card(p, "录制")
+        left = Card(p, t("card_record"))
         left.pack(side="left", fill="y")
         dev_row = tk.Frame(left.inner, bg=T.surface)
         dev_row.pack(fill="x", pady=(0, 6))
@@ -301,7 +301,7 @@ class Studio:
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
 
-        right = Card(p, "转写结果", "停止后自动生成")
+        right = Card(p, t("card_transcript"), t("hint_transcript"))
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
         wrap = tk.Frame(right.inner, bg=T.surface)
         wrap.pack(fill="both", expand=True)
@@ -344,7 +344,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["screen"] = p
 
-        c1 = Card(p, "录制参数")
+        c1 = Card(p, t("card_rec_params"))
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -381,7 +381,7 @@ class Studio:
         tk.Label(qrow, text="高=清晰大文件，低=省空间", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
-        c2 = Card(p, "录制")
+        c2 = Card(p, t("card_record"))
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
         row2.pack(fill="x")
@@ -394,7 +394,7 @@ class Studio:
         self.lb_vpath = tk.Label(row2, text="待机", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_vpath.pack(side="left")
 
-        c3 = Card(p, "记录")
+        c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
         self.txt_v = tk.Text(c3.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                              font=(T.f_num, 9), padx=12, pady=10, wrap="word")
@@ -407,7 +407,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["text"] = p
 
-        c1 = Card(p, "选择素材", "支持粘贴路径")
+        c1 = Card(p, t("card_pick_media"), t("hint_pick_media"))
         c1.pack(fill="x")
 
         row = tk.Frame(c1.inner, bg=T.surface)
@@ -449,7 +449,7 @@ class Studio:
                  font=(T.f_ui, 8)).pack(side="left", padx=6)
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
-        c2 = Card(p, "结果")
+        c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
         self.txt_t = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                              font=(T.f_num, 9), padx=12, pady=10, wrap="word")
@@ -475,7 +475,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["lang"] = p
 
-        c1 = Card(p, "搜索语言包", "按 Key / 中文 / English 模糊匹配")
+        c1 = Card(p, t("card_search_lang"), t("hint_search_lang"))
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -492,7 +492,7 @@ class Studio:
                                      font=(T.f_ui, 8))
         self.lb_lang_info.pack(anchor="w", pady=(8, 0))
 
-        c1b = Card(p, "语录体检", "录音 → 切段 → 转写 → 与语言包匹配")
+        c1b = Card(p, t("card_quotes_check"), t("hint_quotes_check"))
         c1b.pack(fill="x", pady=(10, 0))
         r = tk.Frame(c1b.inner, bg=T.surface)
         r.pack(fill="x")
@@ -509,7 +509,7 @@ class Studio:
         Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
 
-        c2 = Card(p, "结果")
+        c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
         self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                 font=(T.f_num, 9), padx=12, pady=10, wrap="word")
@@ -621,7 +621,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["settings"] = p
 
-        c1 = Card(p, "转写")
+        c1 = Card(p, t("card_transcribe"))
         c1.pack(fill="x")
         r1 = tk.Frame(c1.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
@@ -656,7 +656,7 @@ class Studio:
         tk.Label(r4, text="VAD 滤静音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
-        c_ui = Card(p, "界面")
+        c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
         r_ui.pack(fill="x", pady=3)
@@ -668,7 +668,7 @@ class Studio:
         tk.Label(r_ui, text="中文 / English（重启后生效）", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
-        c2 = Card(p, "输出")
+        c2 = Card(p, t("card_output"))
         c2.pack(fill="x", pady=10)
         r3 = tk.Frame(c2.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
@@ -692,7 +692,7 @@ class Studio:
         self.lb_langdb.pack(side="left", padx=8)
         Button(r_db, t("btn_pick_langdb"), "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
 
-        c2b = Card(p, "录屏")
+        c2b = Card(p, t("card_screen"))
         c2b.pack(fill="x", pady=10)
         r = tk.Frame(c2b.inner, bg=T.surface)
         r.pack(fill="x", pady=3)
@@ -707,7 +707,7 @@ class Studio:
         tk.Label(r2, text="录屏默认同时抓声音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=8)
 
-        c_f = Card(p, "飞书 Buglist")
+        c_f = Card(p, t("card_feishu"))
         c_f.pack(fill="x", pady=10)
         r1 = tk.Frame(c_f.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
@@ -736,7 +736,7 @@ class Studio:
         tk.Label(r3, text="默认截图列 I", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
-        c3 = Card(p, "保存")
+        c3 = Card(p, t("card_save"))
         c3.pack(fill="x")
         Button(c3.inner, t("btn_save"), "primary", self.save_st, width=130).pack(side="left")
         Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
@@ -745,7 +745,7 @@ class Studio:
     def _page_about(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["about"] = p
-        c1 = Card(p, "版本")
+        c1 = Card(p, t("card_version"))
         c1.pack(fill="x")
         info = tk.Frame(c1.inner, bg=T.surface)
         info.pack(fill="x")
@@ -757,7 +757,7 @@ class Studio:
             tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
                      font=(T.f_num, 8)).pack(anchor="w")
 
-        c0 = Card(p, "功能")
+        c0 = Card(p, t("card_features"))
         c0.pack(fill="x", pady=(10, 0))
         for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + OCR + 飞书插图"),
                      ("录音", "loopback 端点可选 + 停止自动切段转写"),
@@ -770,7 +770,7 @@ class Studio:
                      font=(T.f_ui, 9)).pack(side="left")
             tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
 
-        c2 = Card(p, "快捷键")
+        c2 = Card(p, t("card_shortcuts"))
         c2.pack(fill="x", pady=10)
         for k, v in (("F1 … F4", "切换 截图 / 录音 / 录屏 / 转写"),
                      ("F5", "开始 / 停止 录音"),
@@ -790,7 +790,7 @@ class Studio:
             tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self._bind_keys()
 
-        c3 = Card(p, "快捷入口")
+        c3 = Card(p, t("card_quick_access"))
         c3.pack(fill="x", pady=10)
         Button(c3.inner, t("btn_open_dir"), "ghost", lambda: os.startfile(self.st["out_root"]),
                width=140, icon=I_FOLDER, height=32).pack(side="left")
