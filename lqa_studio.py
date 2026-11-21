@@ -1491,13 +1491,13 @@ class Studio:
         mons = enum_monitors()
         vx, vy, vw_max, vh_max = virtual_screen()
         for i, (x, y, w, h) in enumerate(mons):
-            label = "%s %dx%d" % ("主屏" if i == 0 else "屏幕%d" % (i + 1), w, h)
+            label = "%s %dx%d" % (t("label_primary_screen") if i == 0 else t("label_screen_n") % (i + 1), w, h)
             opts.append((label, (w, h, max(0, x), max(0, y))))
             seen.add((w, h))
         if len(mons) > 1:
             vx, vy, vw, vh = virtual_screen()
             if vw > 0 and vh > 0 and (vw, vh) not in seen:
-                opts.append(("全部屏幕 %dx%d" % (vw, vh), (vw, vh, max(0, vx), max(0, vy))))
+                opts.append((t("label_all_screens") + " %dx%d" % (vw, vh), (vw, vh, max(0, vx), max(0, vy))))
                 seen.add((vw, vh))
         for w, h in ((2560, 1440), (1920, 1080), (3840, 2160)):
             if (w, h) in seen:
