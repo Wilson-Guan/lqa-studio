@@ -140,7 +140,7 @@ def grab_all():
     return ImageGrab.grab(all_screens=True)
 
 
-CLIP_TRIES = 6
+CLIP_TRIES = 4
 CLIP_WAIT = 0.08
 
 
@@ -149,6 +149,7 @@ def _with_clipboard(fn, tries=CLIP_TRIES):
 
     Windows 上 Excel / 微信 / 远程桌面经常占着剪贴板，OpenClipboard 会直接报错；
     这不是「复制不了」，只是此刻抢不到，退避重试一下基本都能拿到。
+    打开成功但读/写失败的（对方在中间抢回去了）同样重试。
     """
     import win32clipboard
     last = None
@@ -161,6 +162,9 @@ def _with_clipboard(fn, tries=CLIP_TRIES):
             continue
         try:
             return fn(win32clipboard)
+        except Exception as e:
+            last = e
+            time.sleep(CLIP_WAIT * (i + 1))
         finally:
             try:
                 win32clipboard.CloseClipboard()
