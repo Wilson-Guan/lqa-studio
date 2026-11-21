@@ -47,8 +47,10 @@ class Button(tk.Canvas):
     def _draw(self):
         self.delete("all")
         bg = self._colors()[0]
-        round_rect(self, 1, 1, self.cw - 1, self.ch - 1, self.cr, fill=bg,
-                   outline=T.border if self._kind in ("secondary", "ghost") else bg)
+        outline = T.border if self._kind in ("secondary", "ghost") else bg
+        if self.chover and self._state == "normal" and self._kind != "primary":
+            outline = T.accent
+        round_rect(self, 1, 1, self.cw - 1, self.ch - 1, self.cr, fill=bg, outline=outline)
         fg = self._colors()[3]
         txt = self._text
         cy = self.ch / 2
@@ -113,7 +115,7 @@ class NavItem(tk.Canvas):
         self.delete("all")
         if self._active:
             round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.accent_soft, outline=T.accent_soft)
-            self.create_rectangle(0, 10, 3, self.ch - 10, fill=T.accent, outline="")
+            round_rect(self, 2, 10, 6, self.ch - 10, 2, fill=T.accent, outline="")
             fg = T.text
         elif self.chover:
             round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.surface, outline=T.surface)
