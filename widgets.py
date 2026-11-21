@@ -248,12 +248,17 @@ class Progress(tk.Canvas):
             self.create_rectangle(0, 0, w, self.ch, fill=T.accent, outline="")
 
 
-class Card(tk.Frame):
-    def __init__(self, master, title=None, hint=None, padding=16):
-        super().__init__(master, bg=T.surface, highlightbackground=T.border,
-                         highlightthickness=1, bd=0)
+class Card(tk.Canvas):
+    """圆角卡片：Canvas 自绘圆角背景，内容 Frame 叠在上面。"""
+
+    def __init__(self, master, title=None, hint=None, padding=16, radius=12):
+        super().__init__(master, bg=T.bg, highlightthickness=0, bd=0)
+        self._pad = padding
+        self._r = radius
         self.inner = tk.Frame(self, bg=T.surface)
-        self.inner.pack(fill="both", expand=True, padx=padding, pady=padding)
+        self._win = self.create_window(padding, padding, anchor="nw", window=self.inner)
+        self.inner.bind("<Configure>", self._sync_inner)
+        self.bind("<Configure>", self._sync_outer)
         if title:
             head = tk.Frame(self.inner, bg=T.surface)
             head.pack(fill="x", pady=(0, 12))
@@ -265,6 +270,32 @@ class Card(tk.Frame):
             if hint:
                 tk.Label(head, text=hint, bg=T.surface, fg=T.dim2,
                          font=(T.f_ui, 9)).pack(side="right")
+
+    def _sync_inner(self, e=None):
+        req = self.inner.winfo_reqheight() + 2 * self._pad
+        cur = int(self.cget("height"))
+        if cur < req or cur <= 1:
+            self.configure(height=req)
+        self._redraw()
+
+    def _sync_outer(self, e=None):
+        w = self.winfo_width()
+        h = self.winfo_height()
+        if w > 1:
+            self.itemconfigure(self._win, width=max(w - 2 * self._pad, 0))
+            ih = h - 2 * self._pad
+            if ih > self.inner.winfo_reqheight():
+                self.itemconfigure(self._win, height=ih)
+        self._redraw()
+
+    def _redraw(self):
+        self.delete("cardbg")
+        w = self.winfo_width()
+        h = self.winfo_height()
+        if w > 2 and h > 2:
+            round_rect(self, 1, 1, w - 1, h - 1, self._r,
+                       fill=T.surface, outline=T.border, tags="cardbg")
+            self.tag_lower("cardbg")
 
 
 class Toast(tk.Frame):
