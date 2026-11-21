@@ -113,7 +113,7 @@ class Studio:
 
     # ---------- 框架 ----------
     def _build(self):
-        self.root.title(APP_NAME)
+        self.root.title("%s · v%s" % (APP_NAME, APP_VER))
         self.root.geometry("1000x680")
         self.root.minsize(900, 620)
         self.root.configure(bg=T.bg)
