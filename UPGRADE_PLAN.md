@@ -57,13 +57,19 @@
 - Progress 控件 self._w 覆盖 tkinter 内部路径名导致启动崩溃
 - path[:-4] 对 .m4a/.flac 截错扩展名
 - 界面队列泵被进度项（三元组）撑死：`kind, val = get_nowait()` 抛 ValueError 后不再 reschedule，转写一开始整个界面就再也不刷新（进度条不走、实时日志停、热键失效）
+- 录音与录屏共用 `self.cap`：同时跑会互相覆盖，停错对象 / 合错音轨，视频静默丢声音
 
 ## 待做
 - 转写停止延迟：现在要等 faster-whisper 吐出下一段才真停，实测 64s 语音按停止后等了 52.7s。真要秒停需自己按 10–30s 分块喂模型（带时间戳偏移），属独立主题。
 - 主题切换仍需重启（现在会明确提示）：真即时生效得重建全部界面，重建时要避开录音/录屏/转写进行中；语言切换同理。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-22 00:00）
+## 最近一次升级（2026-11-22 02:00）
+- 主题：录音/录屏互斥。两路录制共用 `self.cap` / `self.cap_path`，同时开会互相覆盖：停止时停错对象、合流时合错音轨，最终视频静默丢声音。新增 `_capture_conflict(want)`：录屏中按录音（含 Ctrl+Alt+R）直接拒（toast「录屏进行中…」+ 状态栏），录音中开录屏同理拒；`start_audio` 额外挡住重复开录，`stop_audio` 在 `cap` 为空时不再抛 AttributeError。
+- 原因：全局热键很容易误触，旧代码直接覆盖 `self.cap`，录屏声音只会在事后发现没了。
+- 验证：录屏（带声音）中按录音热键 → 拒且 `self.cap`/`cap_path` 未变、toast/状态栏文案正确；录音中开录屏 → 拒且录音仍继续；停后先后录屏、录音都正常、无残留进程；`stop_audio` 在 `cap=None` 时不崩；本次测试的视频/音频已删。
+
+## 上一批升级（2026-11-22 00:00）
 - 主题：浅色主题真的可用。ttk 样式收进 `apply_ttk_style(root)`（TCombobox、下拉浮层 Listbox、滚动条），`main()` 改为**先**读设置 `T.apply(theme)` **再**配样式（原来是先按 DARK 配样式、Studio 里才换浅色）；`dark_titlebar(root, dark=...)` 不再写死深色；`save_st` 检测到主题变了就明确提示「主题已保存，重启后生效」（原来只存不应用、一声不响）。
 - 原因：上一轮蓝图自己记下的待修项——`T.apply('light')` 后 `style.lookup('TCombobox','fieldbackground')` 仍是 `#1A212C`，浅色界面里所有下拉框、展开后的白底列表、滚动条都是深色。
 - 验证：`apply_ttk_style` 在 light/dark 下 `TCombobox` fieldbackground = `#EDF0F5`/`#1A212C`，下拉浮层 Listbox 背景同步（`ttk::combobox::PopdownWindow` 实测 `#EDF0F5`/`#1A212C`，选中色也跟随 accent）；打桩 `load_settings` 返回 theme=light 跑完 `main()`，窗口 bg `#F4F6FA`、合成器样式浅色、`dark_titlebar` 收到 dark=False；设置页改成 light 保存 → toast「主题已保存，重启后生效」，不改直接保存仍是「设置已保存」；全程未写 `settings.json`。

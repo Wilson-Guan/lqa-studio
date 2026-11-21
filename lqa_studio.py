@@ -1684,13 +1684,36 @@ class Studio:
             self._trans_busy = False
 
     # ---------- 录音 ----------
+    def _capture_conflict(self, want):
+        """同一时刻只允许一路捕获。
+
+        录屏（带声音）和单独录音共用一个 self.cap / self.cap_path，
+        两路同时跑会互相覆盖：停止时停错对象、合流时合错音轨，最终视频静悄悄丢声音。
+        """
+        if want == "audio" and self.video:
+            self.toast.show(t("msg_rec_busy_video"), "warn")
+            self.status(t("status_rec_busy"))
+            return True
+        if want == "video" and self.cap and self.cap.capturing:
+            self.toast.show(t("msg_rec_busy_audio"), "warn")
+            self.status(t("status_rec_busy"))
+            return True
+        return False
+
     def toggle_audio(self):
+        if self.video:
+            self._capture_conflict("audio")
+            return
         if self.cap and self.cap.capturing:
             self.stop_audio()
         else:
             self.start_audio()
 
     def start_audio(self):
+        if self._capture_conflict("audio"):
+            return
+        if self.cap and self.cap.capturing:
+            return
         self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                 lambda t: self.q.put(("atime", t)))
         self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
@@ -1705,6 +1728,8 @@ class Studio:
         self.toast.show("开始录音", "ok")
 
     def stop_audio(self):
+        if not self.cap:
+            return
         self.cap.stop()
         path = self.cap_path
         self._draw_rec_button(False)
@@ -1848,6 +1873,8 @@ class Studio:
         return None
 
     def start_video(self):
+        if self._capture_conflict("video"):
+            return
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
         free = disk_free(self.out_screen)
