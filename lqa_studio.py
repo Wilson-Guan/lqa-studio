@@ -24,12 +24,12 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, filedialog
 
-from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
+from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, make_icon, check_update,
-                   normalize_quotes, segment_quotes, score_quotes, word_diff,
+                   normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    dark_titlebar, round_rect, run_global_hotkeys, open_path)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
@@ -1502,20 +1502,32 @@ class Studio:
             lang = lang or self.st["lang"]
             if lang != "auto":
                 kw["language"] = lang
-            segs, info = m.transcribe(audio, **kw)
-            total = info.duration or 0
+            wins = plan_windows(audio)
             lines = []
             stopped = False
+            total = len(audio) / float(SR16)
             self.q.put((sink, "———— 结果 ————"))
-            for s in segs:
+            for (a, b) in wins:
                 if cancel.is_set():
                     stopped = True
                     break
-                line = "[%6.2f-%6.2f] %s" % (s.start, s.end, s.text.strip())
-                lines.append(line)
-                self.q.put((sink, line))
-                if total:
-                    self.q.put(("progress", sink, min(99, int(s.end / total * 100))))
+                chunk = audio[a:b]
+                if not len(chunk):
+                    continue
+                segs, _info = m.transcribe(chunk, **kw)
+                off = a / float(SR16)
+                for s in segs:
+                    if cancel.is_set():
+                        stopped = True
+                        break
+                    line = "[%6.2f-%6.2f] %s" % (s.start + off, s.end + off, s.text.strip())
+                    lines.append(line)
+                    self.q.put((sink, line))
+                    if total:
+                        self.q.put(("progress", sink,
+                                    min(99, int((off + s.end) / total * 100))))
+                if stopped:
+                    break
             if stopped:
                 self.q.put((sink, t("msg_cancel_partial") % len(lines)))
                 self.q.put(("progress", sink, 0))

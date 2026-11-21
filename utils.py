@@ -21,11 +21,12 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.7.3"
+APP_VER = "1.7.4"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
 SR = 48000
+SR16 = 16000          # decode_16k 的采样率；别拿 SR 换算 16k 音频的时间
 
 
 def default_settings():
@@ -206,6 +207,42 @@ def normalize_quotes(s):
     s = re.sub(r"<[^>]+>", " ", s)
     s = re.sub(r"[^a-z0-9' ]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
+
+def plan_windows(audio, sr=16000, target=20.0, min_len=8.0, max_len=32.0):
+    """把长音频切成若干窗口，切点尽量落在最平静的 20ms 帧上。
+
+    为什么要分块：faster-whisper 的 transcribe() 是生成器，只有吐出下一段时才
+    轮得到检查取消标志，长音频上按一次「停止」要等几十秒。分块后最坏只等一块。
+    切点挨着静声处，避免把一个词切成两半。返回 [(起始采样, 结束采样)]。
+    """
+    n = len(audio)
+    hop = int(sr * 0.02)
+    if n <= int(target * 1.2 * sr) or hop <= 0:
+        return [(0, n)]
+    frames = n // hop
+    if frames < 2:
+        return [(0, n)]
+    rms = np.sqrt((audio[:frames * hop].reshape(frames, hop) ** 2).mean(axis=1))
+    wins, start = [], 0
+    while start < n:
+        if n - start <= int(max_len * sr):
+            wins.append((start, n))
+            break
+        lo = start + int(min_len * sr)
+        hi = min(start + int(max_len * sr), n)
+        f0 = max(lo // hop, (start + int(target * 0.8 * sr)) // hop)
+        f1 = min(frames, (start + int(target * 1.4 * sr)) // hop)
+        if f1 > f0:
+            cut = (f0 + int(np.argmin(rms[f0:f1]))) * hop
+        else:
+            cut = start + int(target * sr)
+        cut = max(lo, min(cut, hi))
+        if cut <= start:
+            cut = min(n, start + int(target * sr))
+        wins.append((start, cut))
+        start = cut
+    return wins
 
 
 def segment_quotes(audio, sr=16000, min_seg=0.28, min_gap=0.60, pad=0.10):
