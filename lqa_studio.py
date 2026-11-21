@@ -177,7 +177,7 @@ class Studio:
         bar = tk.Frame(right, bg=T.bg, height=34)
         bar.pack(fill="x", padx=(0, 22), pady=(0, 10))
         bar.pack_propagate(False)
-        self.lb_status = tk.Label(bar, text="就绪", bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_status = tk.Label(bar, text=t("label_ready"), bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_status.pack(side="left", padx=4)
         self.lb_out = tk.Label(bar, text="", bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_out.pack(side="right", padx=4)
@@ -232,7 +232,7 @@ class Studio:
         Button(row, t("btn_shot_delay"), "ghost", self.shot_delay, width=110).pack(side="left")
         self.sw_after = Switch(row, True, bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
-        tk.Label(row, text="存完自动复制", bg=T.surface, fg=T.dim,
+        tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
@@ -260,7 +260,7 @@ class Studio:
         foot.pack(fill="x", pady=(10, 0))
         self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, 9))
         self.lb_shot.pack(side="left")
-        tk.Label(foot, text="Buglist 行", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
+        tk.Label(foot, text=t("label_buglist_row"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
         self.var_feishu_row = tk.StringVar()
         tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
@@ -279,7 +279,7 @@ class Studio:
         left.pack(side="left", fill="y")
         dev_row = tk.Frame(left.inner, bg=T.surface)
         dev_row.pack(fill="x", pady=(0, 6))
-        tk.Label(dev_row, text="端点", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(dev_row, text=t("label_endpoint"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
         self.cb_adev = ttk.Combobox(dev_row, values=["自动（默认端点）"], state="readonly", width=24)
         self.cb_adev.current(0)
         self.cb_adev.pack(side="left", padx=6)
@@ -294,11 +294,11 @@ class Studio:
         self.lb_atimer = tk.Label(mid, text="00:00", bg=T.surface, fg=T.text,
                                   font=(T.f_num, 20, "bold"))
         self.lb_atimer.pack()
-        tk.Label(mid, text="点击圆钮开始 / 停止", bg=T.surface, fg=T.dim2,
+        tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(pady=(2, 10))
         self.meter = LevelMeter(mid, width=210, height=8, bg=T.surface)
         self.meter.pack(pady=(0, 12))
-        self.lb_adev = tk.Label(mid, text="待机", bg=T.surface, fg=T.dim2,
+        self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
 
@@ -315,7 +315,7 @@ class Studio:
         self._placeholder(self.txt_a, "停止录音后，这里会显示自动转写结果，" + chr(10) + "同时会在录音文件旁边生成同名 .txt。")
         prow = tk.Frame(right.inner, bg=T.surface)
         prow.pack(fill="x", pady=(0, 6))
-        tk.Label(prow, text="进度", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
         self.prog_a = Progress(prow, width=240)
         self.prog_a.pack(side="left", padx=8)
         self.lb_prog_a = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
@@ -349,37 +349,37 @@ class Studio:
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
-        tk.Label(row, text="抓取区域", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(row, text=t("label_capture_area"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self._res_opts = self._res_options()
         self.cb_res = ttk.Combobox(row, values=[lb for lb, _ in self._res_opts],
                                    state="readonly", width=20)
         self._set_res(self.st.get("video_w"), self.st.get("video_h"),
                       self.st.get("video_res"))
         self.cb_res.pack(side="left", padx=(8, 18))
-        tk.Label(row, text="帧率", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(row, text=t("label_fps"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self.cb_fps = ttk.Combobox(row, values=["30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
         self.cb_fps.pack(side="left", padx=(8, 18))
         self.sw_va = Switch(row, self.st.get("video_audio", True), bg=T.surface)
         self.sw_va.pack(side="left")
-        tk.Label(row, text="同时抓声音", bg=T.surface, fg=T.dim,
+        tk.Label(row, text=t("label_capture_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
 
         encrow = tk.Frame(c1.inner, bg=T.surface)
         encrow.pack(fill="x", pady=(8, 0))
-        tk.Label(encrow, text="编码器", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
-        self.lb_enc = tk.Label(encrow, text="检测中…", bg=T.surface, fg=T.dim2,
+        tk.Label(encrow, text=t("label_encoder"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.lb_enc = tk.Label(encrow, text=t("label_detecting"), bg=T.surface, fg=T.dim2,
                                font=(T.f_ui, 9))
         self.lb_enc.pack(side="left", padx=8)
 
         qrow = tk.Frame(c1.inner, bg=T.surface)
         qrow.pack(fill="x", pady=(8, 0))
-        tk.Label(qrow, text="质量", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(qrow, text=t("label_quality"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self.cb_quality = ttk.Combobox(qrow, values=["高", "中", "低"], state="readonly", width=8)
         self.cb_quality.set({"high": "高", "medium": "中", "low": "低"}.get(
             self.st.get("video_quality", "medium"), "中"))
         self.cb_quality.pack(side="left", padx=8)
-        tk.Label(qrow, text="高=清晰大文件，低=省空间", bg=T.surface, fg=T.dim2,
+        tk.Label(qrow, text=t("label_quality_hint"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_record"))
@@ -442,11 +442,11 @@ class Studio:
 
         langrow = tk.Frame(c1.inner, bg=T.surface)
         langrow.pack(fill="x", pady=(6, 0))
-        tk.Label(langrow, text="语种", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(langrow, text=t("label_lang"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
         self.cb_tlang = ttk.Combobox(langrow, values=["en", "zh", "auto"], state="readonly", width=8)
         self.cb_tlang.set(self.st["lang"])
         self.cb_tlang.pack(side="left", padx=6)
-        tk.Label(langrow, text="覆盖全局，只对本次转写生效", bg=T.surface, fg=T.dim2,
+        tk.Label(langrow, text=t("label_lang_override"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=6)
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
@@ -459,7 +459,7 @@ class Studio:
         self._placeholder(self.txt_t, "选一个音频或视频，转写结果会出现在这里。")
         prow = tk.Frame(c2.inner, bg=T.surface)
         prow.pack(fill="x", pady=(0, 6))
-        tk.Label(prow, text="进度", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
         self.prog_t = Progress(prow, width=240)
         self.prog_t.pack(side="left", padx=8)
         self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
@@ -502,7 +502,7 @@ class Studio:
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left",
                  fill="x", expand=True, ipady=4)
-        tk.Label(r, text="前缀", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(8, 4))
+        tk.Label(r, text=t("label_prefix"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(8, 4))
         self.var_qprefix = tk.StringVar()
         tk.Entry(r, textvariable=self.var_qprefix, width=10, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
@@ -626,7 +626,7 @@ class Studio:
         c1.pack(fill="x")
         r1 = tk.Frame(c1.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
-        tk.Label(r1, text="模型", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r1, text=t("label_model"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.cb_model = ttk.Combobox(r1, values=["small", "medium", "large-v3"],
                                      state="readonly", width=14)
@@ -637,7 +637,7 @@ class Studio:
 
         r2 = tk.Frame(c1.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
-        tk.Label(r2, text="语种", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r2, text=t("label_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.cb_lang = ttk.Combobox(r2, values=["en", "zh", "auto"], state="readonly", width=14)
         self.cb_lang.set(self.st["lang"])
@@ -661,7 +661,7 @@ class Studio:
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
         r_ui.pack(fill="x", pady=3)
-        tk.Label(r_ui, text="语言", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_ui, text=t("label_ui_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en"], state="readonly", width=14)
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
@@ -673,7 +673,7 @@ class Studio:
         c2.pack(fill="x", pady=10)
         r3 = tk.Frame(c2.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
-        tk.Label(r3, text="目录", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r3, text=t("label_dir"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.lb_root = tk.Label(r3, text=shorten(self.st["out_root"], 62), bg=T.surface,
                                 fg=T.text, font=(T.f_ui, 9), anchor="w")
@@ -686,7 +686,7 @@ class Studio:
                width=112, height=30).pack(side="left", padx=8)
         r_db = tk.Frame(c2.inner, bg=T.surface)
         r_db.pack(fill="x", pady=(8, 0))
-        tk.Label(r_db, text="语言包", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
                                   bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
@@ -699,13 +699,13 @@ class Studio:
         r.pack(fill="x", pady=3)
         self.sw_keep_raw = Switch(r, self.st.get("keep_raw_video", False), bg=T.surface)
         self.sw_keep_raw.pack(side="left")
-        tk.Label(r, text="合流后保留无声音的原始文件", bg=T.surface, fg=T.dim,
+        tk.Label(r, text=t("label_keep_raw"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=8)
         r2 = tk.Frame(c2b.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
         self.sw_va_default = Switch(r2, self.st.get("video_audio", True), bg=T.surface)
         self.sw_va_default.pack(side="left")
-        tk.Label(r2, text="录屏默认同时抓声音", bg=T.surface, fg=T.dim,
+        tk.Label(r2, text=t("label_default_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=8)
 
         c_f = Card(p, t("card_feishu"))
@@ -728,7 +728,7 @@ class Studio:
                  highlightbackground=T.border).pack(side="left", fill="x", expand=True, padx=8, ipady=3)
         r3 = tk.Frame(c_f.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
-        tk.Label(r3, text="截图列", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r3, text=t("label_shot_col"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.var_feishu_col = tk.StringVar(value=self.st.get("feishu_col", "I"))
         tk.Entry(r3, textvariable=self.var_feishu_col, width=8, bg=T.surface2, fg=T.text,
