@@ -1683,6 +1683,16 @@ def main():
 
     def on_close():
         try:
+            if app.video:
+                app.stop_video()
+        except Exception:
+            pass
+        try:
+            if app.cap and app.cap.capturing:
+                app.cap.stop()
+        except Exception:
+            pass
+        try:
             app.st["win_w"] = root.winfo_width()
             app.st["win_h"] = root.winfo_height()
             app.st["last_page"] = app.cur
