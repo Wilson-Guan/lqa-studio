@@ -15,7 +15,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.5.0"
+APP_VER = "1.6.0"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
@@ -29,6 +29,7 @@ def default_settings():
         "out_root": os.path.join(HERE, "captures"),
         "video_w": 2560,
         "video_h": 1440,
+        "video_res": "",
         "fps": 30,
         "keep_raw_video": False,
         "video_audio": True,
@@ -42,6 +43,7 @@ def default_settings():
         "win_w": 1000,
         "win_h": 680,
         "last_page": "shot",
+        "ui_lang": "zh",
         "video_quality": "medium",
     }
 
@@ -75,6 +77,31 @@ def virtual_screen():
     u = ctypes.windll.user32
     return (u.GetSystemMetrics(76), u.GetSystemMetrics(77),
             u.GetSystemMetrics(78), u.GetSystemMetrics(79))
+
+
+def enum_monitors():
+    """逐块枚举显示器：(x, y, w, h)，按 主屏优先 + 左上到右下 排序。"""
+    rects = []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
+                                    ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+        def _cb(_hmon, _hdc, lprc, _lparam):
+            r = lprc.contents
+            rects.append((int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)))
+            return True
+
+        user32.EnumDisplayMonitors(None, None, proc_t(_cb), 0)
+    except Exception:
+        return []
+    rects = [r for r in rects if r[2] > 0 and r[3] > 0]
+    # 主屏（包含原点）排第一，其余按 x、y 排，录屏下拉的顺序才稳定
+    rects.sort(key=lambda r: (0 if (r[0] <= 0 < r[0] + r[2] and r[1] <= 0 < r[1] + r[3]) else 1,
+                              r[0], r[1]))
+    return rects
 
 
 def grab_all():

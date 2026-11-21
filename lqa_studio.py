@@ -26,7 +26,7 @@ from tkinter import ttk, filedialog
 
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    default_settings, load_settings, save_settings,
-                   decode_16k, virtual_screen, grab_all, copy_image, copy_text,
+                   decode_16k, virtual_screen, enum_monitors, grab_all, copy_image, copy_text,
                    clean_path, shorten, human_size, make_icon,
                    normalize_quotes, segment_quotes, score_quotes,
                    dark_titlebar, round_rect, run_global_hotkeys)
@@ -40,6 +40,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 
 from audio import AudioCapture
+from i18n import t, set_lang, get_lang
 
 
 # --------------------------------------------------------------------------- 主应用
@@ -47,6 +48,7 @@ class Studio:
     def __init__(self, root):
         self.root = root
         self.st = load_settings()
+        set_lang(self.st.get("ui_lang", "zh"))
         self.q = queue.Queue()
         self.cap = None
         self.cap_path = None
@@ -137,16 +139,16 @@ class Studio:
         tk.Label(box, text="Capture · Record · Transcribe", bg=T.bg, fg=T.dim2,
                  font=(T.f_ui, 7)).pack(anchor="w")
 
-        for key, icon, label in (("shot", I_SHOT, "截图"), ("audio", I_MIC, "录音"),
-                                 ("screen", I_VIDEO, "录屏"), ("text", I_DOC, "转写"),
-                                 ("lang", I_SEARCH, "语言包")):
+        for key, icon, label in (("shot", I_SHOT, t("nav_shot")), ("audio", I_MIC, t("nav_audio")),
+                                 ("screen", I_VIDEO, t("nav_screen")), ("text", I_DOC, t("nav_text")),
+                                 ("lang", I_SEARCH, t("nav_lang"))):
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
             item.pack(padx=16, pady=2)
             self.nav[key] = item
 
         tk.Frame(rail, bg=T.border, height=1).pack(fill="x", padx=18, pady=12)
 
-        for key, icon, label in (("settings", I_GEAR, "设置"), ("about", I_INFO, "关于")):
+        for key, icon, label in (("settings", I_GEAR, t("nav_settings")), ("about", I_INFO, t("nav_about"))):
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
             item.pack(padx=16, pady=2)
             self.nav[key] = item
@@ -210,7 +212,8 @@ class Studio:
         for p in self.pages.values():
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
-        title, sub = self.META[key]
+        title = t("title_" + key)
+        sub = t("sub_" + key)
         self.lb_title.configure(text=title)
         self.lb_sub.configure(text=sub)
 
@@ -223,9 +226,9 @@ class Studio:
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
-        Button(row, "全屏截图", "primary", self.shot_full, width=130, icon=I_SHOT).pack(side="left")
-        Button(row, "区域截图", "secondary", self.shot_region, width=130).pack(side="left", padx=10)
-        Button(row, "3 秒延时", "ghost", self.shot_delay, width=110).pack(side="left")
+        Button(row, t("btn_shot_full"), "primary", self.shot_full, width=130, icon=I_SHOT).pack(side="left")
+        Button(row, t("btn_shot_region"), "secondary", self.shot_region, width=130).pack(side="left", padx=10)
+        Button(row, t("btn_shot_delay"), "ghost", self.shot_delay, width=110).pack(side="left")
         self.sw_after = Switch(row, True, bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row, text="存完自动复制", bg=T.surface, fg=T.dim,
@@ -242,9 +245,9 @@ class Studio:
 
         self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
         self.ocr_bar.pack(fill="x", pady=(10, 0))
-        Button(self.ocr_bar, "OCR 判读", "ghost", self._do_ocr, width=96, height=30).pack(side="left")
-        Button(self.ocr_bar, "匹配语言包", "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, "复制路径", "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left")
+        Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -261,9 +264,9 @@ class Studio:
         tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
-        Button(foot, "插到飞书", "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
-        Button(foot, "批量插图", "ghost", self._batch_push_feishu, width=88, height=32).pack(side="right", padx=4)
-        Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_shot),
+        Button(foot, t("btn_push_feishu"), "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
+        Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=88, height=32).pack(side="right", padx=4)
+        Button(foot, t("btn_open_dir"), "ghost", lambda: os.startfile(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
 
     # ---------- 录音页 ----------
@@ -318,12 +321,12 @@ class Studio:
         self.lb_prog_a.pack(side="left")
         foot = tk.Frame(right.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
-        Button(foot, "打开目录", "ghost", lambda: os.startfile(self.out_audio),
+        Button(foot, t("btn_open_dir"), "ghost", lambda: os.startfile(self.out_audio),
                width=104, height=32, icon=I_FOLDER).pack(side="right")
-        Button(foot, "导出 CSV", "ghost", lambda: self._export_csv_from(self.txt_a),
+        Button(foot, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, "打开 txt", "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, "复制全文", "ghost", self.copy_transcript, width=110,
+        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
 
     def _draw_rec_button(self, recording):
@@ -345,10 +348,12 @@ class Studio:
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
-        tk.Label(row, text="分辨率", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
-        self.cb_res = ttk.Combobox(row, values=["2560x1440", "1920x1080", "3840x2160"],
-                                   state="readonly", width=12)
-        self.cb_res.set("%dx%d" % (self.st["video_w"], self.st["video_h"]))
+        tk.Label(row, text="抓取区域", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self._res_opts = self._res_options()
+        self.cb_res = ttk.Combobox(row, values=[lb for lb, _ in self._res_opts],
+                                   state="readonly", width=20)
+        self._set_res(self.st.get("video_w"), self.st.get("video_h"),
+                      self.st.get("video_res"))
         self.cb_res.pack(side="left", padx=(8, 18))
         tk.Label(row, text="帧率", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self.cb_fps = ttk.Combobox(row, values=["30", "60"], state="readonly", width=6)
@@ -380,7 +385,7 @@ class Studio:
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
         row2.pack(fill="x")
-        self.btn_vid = Button(row2, "开始录屏", "primary", self.toggle_video,
+        self.btn_vid = Button(row2, t("btn_vid_start"), "primary", self.toggle_video,
                               width=130, icon=I_PLAY)
         self.btn_vid.pack(side="left")
         self.lb_vtimer = tk.Label(row2, text="00:00", bg=T.surface, fg=T.text,
@@ -422,9 +427,9 @@ class Studio:
         self.entry_path.bind("<Return>", lambda e: self.run_pasted())
         self.entry_path.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
-        Button(row, "转写", "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
-        Button(row, "浏览…", "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
-        Button(row, "批量…", "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
+        Button(row, t("btn_transcribe"), "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
+        Button(row, t("btn_browse"), "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
+        Button(row, t("btn_batch_transcribe"), "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
 
         self.lb_hint = tk.Label(c1.inner,
                                 text="把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。",
@@ -460,9 +465,9 @@ class Studio:
         self.lb_prog_t.pack(side="left")
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
-        Button(foot, "导出 CSV", "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, "打开 txt", "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, "复制全文", "ghost", lambda: self._copy_widget(self.txt_t),
+        Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
                width=110, icon=I_COPY, height=32).pack(side="right")
 
     # ---------- 语言包页 ----------
@@ -481,7 +486,7 @@ class Studio:
                        highlightcolor=T.accent)
         ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
         ent.bind("<Return>", lambda e: self._do_lang_search())
-        Button(row, "搜索", "primary", self._do_lang_search, width=88,
+        Button(row, t("btn_search"), "primary", self._do_lang_search, width=88,
                icon=I_SEARCH).pack(side="left")
         self.lb_lang_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
                                      font=(T.f_ui, 8))
@@ -501,7 +506,7 @@ class Studio:
         tk.Entry(r, textvariable=self.var_qprefix, width=10, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", ipady=4)
-        Button(r, "开始体检", "primary", self._do_quotes_check, width=92,
+        Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
 
         c2 = Card(p, "结果")
@@ -651,6 +656,18 @@ class Studio:
         tk.Label(r4, text="VAD 滤静音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
+        c_ui = Card(p, "界面")
+        c_ui.pack(fill="x", pady=10)
+        r_ui = tk.Frame(c_ui.inner, bg=T.surface)
+        r_ui.pack(fill="x", pady=3)
+        tk.Label(r_ui, text="语言", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en"], state="readonly", width=14)
+        self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
+        self.cb_ui_lang.pack(side="left", padx=8)
+        tk.Label(r_ui, text="中文 / English（重启后生效）", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c2 = Card(p, "输出")
         c2.pack(fill="x", pady=10)
         r3 = tk.Frame(c2.inner, bg=T.surface)
@@ -662,9 +679,9 @@ class Studio:
         self.lb_root.pack(side="left", padx=8)
         box = tk.Frame(c2.inner, bg=T.surface)
         box.pack(fill="x", pady=(8, 0))
-        Button(box, "更改目录", "ghost", self.pick_root, width=112, height=30,
+        Button(box, t("btn_pick_root"), "ghost", self.pick_root, width=112, height=30,
                icon=I_FOLDER).pack(side="left")
-        Button(box, "打开目录", "ghost", lambda: os.startfile(self.st["out_root"]),
+        Button(box, t("btn_open_dir"), "ghost", lambda: os.startfile(self.st["out_root"]),
                width=112, height=30).pack(side="left", padx=8)
         r_db = tk.Frame(c2.inner, bg=T.surface)
         r_db.pack(fill="x", pady=(8, 0))
@@ -673,7 +690,7 @@ class Studio:
         self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
                                   bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
         self.lb_langdb.pack(side="left", padx=8)
-        Button(r_db, "选择…", "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
+        Button(r_db, t("btn_pick_langdb"), "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
 
         c2b = Card(p, "录屏")
         c2b.pack(fill="x", pady=10)
@@ -721,8 +738,8 @@ class Studio:
 
         c3 = Card(p, "保存")
         c3.pack(fill="x")
-        Button(c3.inner, "保存设置", "primary", self.save_st, width=130).pack(side="left")
-        Button(c3.inner, "恢复默认", "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
+        Button(c3.inner, t("btn_save"), "primary", self.save_st, width=130).pack(side="left")
+        Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
 
     # ---------- 关于页 ----------
     def _page_about(self):
@@ -744,7 +761,7 @@ class Studio:
         c0.pack(fill="x", pady=(10, 0))
         for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + OCR + 飞书插图"),
                      ("录音", "loopback 端点可选 + 停止自动切段转写"),
-                     ("录屏", "NVENC / CPU 软编自动回退 + 合流"),
+                     ("录屏", "按屏幕／全部屏幕选抓取区域，NVENC / CPU 软编自动回退 + 合流"),
                      ("转写", "faster-whisper CPU + 实时进度"),
                      ("语言包", "langpack.db 中英搜索")):
             row = tk.Frame(c0.inner, bg=T.surface)
@@ -775,9 +792,9 @@ class Studio:
 
         c3 = Card(p, "快捷入口")
         c3.pack(fill="x", pady=10)
-        Button(c3.inner, "打开输出目录", "ghost", lambda: os.startfile(self.st["out_root"]),
+        Button(c3.inner, t("btn_open_dir"), "ghost", lambda: os.startfile(self.st["out_root"]),
                width=140, icon=I_FOLDER, height=32).pack(side="left")
-        Button(c3.inner, "打开设置文件", "ghost", self._open_settings_file,
+        Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
                width=140, height=32).pack(side="left", padx=8)
 
     def _open_settings_file(self):
@@ -1467,6 +1484,49 @@ class Studio:
             self.q.put(("log_a", "处理失败：%s" % e))
 
     # ---------- 录屏 ----------
+    def _res_options(self):
+        """可抓取区域：逐块屏幕 + 全部屏幕 + 常用档位。返回 [(标签, (w, h, ox, oy))]。"""
+        opts, seen = [], set()
+        mons = enum_monitors()
+        for i, (x, y, w, h) in enumerate(mons):
+            label = "%s %dx%d" % ("主屏" if i == 0 else "屏幕%d" % (i + 1), w, h)
+            opts.append((label, (w, h, max(0, x), max(0, y))))
+            seen.add((w, h))
+        if len(mons) > 1:
+            vx, vy, vw, vh = virtual_screen()
+            if vw > 0 and vh > 0 and (vw, vh) not in seen:
+                opts.append(("全部屏幕 %dx%d" % (vw, vh), (vw, vh, max(0, vx), max(0, vy))))
+                seen.add((vw, vh))
+        for w, h in ((2560, 1440), (1920, 1080), (3840, 2160)):
+            if (w, h) not in seen:
+                opts.append(("%dx%d" % (w, h), (w, h, 0, 0)))
+                seen.add((w, h))
+        return opts
+
+    def _cur_res(self):
+        label = self.cb_res.get()
+        for lb, geo in getattr(self, "_res_opts", []):
+            if lb == label:
+                return geo
+        m = re.match(r"(\d{2,5})x(\d{2,5})", label or "")
+        if m:
+            return (int(m.group(1)), int(m.group(2)), 0, 0)
+        return (2560, 1440, 0, 0)
+
+    def _set_res(self, w=None, h=None, label=None):
+        opts = getattr(self, "_res_opts", [])
+        if label:
+            for lb, _ in opts:
+                if lb == label:
+                    self.cb_res.set(lb)
+                    return
+        for lb, geo in opts:
+            if w and geo[0] == int(w) and geo[1] == int(h or 0):
+                self.cb_res.set(lb)
+                return
+        if opts:
+            self.cb_res.set(opts[0][0])
+
     def _pick_video_encoder(self):
         if getattr(self, "_video_enc", None):
             return self._video_enc
@@ -1502,8 +1562,7 @@ class Studio:
             self.start_video()
 
     def start_video(self):
-        res = self.cb_res.get().split("x")
-        w, h = int(res[0]), int(res[1])
+        w, h, ox, oy = self._cur_res()
         fps = int(self.cb_fps.get())
         self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
         enc = self._pick_video_encoder()
@@ -1512,9 +1571,12 @@ class Studio:
         enc_args = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", cq]
                     if enc == "h264_nvenc"
                     else ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf])
-        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab", "-framerate", str(fps),
-               "-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
-              ["-pix_fmt", "yuv420p", "-y", self.video_path]
+        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
+               "-framerate", str(fps)]
+        if ox or oy:
+            cmd += ["-offset_x", str(ox), "-offset_y", str(oy)]
+        cmd += ["-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
+            ["-pix_fmt", "yuv420p", "-y", self.video_path]
         try:
             self.video = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         except Exception as e:
@@ -1532,9 +1594,9 @@ class Studio:
             self.toast.show("录屏启动失败（编码器不可用）", "err")
             self.status("录屏失败")
             return
-        self.q.put(("log_v", "编码器：%s" % enc))
+        self.q.put(("log_v", "编码器：%s · 区域 %s" % (enc, self.cb_res.get())))
         self.video_t0 = time.time()
-        self.btn_vid._text = "停止录屏"
+        self.btn_vid._text = t("btn_vid_stop")
         self.btn_vid._kind = "danger"
         self.btn_vid._icon = I_STOP
         self.btn_vid._draw()
@@ -1569,7 +1631,7 @@ class Studio:
             except Exception:
                 pass
         self.video = None
-        self.btn_vid._text = "开始录屏"
+        self.btn_vid._text = t("btn_vid_start")
         self.btn_vid._kind = "primary"
         self.btn_vid._icon = I_PLAY
         self.btn_vid._draw()
@@ -1636,8 +1698,8 @@ class Studio:
         self.st["model"] = self.cb_model.get()
         self.st["lang"] = self.cb_lang.get()
         try:
-            w, h = self.cb_res.get().split("x")
-            self.st["video_w"], self.st["video_h"] = int(w), int(h)
+            self.st["video_w"], self.st["video_h"], _ox, _oy = self._cur_res()
+            self.st["video_res"] = self.cb_res.get()
             self.st["fps"] = int(self.cb_fps.get())
         except Exception:
             pass
@@ -1650,6 +1712,8 @@ class Studio:
         self.st["vad_filter"] = self.sw_vad.get()
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
+        self.st["ui_lang"] = self.cb_ui_lang.get()
+        set_lang(self.st["ui_lang"])
         save_settings(self.st)
         self._dirs()
         self.toast.show("设置已保存", "ok")
@@ -1662,7 +1726,7 @@ class Studio:
             self.cb_lang.set(self.st["lang"])
             self.cb_beam.set(str(self.st["beam_size"]))
             self.sw_vad.set(self.st["vad_filter"])
-            self.cb_res.set("%dx%d" % (self.st["video_w"], self.st["video_h"]))
+            self._set_res(self.st["video_w"], self.st["video_h"], self.st.get("video_res"))
             self.cb_fps.set(str(self.st["fps"]))
             self.sw_keep_raw.set(self.st["keep_raw_video"])
             self.sw_va_default.set(self.st["video_audio"])
