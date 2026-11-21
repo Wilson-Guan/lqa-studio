@@ -362,6 +362,10 @@ STRINGS = {
         "status_stopped": "Stopped",
     },
     "ja": {
+        "nav_history": "履歴",
+        "title_history": "履歴",
+        "sub_history": "産物を検索、ダブルクリックで開く",
+        "btn_play": "再生",
     "app_subtitle": "Capture · Record · Transcribe",
     "nav_shot": "スクリーンショット",
     "nav_audio": "音声",
@@ -467,6 +471,10 @@ STRINGS = {
     "status_stopped": "停止"
 },
     "ko": {
+        "nav_history": "기록",
+        "title_history": "기록",
+        "sub_history": "산출물 검색, 더블클릭으로 열기",
+        "btn_play": "재생",
     "app_subtitle": "Capture · Record · Transcribe",
     "nav_shot": "스크린샷",
     "nav_audio": "오디오",

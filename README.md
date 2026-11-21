@@ -1,6 +1,6 @@
 # LQA Studio
 
-面向本地化 LQA（Localization Quality Assurance）的桌面工具箱。深色主题、单窗口五页，覆盖「截图 / 录音 / 录屏 / 离线转写 / 语言包判读」完整闭环，产物可直接回填飞书 Buglist。
+面向本地化 LQA（Localization Quality Assurance）的桌面工具箱。深/浅双主题、单窗口六页，覆盖「截图 / 录音 / 录屏 / 离线转写 / 语言包判读 / 历史索引」完整闭环，产物可直接回填飞书 Buglist。界面中英日韩四语可切。
 
 纯本地运行，音频转写用 faster-whisper（CPU int8），不上传任何数据。
 
@@ -8,11 +8,12 @@
 
 | 页 | 能力 |
 | --- | --- |
-| 截图 | 全屏 / 区域 / 3 秒延时，历史画廊，OCR 判读，OCR 文本自动匹配语言包，飞书单张/批量插图 |
+| 截图 | 全屏 / 区域 / 3 秒延时，历史画廊，OCR 判读，OCR 匹配语言包 + 词级 diff，飞书单张/批量插图 |
 | 录音 | WASAPI loopback 端点选择，电平条，停止自动切段转写，复制 / 导出 CSV |
-| 录屏 | gdigrab + NVENC（自动回退 CPU 软编），可选同步抓声合流，质量档位 |
-| 转写 | 粘贴路径 / 批量转写，实时进度条，逐段流式输出，统一存 txt |
-| 语言包 | langpack.db 中英模糊搜索，语录体检（录音→切段→转写→匹配） |
+| 录屏 | gdigrab + NVENC（自动回退 CPU），多屏抓取区域，同步抓声合流，质量档位 |
+| 转写 | 粘贴 / 批量转写，实时进度 + 逐段输出，可编辑纠错 + 播放，可中途停止 |
+| 语言包 | langpack.db 中英搜索，语录体检（录音→切段→转写→匹配） |
+| 历史 | 产物索引搜索（可搜内容），双击打开文件 |
 
 ## 依赖
 
@@ -66,11 +67,12 @@ python -m PyInstaller --noconfirm --windowed --name "LQA Studio" --log-level WAR
 
 ```
 lqa_studio.py   主应用（Studio 类 + main）
-theme.py        配色与图标
+theme.py        配色与图标（深/浅双主题）
 utils.py        常量 / 设置 / 工具函数 / 全局热键
 widgets.py      自绘控件（按钮/导航/电平条/开关/滚动条/进度条/卡片/提示）
 audio.py        WASAPI loopback 录音后端
-i18n.py         中英双语资源与切换
+i18n.py         中英日韩四语资源与切换
+index.py        产物历史索引（SQLite）
 captures/
   screenshots/  截图
   videos/       录屏
@@ -79,6 +81,6 @@ captures/
 
 ## 配置
 
-`settings.json` 持久化：模型、语种、输出目录、分辨率/帧率/质量、语言包数据库路径、飞书 Buglist token/sheet/列、UI 语言等。设置页可改，或直接编辑文件。
+`settings.json` 持久化：模型、语种、输出目录、分辨率/帧率/质量、语言包数据库路径、飞书 Buglist token/sheet/列、UI 语言（中英日韩）、主题（深/浅）等。设置页可改，或直接编辑文件。
 
 飞书回填定位「工具供测试员调用」：填行号 + 点插图，不自动抢写表格行。
