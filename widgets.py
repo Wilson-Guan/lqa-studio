@@ -21,11 +21,11 @@ class Button(tk.Canvas):
     """圆角按钮，canvas 自绘，支持 hover / press / disabled。"""
 
     KINDS = {
-        "primary": (T.accent, "#6BA1FF", "#3B78E0", "#F2F7FF"),
-        "secondary": (T.surface2, T.surface3, "#161C26", T.text),
-        "ghost": (T.surface, T.surface2, "#10151C", T.dim),
-        "danger": ("#3A1D24", "#4A2530", "#2C1519", "#FF8891"),
-        "success": ("#14352A", "#1A4536", "#0F2A21", "#6FE3B4"),
+        "primary": (T.accent, "#F2F7FF"),
+        "secondary": (T.surface2, T.text),
+        "ghost": (T.surface, T.dim),
+        "danger": (T.red, "#FFFFFF"),
+        "success": (T.green, "#FFFFFF"),
     }
 
     def __init__(self, master, text="", kind="primary", command=None,
@@ -50,7 +50,9 @@ class Button(tk.Canvas):
         self._draw()
 
     def _colors(self):
-        base, hov, press, fg = self.KINDS[self._kind]
+        base, fg = self.KINDS[self._kind]
+        hov = _blend(base, T.text, 0.08)
+        press = _blend(base, T.text, 0.18)
         if self._state == "disabled":
             return T.surface2, T.surface2, T.surface2, T.dim2
         if self._state == "pressed":

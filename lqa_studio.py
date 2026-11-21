@@ -347,9 +347,9 @@ class Studio:
         cv = self.btn_rec
         cv.delete("all")
         hov = getattr(self, "_rec_hovered", False)
-        base = "#1A2130" if not recording else "#2A1519"
+        base = T.surface2 if not recording else "#2A1519"
         if hov:
-            base = "#232D3A" if not recording else "#3A2530"
+            base = T.surface3 if not recording else "#3A2530"
         cv.create_oval(2, 2, 102, 102, fill=base, outline=T.border)
         if recording:
             round_rect(cv, 36, 36, 68, 68, 6, fill=T.red, outline="")
