@@ -50,6 +50,8 @@ class Studio:
         self.st = load_settings()
         set_lang(self.st.get("ui_lang", "zh"))
         self.q = queue.Queue()
+        self._trans_cancel = threading.Event()
+        self._trans_busy = False
         self.cap = None
         self.cap_path = None
         self.video = None
@@ -440,6 +442,7 @@ class Studio:
         Button(row, t("btn_transcribe"), "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(row, t("btn_browse"), "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
         Button(row, t("btn_batch_transcribe"), "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
+        Button(row, t("btn_stop_transcribe"), "ghost", self.stop_transcribe, width=76).pack(side="left", padx=(8, 0))
 
         self.lb_hint = tk.Label(c1.inner,
                                 text="把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。",
@@ -890,49 +893,60 @@ class Studio:
         self.lb_status.configure(text=s)
 
     def _pump(self):
+        """界面队列泵：单条消息出错不能把整个泵弄死，否则界面从此不再刷新。"""
         try:
-            while True:
-                kind, val = self.q.get_nowait()
-                if kind == "level":
-                    self.meter.set(val)
-                elif kind == "atime":
-                    self.lb_atimer.configure(text="%02d:%02d" % (val // 60, val % 60))
-                elif kind == "vtime":
-                    self.lb_vtimer.configure(text="%02d:%02d" % (val // 60, val % 60))
-                elif kind == "vsize":
-                    self.lb_vpath.configure(text="%s · %s" % (os.path.basename(self.video_path), val))
-                elif kind == "log_a":
-                    self._append(self.txt_a, val)
-                elif kind == "log_v":
-                    self._append(self.txt_v, val)
-                elif kind == "log_t":
-                    self._append(self.txt_t, val)
-                elif kind == "log_lang":
-                    self._append(self.txt_lang, val)
-                elif kind == "status":
-                    self.status(val)
-                elif kind == "hotkey":
-                    self._on_hotkey(val)
-                elif kind == "enc_status":
-                    self.lb_enc.configure(text=self._enc_label(val))
-                elif kind == "progress":
-                    self._set_progress(*val)
-                elif kind == "endpoints":
-                    self._set_endpoints(val)
-                elif kind == "ocr":
-                    self.txt_ocr.configure(state="normal")
-                    self.txt_ocr.delete("1.0", "end")
-                    self.txt_ocr._ph = False
-                    self.txt_ocr.insert("end", val)
-                    self.txt_ocr.configure(state="disabled", fg=T.text)
-                    self.status(t("msg_ocr_done"))
-                elif kind == "txt_path":
-                    self._last_txt = val
-                elif kind == "toast":
-                    self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
-        except queue.Empty:
-            pass
-        self.root.after(80, self._pump)
+            for _ in range(200):
+                try:
+                    item = self.q.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self._handle(item)
+                except Exception:
+                    pass
+        finally:
+            self.root.after(80, self._pump)
+
+    def _handle(self, item):
+        kind = item[0]
+        val = item[1] if len(item) == 2 else item[1:]
+        if kind == "level":
+            self.meter.set(val)
+        elif kind == "atime":
+            self.lb_atimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+        elif kind == "vtime":
+            self.lb_vtimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+        elif kind == "vsize":
+            self.lb_vpath.configure(text="%s · %s" % (os.path.basename(self.video_path), val))
+        elif kind == "log_a":
+            self._append(self.txt_a, val)
+        elif kind == "log_v":
+            self._append(self.txt_v, val)
+        elif kind == "log_t":
+            self._append(self.txt_t, val)
+        elif kind == "log_lang":
+            self._append(self.txt_lang, val)
+        elif kind == "status":
+            self.status(val)
+        elif kind == "hotkey":
+            self._on_hotkey(val)
+        elif kind == "enc_status":
+            self.lb_enc.configure(text=self._enc_label(val))
+        elif kind == "progress":
+            self._set_progress(*val)
+        elif kind == "endpoints":
+            self._set_endpoints(val)
+        elif kind == "ocr":
+            self.txt_ocr.configure(state="normal")
+            self.txt_ocr.delete("1.0", "end")
+            self.txt_ocr._ph = False
+            self.txt_ocr.insert("end", val)
+            self.txt_ocr.configure(state="disabled", fg=T.text)
+            self.status(t("msg_ocr_done"))
+        elif kind == "txt_path":
+            self._last_txt = val
+        elif kind == "toast":
+            self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
 
     def _placeholder(self, w, text):
         w.configure(state="normal")
@@ -1283,16 +1297,23 @@ class Studio:
         top.focus_force()
 
     # ---------- 转写 ----------
-    def _transcribe(self, path, sink, model=None, lang=None):
+    def _transcribe(self, path, sink, model=None, lang=None, cancel=None):
+        """跑一次转写。cancel 被置位时尽早收手；返回 True 表示跑完了。"""
         model = model or self.st["model"]
+        if cancel is None:
+            cancel = self._trans_cancel
         try:
             self.q.put((sink, t("msg_transcribing") % model))
             self.q.put(("progress", sink, 0))
-            audio = decode_16k(path)
+            audio = decode_16k(path, cancel)
+            if cancel.is_set():
+                self.q.put((sink, t("msg_cancel_decode")))
+                self.q.put(("progress", sink, 0))
+                return False
             if not len(audio):
                 self.q.put((sink, "解码失败或无音轨"))
                 self.q.put(("progress", sink, 100))
-                return
+                return False
             self.q.put((sink, t("msg_audio_len") % (len(audio) / 16000.0)))
             from faster_whisper import WhisperModel
             if getattr(self, "_wm", None) is None or getattr(self, "_wm_key", None) != model:
@@ -1310,13 +1331,21 @@ class Studio:
             segs, info = m.transcribe(audio, **kw)
             total = info.duration or 0
             lines = []
+            stopped = False
             self.q.put((sink, "———— 结果 ————"))
             for s in segs:
+                if cancel.is_set():
+                    stopped = True
+                    break
                 line = "[%6.2f-%6.2f] %s" % (s.start, s.end, s.text.strip())
                 lines.append(line)
                 self.q.put((sink, line))
                 if total:
                     self.q.put(("progress", sink, min(99, int(s.end / total * 100))))
+            if stopped:
+                self.q.put((sink, t("msg_cancel_partial") % len(lines)))
+                self.q.put(("progress", sink, 0))
+                return False
             if not lines:
                 self.q.put((sink, "(没识别出语音)"))
             out_txt = os.path.splitext(path)[0] + ".txt"
@@ -1329,10 +1358,34 @@ class Studio:
                 pass
             self.q.put(("progress", sink, 100))
             self.q.put(("toast", ("转写完成", "ok")))
+            return True
         except Exception as e:
             self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
             self.q.put(("toast", (t("msg_transcribe_fail"), "err")))
+            return False
+
+    def _claim_transcribe(self):
+        if self._trans_busy:
+            self.toast.show(t("msg_transcribe_busy"), "warn")
+            return False
+        self._trans_cancel.clear()
+        self._trans_busy = True
+        return True
+
+    def stop_transcribe(self):
+        if not self._trans_busy:
+            self.toast.show(t("msg_no_transcribe"), "warn")
+            return
+        self._trans_cancel.set()
+        self.status(t("status_stopping"))
+        self.toast.show(t("msg_stopping_segment"), "warn")
+
+    def _transcribe_job(self, path, lang=None):
+        try:
+            self._transcribe(path, "log_t", lang=lang)
+        finally:
+            self._trans_busy = False
 
     def _path_focus_in(self, _=None):
         if self.var_path.get() == self._ph_path:
@@ -1384,7 +1437,14 @@ class Studio:
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
-        threading.Thread(target=self._transcribe, args=(path, "log_t", None, self.cb_tlang.get()), daemon=True).start()
+        if not self._claim_transcribe():
+            return
+        try:
+            threading.Thread(target=self._transcribe_job,
+                             args=(path, self.cb_tlang.get()), daemon=True).start()
+        except Exception as e:
+            self._trans_busy = False
+            self.toast.show(t("msg_transcribe_fail") % e, "err")
 
     def pick_file(self):
         p = filedialog.askopenfilename(
@@ -1403,30 +1463,52 @@ class Studio:
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
-        threading.Thread(target=self._transcribe, args=(p, "log_t", None, self.cb_tlang.get()), daemon=True).start()
+        if not self._claim_transcribe():
+            return
+        try:
+            threading.Thread(target=self._transcribe_job,
+                             args=(p, self.cb_tlang.get()), daemon=True).start()
+        except Exception as e:
+            self._trans_busy = False
+            self.toast.show(t("msg_transcribe_fail") % e, "err")
 
     def _batch_transcribe(self):
+        if not self._claim_transcribe():
+            return
         files = filedialog.askopenfilenames(
             title="选择多个音频或视频",
             filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
                        ("全部文件", "*.*")])
         if not files:
+            self._trans_busy = False
             return
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
         self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
-        threading.Thread(target=self._batch_transcribe_worker, args=(list(files),), daemon=True).start()
+        try:
+            threading.Thread(target=self._batch_transcribe_worker, args=(list(files),), daemon=True).start()
+        except Exception as e:
+            self._trans_busy = False
+            self.toast.show(t("msg_transcribe_fail") % e, "err")
 
     def _batch_transcribe_worker(self, files):
-        total = len(files)
-        for i, f in enumerate(files, 1):
-            self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
-            self.q.put(("status", t("msg_transcribe_progress") % (i, total)))
-            self._transcribe(f, "log_t")
-        self.q.put(("toast", ("批量转写完成：%d 个" % total, "ok")))
-        self.q.put(("status", t("msg_ready")))
+        total, done = len(files), 0
+        try:
+            for i, f in enumerate(files, 1):
+                self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
+                self.q.put(("status", t("msg_transcribe_progress") % (i, total)))
+                if not self._transcribe(f, "log_t"):
+                    break
+                done += 1
+            if done == total:
+                self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
+            else:
+                self.q.put(("toast", (t("msg_batch_cancelled") % (done, total), "warn")))
+            self.q.put(("status", t("msg_ready")))
+        finally:
+            self._trans_busy = False
 
     # ---------- 录音 ----------
     def toggle_audio(self):
@@ -1488,7 +1570,7 @@ class Studio:
                     self.q.put(("log_a", "几乎全程静音：设备不对或当时没声音"))
                     self.q.put(("toast", ("没有检测到声音", "warn")))
                     return
-            self._transcribe(cut, "log_a")
+            self._transcribe(cut, "log_a", cancel=threading.Event())
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))

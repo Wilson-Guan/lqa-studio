@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import numpy as np
 
@@ -15,7 +16,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.6.0"
+APP_VER = "1.7.0"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
@@ -66,10 +67,40 @@ def save_settings(s):
         pass
 
 
-def decode_16k(path):
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
-                          "-f", "f32le", "-"], capture_output=True).stdout
-    return np.frombuffer(raw, dtype="float32")
+def decode_16k(path, cancel=None):
+    """解码成 16k 单声道 float32。传 cancel（Event）时可在解码中途真的停下。
+
+    有 cancel 时先写临时文件再读，避免 stdout 管道写满把 ffmpeg 卡死。
+    """
+    if cancel is None:
+        raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
+                              "-f", "f32le", "-"], capture_output=True).stdout
+        return np.frombuffer(raw, dtype="float32")
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".f32", prefix="lqa_dec_")
+    os.close(fd)
+    try:
+        p = subprocess.Popen([FFMPEG, "-v", "error", "-y", "-i", path, "-ac", "1",
+                              "-ar", "16000", "-f", "f32le", tmp],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while p.poll() is None:
+            if cancel.is_set():
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+                break
+            time.sleep(0.1)
+        try:
+            p.wait(timeout=5)
+        except Exception:
+            pass
+        return np.fromfile(tmp, dtype="float32")
+    finally:
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
 
 
 def virtual_screen():
