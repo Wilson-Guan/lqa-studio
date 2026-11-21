@@ -21,7 +21,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.7.0"
+APP_VER = "1.7.1"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"

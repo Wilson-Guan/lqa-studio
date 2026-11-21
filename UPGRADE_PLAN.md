@@ -60,19 +60,27 @@
 
 ## 待做
 - 转写停止延迟：现在要等 faster-whisper 吐出下一段才真停，实测 64s 语音按停止后等了 52.7s。真要秒停需自己按 10–30s 分块喂模型（带时间戳偏移），属独立主题。
-- 浅色主题下 ttk 控件仍是深色（已确认）：`main()` 在 `Studio.__init__` 调用 `T.apply(theme)` **之前**用当时还是 DARK 的 `T.*` 配了 `TCombobox` 与滚动条样式；实测 `T.apply('light')` 后 `style.lookup('TCombobox','fieldbackground')` 仍是 `#1A212C`，而 `T.surface2` 已是 `#EDF0F5`。另外设置页改主题后 `save_st` 只存不入，要重启才变。建议：把 ttk 样式配成 `apply_ttk_style(root)`，在 `T.apply` 之后调（main 里提前读 settings 拿 theme），`save_st` 检测主题变了就重跑它并重建界面。
+- 主题切换仍需重启（现在会明确提示）：真即时生效得重建全部界面，重建时要避开录音/录屏/转写进行中；语言切换同理。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-21）
+## 最近一次升级（2026-11-22 00:00）
+- 主题：浅色主题真的可用。ttk 样式收进 `apply_ttk_style(root)`（TCombobox、下拉浮层 Listbox、滚动条），`main()` 改为**先**读设置 `T.apply(theme)` **再**配样式（原来是先按 DARK 配样式、Studio 里才换浅色）；`dark_titlebar(root, dark=...)` 不再写死深色；`save_st` 检测到主题变了就明确提示「主题已保存，重启后生效」（原来只存不应用、一声不响）。
+- 原因：上一轮蓝图自己记下的待修项——`T.apply('light')` 后 `style.lookup('TCombobox','fieldbackground')` 仍是 `#1A212C`，浅色界面里所有下拉框、展开后的白底列表、滚动条都是深色。
+- 验证：`apply_ttk_style` 在 light/dark 下 `TCombobox` fieldbackground = `#EDF0F5`/`#1A212C`，下拉浮层 Listbox 背景同步（`ttk::combobox::PopdownWindow` 实测 `#EDF0F5`/`#1A212C`，选中色也跟随 accent）；打桩 `load_settings` 返回 theme=light 跑完 `main()`，窗口 bg `#F4F6FA`、合成器样式浅色、`dark_titlebar` 收到 dark=False；设置页改成 light 保存 → toast「主题已保存，重启后生效」，不改直接保存仍是「设置已保存」；全程未写 `settings.json`。
+
+## 上一批升级（2026-11-21 18:00）
 - 主题：转写可中途停止。转写页加「停止」按钮，`_transcribe` 收 `cancel` 事件：解码阶段用临时文件 + Popen 可被杀，识别循环逐段检查；批量转写在文件之间也检查；`_trans_busy` 防重复开跑（正在转写时再点会提示先停）。
 - 顺带修掉前置 bug：`_pump` 拆成 `_handle(item)` + 每条消息 try/except + `finally` 重排 `after`，进度三元组不再把泵弄死（否则「已取消」和进度归零根本显示不出来）。
 - 验证：py_compile 全模块；假模型脚本测单文件/批量取消（3 段后停、无 txt、busy 归零、可重新开跑）；畸形队列消息后泵仍存活且进度显示 42%；真实 medium 模型 64s 语音取消后不写 txt、进度归零；中英键集合无差异。
 
-## 最近一次升级（2026-11-21 22:00）
+## 上一批升级（2026-11-21 22:00）
 - 主题：录屏磁盘空间保护。`utils.disk_free(path)`（目录不存在就向上找已存在的祖先）＋ 三个阈值：开录前 < 3GB 直接拒（状态栏「磁盘空间不足，未开录」）、< 8GB 只 toast 提醒、正常时报一行剩余空间；录制中 `_vtick` 每约 3.2 秒查一次盘，跌破 1.5GB 推 `("video_stop", free)` 给界面线程，`_auto_stop_video` 写日志 + toast 后调 `stop_video()`，保住已录部分而不是留个写满的碎文件。
 - 原因：1440p 录屏体积大，一盘写满时 ffmpeg 只会在 stderr 静默报错，最后得到一个打不开的文件；录制前也没有任何剩余空间提示。
 - 验证：`disk_free` 对 `C:/` 返回 125.3GB、对不存在的 `C:/nope/nothere` 正确向上兜底；打桩把 `disk_free` 改小——1GB 时拒录且无 ffmpeg 进程、5GB 时照常录并 toast 提醒、录制中从 5GB 掉到 1GB 时 3.2s 后自动停止，日志/ toast 文案正确，ffprobe 读出 3.8s 可播时长；临时测试视频已删。
 - 注：代码被并发 run 以 5f8a610 提交（标题相近），本次 commit 只剩蓝图记录。
+
+## 上一批升级（2026-11-21 22:00–11-22 00:00，并发 run）
+- 自动更新（启动后台查 GitHub release，带 gh token）、平台抽象层 osutil.py（Windows/Mac 分叉）、Mac 截图链路（screencapture / osascript）、requirements 加平台标记。
 
 ## 上一批升级（2026-11-21 20:00）
 - 主题：剪贴板健壮性。`utils._with_clipboard(fn)` 统一了打开→操作→关闭，OpenClipboard 被占或写入中途被人抢回都退避重试（4 次，总共 0.8 秒）；`copy_text` / `copy_image` / 新增 `get_clipboard_text` 都走它，转写页粘贴路径改用 `get_clipboard_text`（原来那套手写 OpenClipboard 失败就只报「剪贴板里没有可用的文本」）。

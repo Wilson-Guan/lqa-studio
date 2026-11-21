@@ -2039,11 +2039,16 @@ class Studio:
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
         self.st["ui_lang"] = self.cb_ui_lang.get()
-        self.st["theme"] = self.cb_theme.get()
+        new_theme = self.cb_theme.get()
+        theme_changed = new_theme != self.st.get("theme", "dark")
+        self.st["theme"] = new_theme
         set_lang(self.st["ui_lang"])
         save_settings(self.st)
         self._dirs()
-        self.toast.show("设置已保存", "ok")
+        if theme_changed:
+            self.toast.show(t("msg_theme_restart"), "warn")
+        else:
+            self.toast.show("设置已保存", "ok")
 
     def reset_settings(self):
         self.st = default_settings()
@@ -2066,7 +2071,43 @@ class Studio:
         self.toast.show("已恢复默认设置", "ok")
 
 
+def apply_ttk_style(root):
+    """ttk 控件不跟着 tk 的 bg/fg 走，必须按当前 T.* 显式配一遍。
+
+    主题在 Studio.__init__ 里用 T.apply 切换，所以样式必须在那之后配；
+    启动时先读设置再调本函数，否则浅色主题会顶着一堆深色下拉框。
+    """
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except Exception:
+        pass
+    style.configure("TCombobox", fieldbackground=T.surface2, background=T.surface2,
+                    foreground=T.text, arrowcolor=T.dim, bordercolor=T.border,
+                    lightcolor=T.surface2, darkcolor=T.surface2, padding=4)
+    style.map("TCombobox", fieldbackground=[("readonly", T.surface2)],
+              foreground=[("readonly", T.text)])
+    # 下拉展开后是个 tk Listbox，系统默认白底，深浅两套都得单独指定
+    for opt, col in (("background", T.surface2), ("foreground", T.text),
+                     ("selectBackground", T.accent), ("selectForeground", T.bg)):
+        try:
+            root.option_add("*TCombobox*Listbox.%s" % opt, col)
+        except Exception:
+            pass
+    style.layout("Dark.Vertical.TScrollbar", [
+        ("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    style.configure("Dark.Vertical.TScrollbar", background=T.surface3,
+                    troughcolor=T.surface, bordercolor=T.surface, arrowcolor=T.surface,
+                    width=9, relief="flat")
+    return style
+
+
 def main():
+    # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
+    _st = load_settings()
+    _theme = _st.get("theme", "dark")
+    T.apply(_theme)
     root = tk.Tk()
     try:
         _icon = make_icon()
@@ -2078,24 +2119,9 @@ def main():
         root.call("tk", "scaling", 1.2)
     except Exception:
         pass
-    style = ttk.Style(root)
-    try:
-        style.theme_use("clam")
-    except Exception:
-        pass
-    style.configure("TCombobox", fieldbackground=T.surface2, background=T.surface2,
-                    foreground=T.text, arrowcolor=T.dim, bordercolor=T.border,
-                    lightcolor=T.surface2, darkcolor=T.surface2, padding=4)
-    style.map("TCombobox", fieldbackground=[("readonly", T.surface2)],
-              foreground=[("readonly", T.text)])
-    style.layout("Dark.Vertical.TScrollbar", [
-        ("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
-            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
-    style.configure("Dark.Vertical.TScrollbar", background=T.surface3,
-                    troughcolor=T.surface, bordercolor=T.surface, arrowcolor=T.surface,
-                    width=9, relief="flat")
+    apply_ttk_style(root)
     app = Studio(root)
-    dark_titlebar(root)
+    dark_titlebar(root, dark=(_theme != "light"))
 
     def on_close():
         try:

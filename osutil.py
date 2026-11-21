@@ -217,16 +217,17 @@ def get_clipboard_text():
         return ""
 
 
-def dark_titlebar(root):
-    """Windows：深色标题栏 + Win11 圆角；Mac 原生深色，无需处理。"""
+def dark_titlebar(root, dark=True):
+    """Windows：标题栏深浅跟主题走，同时开 Win11 圆角；Mac 原生跟随系统，无需处理。"""
     if not IS_WIN:
         return
     try:
         import ctypes
         root.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        flag = 1 if dark else 0
         for attr in (20, 19):
-            val = ctypes.c_int(1)
+            val = ctypes.c_int(flag)
             if ctypes.windll.dwmapi.DwmSetWindowAttribute(
                     hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
                 break
