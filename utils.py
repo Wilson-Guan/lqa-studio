@@ -228,7 +228,7 @@ def score_quotes(asr_norm, en_norm):
 
 
 def dark_titlebar(root):
-    """Win10/11 深色标题栏，让窗口和深色界面连成一体。"""
+    """Win10/11 深色标题栏 + Win11 圆角，让窗口和深色界面连成一体。"""
     try:
         import ctypes
         root.update_idletasks()
@@ -238,6 +238,9 @@ def dark_titlebar(root):
             if ctypes.windll.dwmapi.DwmSetWindowAttribute(
                     hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
                 break
+        val = ctypes.c_int(2)  # DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 33, ctypes.byref(val), ctypes.sizeof(val))  # DWMWA_WINDOW_CORNER_PREFERENCE
     except Exception:
         pass
 
