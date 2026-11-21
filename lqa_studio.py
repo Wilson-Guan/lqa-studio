@@ -415,6 +415,15 @@ class Studio:
         self.lb_file = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim,
                                 font=(T.f_ui, 8))
         self.lb_file.pack(anchor="w", pady=(4, 0))
+
+        langrow = tk.Frame(c1.inner, bg=T.surface)
+        langrow.pack(fill="x", pady=(6, 0))
+        tk.Label(langrow, text="语种", bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        self.cb_tlang = ttk.Combobox(langrow, values=["en", "zh", "auto"], state="readonly", width=8)
+        self.cb_tlang.set(self.st["lang"])
+        self.cb_tlang.pack(side="left", padx=6)
+        tk.Label(langrow, text="覆盖全局，只对本次转写生效", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=6)
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
         c2 = Card(p, "结果")
@@ -1222,7 +1231,7 @@ class Studio:
         top.focus_force()
 
     # ---------- 转写 ----------
-    def _transcribe(self, path, sink, model=None):
+    def _transcribe(self, path, sink, model=None, lang=None):
         model = model or self.st["model"]
         try:
             self.q.put((sink, "转写中…（模型 %s，首次会下载）" % model))
@@ -1243,8 +1252,9 @@ class Studio:
             kw = dict(beam_size=int(self.st.get("beam_size", 5)),
                       vad_filter=bool(self.st.get("vad_filter", True)),
                       condition_on_previous_text=False)
-            if self.st["lang"] != "auto":
-                kw["language"] = self.st["lang"]
+            lang = lang or self.st["lang"]
+            if lang != "auto":
+                kw["language"] = lang
             segs, info = m.transcribe(audio, **kw)
             total = info.duration or 0
             lines = []
@@ -1322,7 +1332,7 @@ class Studio:
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
-        threading.Thread(target=self._transcribe, args=(path, "log_t"), daemon=True).start()
+        threading.Thread(target=self._transcribe, args=(path, "log_t", None, self.cb_tlang.get()), daemon=True).start()
 
     def pick_file(self):
         p = filedialog.askopenfilename(
@@ -1341,7 +1351,7 @@ class Studio:
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
-        threading.Thread(target=self._transcribe, args=(p, "log_t"), daemon=True).start()
+        threading.Thread(target=self._transcribe, args=(p, "log_t", None, self.cb_tlang.get()), daemon=True).start()
 
     def _batch_transcribe(self):
         files = filedialog.askopenfilenames(
