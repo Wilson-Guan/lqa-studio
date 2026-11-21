@@ -746,6 +746,21 @@ class Studio:
             tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self._bind_keys()
 
+        c3 = Card(p, "快捷入口")
+        c3.pack(fill="x", pady=10)
+        Button(c3.inner, "打开输出目录", "ghost", lambda: os.startfile(self.st["out_root"]),
+               width=140, icon=I_FOLDER, height=32).pack(side="left")
+        Button(c3.inner, "打开设置文件", "ghost", self._open_settings_file,
+               width=140, height=32).pack(side="left", padx=8)
+
+    def _open_settings_file(self):
+        if not os.path.exists(SETTINGS_PATH):
+            save_settings(self.st)
+        try:
+            os.startfile(SETTINGS_PATH)
+        except Exception as e:
+            self.toast.show("打开设置文件失败：%s" % e, "err")
+
     def _deps(self):
         out = []
         for mod, name in (("faster_whisper", "faster-whisper"), ("soundcard", "soundcard"),
