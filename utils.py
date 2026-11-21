@@ -140,30 +140,74 @@ def grab_all():
     return ImageGrab.grab(all_screens=True)
 
 
+CLIP_TRIES = 6
+CLIP_WAIT = 0.08
+
+
+def _with_clipboard(fn, tries=CLIP_TRIES):
+    """拿到剪贴板后执行 fn(win32clipboard)。
+
+    Windows 上 Excel / 微信 / 远程桌面经常占着剪贴板，OpenClipboard 会直接报错；
+    这不是「复制不了」，只是此刻抢不到，退避重试一下基本都能拿到。
+    """
+    import win32clipboard
+    last = None
+    for i in range(tries):
+        try:
+            win32clipboard.OpenClipboard()
+        except Exception as e:
+            last = e
+            time.sleep(CLIP_WAIT * (i + 1))
+            continue
+        try:
+            return fn(win32clipboard)
+        finally:
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception:
+                pass
+    raise last if last is not None else OSError("clipboard busy")
+
+
 def copy_image(img):
     try:
-        import win32clipboard
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "BMP")
-        win32clipboard.OpenClipboard()
-        win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardData(win32clipboard.CF_DIB, buf.getvalue()[14:])
-        win32clipboard.CloseClipboard()
-        return True
+        dib = buf.getvalue()[14:]
+
+        def _put(cb):
+            cb.EmptyClipboard()
+            cb.SetClipboardData(cb.CF_DIB, dib)
+            return True
+
+        return bool(_with_clipboard(_put))
     except Exception:
         return False
 
 
 def copy_text(s):
     try:
-        import win32clipboard
-        win32clipboard.OpenClipboard()
-        win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardText(s)
-        win32clipboard.CloseClipboard()
-        return True
+        def _put(cb):
+            cb.EmptyClipboard()
+            cb.SetClipboardText(s)
+            return True
+
+        return bool(_with_clipboard(_put))
     except Exception:
         return False
+
+
+def get_clipboard_text():
+    """读剪贴板文本。占用多次抢不到或里面不是文本时返回 ""。"""
+    try:
+        def _get(cb):
+            if not cb.IsClipboardFormatAvailable(cb.CF_UNICODETEXT):
+                return ""
+            return cb.GetClipboardData(cb.CF_UNICODETEXT) or ""
+
+        return str(_with_clipboard(_get) or "")
+    except Exception:
+        return ""
 
 
 def clean_path(text):
@@ -256,6 +300,25 @@ def score_quotes(asr_norm, en_norm):
     rec = common / float(len(ew))
     f1 = 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0
     return round(0.65 * f1 + 0.35 * sm.ratio(), 3)
+
+
+def word_diff(a, b):
+    """词级差异：返回 -多出 / +缺失 / ~替换 的标注。"""
+    aw, bw = a.split(), b.split()
+    if not aw or not bw:
+        return ""
+    sm = difflib.SequenceMatcher(None, aw, bw)
+    ops = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "delete":
+            ops.append("-[" + " ".join(aw[i1:i2]) + "]")
+        elif tag == "insert":
+            ops.append("+[" + " ".join(bw[j1:j2]) + "]")
+        elif tag == "replace":
+            ops.append("~[" + " ".join(aw[i1:i2]) + "→" + " ".join(bw[j1:j2]) + "]")
+    return " ".join(ops)
 
 
 def dark_titlebar(root):

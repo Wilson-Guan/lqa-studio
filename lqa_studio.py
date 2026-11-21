@@ -27,8 +27,9 @@ from tkinter import ttk, filedialog
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, grab_all, copy_image, copy_text,
+                   get_clipboard_text,
                    clean_path, shorten, human_size, make_icon,
-                   normalize_quotes, segment_quotes, score_quotes,
+                   normalize_quotes, segment_quotes, score_quotes, word_diff,
                    dark_titlebar, round_rect, run_global_hotkeys)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
@@ -1398,14 +1399,8 @@ class Studio:
             self.entry_path.configure(fg=T.dim2)
 
     def _paste_path(self):
-        try:
-            import win32clipboard
-            win32clipboard.OpenClipboard()
-            try:
-                data = win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT)
-            finally:
-                win32clipboard.CloseClipboard()
-        except Exception:
+        data = get_clipboard_text()
+        if not data.strip():
             self.toast.show("剪贴板里没有可用的文本", "warn")
             return
         self._path_focus_in()
