@@ -6,6 +6,17 @@ from theme import T
 from utils import round_rect
 
 
+def _blend(c1, c2, t):
+    """两个 hex 颜色之间的线性插值。"""
+    t = max(0.0, min(1.0, t))
+    r1, g1, b1 = int(c1[1:3], 16), int(c1[3:5], 16), int(c1[5:7], 16)
+    r2, g2, b2 = int(c2[1:3], 16), int(c2[3:5], 16), int(c2[5:7], 16)
+    r = int(r1 + (r2 - r1) * t)
+    g = int(g1 + (g2 - g1) * t)
+    b = int(b1 + (b2 - b1) * t)
+    return "#%02X%02X%02X" % (r, g, b)
+
+
 class Button(tk.Canvas):
     """圆角按钮，canvas 自绘，支持 hover / press / disabled。"""
 
@@ -26,6 +37,8 @@ class Button(tk.Canvas):
         self._icon, self._fs = icon, font_size
         self._state = "normal"
         self.chover = False
+        self._hover_t = 0.0
+        self._hover_job = None
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
         self.bind("<ButtonPress-1>", self._on_press)
@@ -42,7 +55,7 @@ class Button(tk.Canvas):
             return T.surface2, T.surface2, T.surface2, T.dim2
         if self._state == "pressed":
             return press, press, press, fg
-        return (hov if self.chover else base), hov, press, fg
+        return _blend(base, hov, self._hover_t), hov, press, fg
 
     def _draw(self):
         self.delete("all")
@@ -66,11 +79,29 @@ class Button(tk.Canvas):
     def _on_enter(self, _):
         if self._state == "normal":
             self.chover = True
-            self._draw()
+            self._animate_hover(1.0)
 
     def _on_leave(self, _):
         self.chover = False
-        self._draw()
+        self._animate_hover(0.0)
+
+    def _animate_hover(self, target):
+        if self._hover_job:
+            self.after_cancel(self._hover_job)
+            self._hover_job = None
+
+        def tick():
+            diff = target - self._hover_t
+            if abs(diff) < 0.01:
+                self._hover_t = target
+                self._draw()
+                self._hover_job = None
+                return
+            self._hover_t += diff * 0.35
+            self._draw()
+            self._hover_job = self.after(16, tick)
+
+        tick()
 
     def _on_press(self, _):
         if self._state == "normal":
