@@ -73,7 +73,7 @@ audio.py        WASAPI loopback 录音后端
 i18n.py         中英双语资源与切换
 captures/
   screenshots/  截图
-  recordings/   录屏
+  videos/       录屏
   audio/        录音
 ```
 

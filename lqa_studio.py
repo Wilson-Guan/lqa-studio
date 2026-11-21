@@ -90,9 +90,10 @@ class Studio:
         root = self.st.get("out_root") or os.path.join(HERE, "captures")
         self.out_shot = os.path.join(root, "screenshots")
         self.out_audio = os.path.join(root, "audio")
-        self.out_screen = os.path.join(root, "recordings")
+        self.out_screen = os.path.join(root, "videos")
         self._migrate_legacy_dir(os.path.join(root, "screens"), self.out_shot)
         self._migrate_legacy_dir(os.path.join(root, "screen"), self.out_screen)
+        self._migrate_legacy_dir(os.path.join(root, "recordings"), self.out_screen)
         for d in (self.out_shot, self.out_audio, self.out_screen):
             os.makedirs(d, exist_ok=True)
 
