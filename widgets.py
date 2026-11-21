@@ -257,6 +257,9 @@ class Card(tk.Frame):
         if title:
             head = tk.Frame(self.inner, bg=T.surface)
             head.pack(fill="x", pady=(0, 12))
+            bar = tk.Canvas(head, width=4, height=14, bg=T.surface, highlightthickness=0)
+            bar.pack(side="left", padx=(0, 8))
+            bar.create_rectangle(0, 2, 3, 12, fill=T.accent, outline="")
             tk.Label(head, text=title, bg=T.surface, fg=T.text,
                      font=(T.f_ui, 11, "bold")).pack(side="left")
             if hint:
