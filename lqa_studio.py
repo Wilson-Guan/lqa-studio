@@ -86,11 +86,28 @@ class Studio:
     # ---------- 目录 ----------
     def _dirs(self):
         root = self.st.get("out_root") or os.path.join(HERE, "captures")
-        self.out_shot = os.path.join(root, "screens")
+        self.out_shot = os.path.join(root, "screenshots")
         self.out_audio = os.path.join(root, "audio")
-        self.out_screen = os.path.join(root, "screen")
+        self.out_screen = os.path.join(root, "recordings")
+        self._migrate_legacy_dir(os.path.join(root, "screens"), self.out_shot)
+        self._migrate_legacy_dir(os.path.join(root, "screen"), self.out_screen)
         for d in (self.out_shot, self.out_audio, self.out_screen):
             os.makedirs(d, exist_ok=True)
+
+    def _migrate_legacy_dir(self, old, new):
+        if not os.path.isdir(old):
+            return
+        try:
+            os.makedirs(new, exist_ok=True)
+            for fn in os.listdir(old):
+                src = os.path.join(old, fn)
+                dst = os.path.join(new, fn)
+                if not os.path.exists(dst):
+                    os.rename(src, dst)
+            if not os.listdir(old):
+                os.rmdir(old)
+        except Exception:
+            pass
 
     # ---------- 框架 ----------
     def _build(self):
