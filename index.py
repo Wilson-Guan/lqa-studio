@@ -69,6 +69,20 @@ def search(query, limit=100):
         return []
 
 
+def count_matches(query):
+    """当前条件下总共有多少条（用来区分「只显示了前 N 条」）。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        like = "%" + (query or "") + "%"
+        n = con.execute("SELECT COUNT(*) FROM items WHERE name LIKE ? OR text LIKE ?",
+                        (like, like)).fetchone()[0]
+        con.close()
+        return n
+    except Exception:
+        return 0
+
+
 def count():
     try:
         init()

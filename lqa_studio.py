@@ -798,7 +798,8 @@ class Studio:
 
     def _do_history_search(self):
         q = self.var_hist.get().strip()
-        rows = history.search(q)
+        rows = history.search(q, 200)
+        total = history.count_matches(q)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         for kind, path, name, size, text, created in rows:
@@ -808,7 +809,9 @@ class Studio:
             self.lb_hist.insert("end", "%s  %s  %s  %s%s" %
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
-        self.lb_hist_info.configure(text=t("msg_match_count") % len(rows))
+        self.lb_hist_info.configure(
+            text=(t("hist_match_total") % (total, len(rows))) if total > len(rows)
+            else (t("hist_match_count") % len(rows)))
         try:
             self.lb_hist_sel.configure(text="")
         except Exception:

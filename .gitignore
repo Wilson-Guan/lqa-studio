@@ -26,3 +26,4 @@ pg_wal/
 !.cindy/memory/*.md
 !.cindy/memory/.cindy-memory-migration-v1.json
 .cindy/memory/MEMORY.md
+terminology_cache.json
