@@ -21,12 +21,13 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.7.4"
+APP_VER = "1.7.5"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
 SR = 48000
 SR16 = 16000          # decode_16k 的采样率；别拿 SR 换算 16k 音频的时间
+TK_SCALING_BASE = 1.2  # 本工具在 96 DPI 下的字体基准
 
 
 def default_settings():
@@ -52,6 +53,7 @@ def default_settings():
         "last_page": "shot",
         "ui_lang": "zh",
         "theme": "dark",
+        "ui_scale": "auto",
         "video_quality": "medium",
     }
 
@@ -142,6 +144,32 @@ def check_update(current_ver, repo="xindong/lqa-studio"):
     except Exception:
         pass
     return None
+
+
+def system_dpi():
+    """系统 DPI（96 = 100% 缩放）。取不到就当 96，不让界面死在探测上。"""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        try:
+            dpi = int(u.GetDpiForSystem())
+        except Exception:
+            hdc = u.GetDC(0)
+            dpi = int(ctypes.windll.gdi32.GetDeviceCaps(hdc, 88))  # LOGPIXELSX
+            u.ReleaseDC(0, hdc)
+        return dpi if dpi > 0 else 96
+    except Exception:
+        return 96
+
+
+def ui_scale_factor(choice):
+    """设置里的缩放档位 → 倍数（1.0 = 100%）。auto 跟随系统 DPI。"""
+    if choice in (None, "", "auto"):
+        return max(0.75, min(2.5, system_dpi() / 96.0))
+    try:
+        return max(0.75, min(2.5, float(choice)))
+    except Exception:
+        return 1.0
 
 
 def clean_path(text):

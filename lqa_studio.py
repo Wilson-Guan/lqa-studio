@@ -25,6 +25,7 @@ import tkinter.font as tkfont
 from tkinter import ttk, filedialog
 
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
+                   TK_SCALING_BASE, ui_scale_factor, system_dpi,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
@@ -49,6 +50,11 @@ GB = 1024 ** 3
 VID_MIN_FREE = 3 * GB
 VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
+
+# 界面缩放档位（设置里存 "auto" / "1.0" / "1.25" / "1.5"）
+SCALE_LABELS = {"auto": "自动（跟随系统）", "1.0": "100%",
+                "1.25": "125%", "1.5": "150%"}
+SCALE_VALUES = dict((v, k) for k, v in SCALE_LABELS.items())
 
 
 # --------------------------------------------------------------------------- 主应用
@@ -778,6 +784,18 @@ class Studio:
         self.cb_theme.set(self.st.get("theme", "dark"))
         self.cb_theme.pack(side="left", padx=8)
         tk.Label(r_theme, text="深色 / 浅色（立即生效）", bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
+        r_scale = tk.Frame(c_ui.inner, bg=T.surface)
+        r_scale.pack(fill="x", pady=3)
+        tk.Label(r_scale, text="界面缩放", width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_scale = ttk.Combobox(r_scale, values=list(SCALE_LABELS.values()),
+                                     state="readonly", width=14)
+        self.cb_scale.set(SCALE_LABELS.get(self.st.get("ui_scale", "auto"),
+                                           SCALE_LABELS["auto"]))
+        self.cb_scale.pack(side="left", padx=8)
+        tk.Label(r_scale, text="高分屏字太小就调大，立即生效", bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
@@ -2064,7 +2082,7 @@ class Studio:
         return bool(self.video or (self.cap and self.cap.capturing) or self._trans_busy)
 
     def _rebuild_ui(self):
-        """重建全部界面。tk 控件的颜色在创建时就定死了，换主题/语言只能重建。"""
+        """重建全部界面。tk 控件的颜色与字号在创建时就定死了，换主题/语言/缩放只能重建。"""
         cur = self.cur or "shot"
         try:
             w, h = self.root.winfo_width(), self.root.winfo_height()
@@ -2086,6 +2104,7 @@ class Studio:
         self.pages.clear()
         self.nav.clear()
         T.apply(self.st.get("theme", "dark"))
+        apply_ui_scale(self.root, self.st.get("ui_scale", "auto"))
         apply_ttk_style(self.root)
         self._build()
         if w > 1 and h > 1:
@@ -2128,12 +2147,15 @@ class Studio:
             self.cb_quality.get(), "medium")
         old_lang = self.st.get("ui_lang", "zh")
         old_theme = self.st.get("theme", "dark")
+        old_scale = self.st.get("ui_scale", "auto")
         self.st["ui_lang"] = self.cb_ui_lang.get()
         self.st["theme"] = self.cb_theme.get()
+        self.st["ui_scale"] = SCALE_VALUES.get(self.cb_scale.get(), "auto")
         set_lang(self.st["ui_lang"])
         save_settings(self.st)
         self._dirs()
-        if self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme:
+        if (self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme
+                or self.st["ui_scale"] != old_scale):
             if self._task_busy():
                 self.toast.show(t("msg_visual_restart"), "warn")
             else:
@@ -2195,6 +2217,16 @@ def apply_ttk_style(root):
     return style
 
 
+def apply_ui_scale(root, choice):
+    """按设置调 tk 的字号缩放（tk scaling = 每 pt 的像素数）。改变后需重建界面才生效。"""
+    factor = ui_scale_factor(choice)
+    try:
+        root.tk.call("tk", "scaling", TK_SCALING_BASE * factor)
+    except Exception:
+        pass
+    return factor
+
+
 def main():
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
@@ -2208,7 +2240,7 @@ def main():
     except Exception:
         pass
     try:
-        root.call("tk", "scaling", 1.2)
+        apply_ui_scale(root, _st.get("ui_scale", "auto"))
     except Exception:
         pass
     apply_ttk_style(root)
