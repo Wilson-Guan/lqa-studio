@@ -46,6 +46,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 from audio import AudioCapture
 from i18n import t, set_lang, get_lang
+from osutil import IS_MAC
 import index as history
 
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
@@ -2140,7 +2141,10 @@ class Studio:
         try:
             r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"],
                                capture_output=True, timeout=15)
-            if b"h264_nvenc" in r.stdout:
+            if IS_MAC:
+                if b"h264_videotoolbox" in r.stdout:
+                    enc = "h264_videotoolbox"
+            elif b"h264_nvenc" in r.stdout:
                 enc = "h264_nvenc"
         except Exception:
             pass
@@ -2157,6 +2161,8 @@ class Studio:
     def _enc_label(self, enc):
         if enc == "h264_nvenc":
             return "NVENC（硬件加速）"
+        if enc == "h264_videotoolbox":
+            return "VideoToolbox（硬件加速）"
         if enc == "libx264":
             return "libx264（CPU 软编）"
         return "未知"
@@ -2201,11 +2207,19 @@ class Studio:
         enc = self._pick_video_encoder()
         cq, crf = {"high": ("20", "18"), "medium": ("26", "23"), "low": ("32", "28")}.get(
             self.st.get("video_quality", "medium"), ("26", "23"))
-        enc_args = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", cq]
-                    if enc == "h264_nvenc"
-                    else ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf])
+        if enc == "h264_nvenc":
+            enc_args = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", cq]
+        elif enc == "h264_videotoolbox":
+            enc_args = ["-c:v", "h264_videotoolbox", "-q:v", "55"]
+        else:
+            enc_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf]
         win_title = self._selected_window_title()
-        if win_title:
+        if IS_MAC:
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "avfoundation",
+                   "-framerate", str(fps), "-i", "1:none", "-an"] + enc_args + \
+                ["-pix_fmt", "yuv420p", "-y", self.video_path]
+            area_label = "主屏"
+        elif win_title:
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
                    "-framerate", str(fps), "-i", "title=%s" % win_title, "-an"] + enc_args + \
                 ["-pix_fmt", "yuv420p", "-y", self.video_path]
@@ -2569,6 +2583,24 @@ def main():
             finally:
                 root.destroy()
         root.after(800, _smoke)
+    if "--smoke-win-shot" in sys.argv:
+        def _smoke_win():
+            try:
+                wins = enum_windows()
+                if not wins:
+                    print("SMOKE_WIN_NO_WINDOWS")
+                    root.destroy()
+                    return
+                title, (x, y, w, h) = wins[0]
+                from PIL import ImageGrab
+                img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+                app._save_shot(img, "_win")
+                print("SMOKE_WIN_OK:", title, img.size)
+            except Exception as e:
+                print("SMOKE_WIN_FAIL:", e)
+            finally:
+                root.destroy()
+        root.after(800, _smoke_win)
     root.mainloop()
 
 
