@@ -307,9 +307,10 @@ class Card(tk.Canvas):
                          font=(T.f_ui, 9)).pack(side="right")
 
     def _sync_inner(self, e=None):
+        # 跟着内容定高：Canvas 默认尺寸是 7cm（约 265px），不跟着收起会让每张卡
+        # 都白撑一块空白，设置页因此白胖一倍
         req = self.inner.winfo_reqheight() + 2 * self._pad
-        cur = int(self.cget("height"))
-        if cur < req or cur <= 1:
+        if int(self.cget("height")) != req:
             self.configure(height=req)
         self._redraw()
 
@@ -331,6 +332,69 @@ class Card(tk.Canvas):
             round_rect(self, 1, 1, w - 1, h - 1, self._r,
                        fill=T.surface, outline=T.border, tags="cardbg")
             self.tag_lower("cardbg")
+
+
+class ScrollArea(tk.Frame):
+    """可滚动区域：内容放进 `.inner`。
+
+    Card 之类的自绘控件在 pack 空间不够时会被压扁（设置页的「保存」按钮
+    就这样被挤没了），所以内容比窗口高的页面必须放进这里。
+    """
+
+    def __init__(self, master, bg=None):
+        bg = bg or T.bg
+        super().__init__(master, bg=bg)
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.bar = ThinScroll(self, self.canvas, bg=bg)
+        self.bar.pack(side="right", fill="y", padx=(4, 0))
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas, bg=bg)
+        self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", self._sync_region)
+        self.canvas.bind("<Configure>", self._sync_width)
+        self.bind_all("<MouseWheel>", self._wheel, add="+")
+        self.bind("<Destroy>", self._on_destroy)
+
+    def _sync_region(self, _=None):
+        try:
+            box = self.canvas.bbox("all")
+            if box:
+                self.canvas.configure(scrollregion=box)
+        except Exception:
+            pass
+
+    def _sync_width(self, e):
+        try:
+            self.canvas.itemconfigure(self._win, width=max(1, e.width))
+        except Exception:
+            pass
+        self._sync_region()
+
+    def scrollable(self):
+        try:
+            box = self.canvas.bbox("all")
+            return bool(box and box[3] - box[1] > self.canvas.winfo_height() + 1)
+        except Exception:
+            return False
+
+    def _wheel(self, e):
+        if not self.scrollable():
+            return None
+        try:
+            x, y = self.canvas.winfo_rootx(), self.canvas.winfo_rooty()
+            w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
+        except Exception:
+            return None
+        if not (x <= e.x_root <= x + w and y <= e.y_root <= y + h):
+            return None
+        self.canvas.yview_scroll(-2 if e.delta > 0 else 2, "units")
+        return "break"
+
+    def _on_destroy(self, _=None):
+        try:
+            self.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
 
 
 class Toast(tk.Frame):

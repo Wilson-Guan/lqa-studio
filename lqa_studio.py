@@ -38,7 +38,7 @@ from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
 
 
 from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
-                     Card, Toast)
+                     Card, Toast, ScrollArea)
 
 
 from audio import AudioCapture
@@ -728,6 +728,10 @@ class Studio:
     def _page_settings(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["settings"] = p
+        sc = ScrollArea(p, bg=T.bg)
+        sc.pack(fill="both", expand=True)
+        self.sc_settings = sc
+        p = sc.inner          # 卡片长过窗口，必须在滚动区里，否则「保存」按钮被压没
 
         c1 = Card(p, t("card_transcribe"))
         c1.pack(fill="x")
@@ -870,11 +874,16 @@ class Studio:
         c3.pack(fill="x")
         Button(c3.inner, t("btn_save"), "primary", self.save_st, width=130).pack(side="left")
         Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
+        tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     # ---------- 关于页 ----------
     def _page_about(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["about"] = p
+        sc = ScrollArea(p, bg=T.bg)
+        sc.pack(fill="both", expand=True)
+        self.sc_about = sc
+        p = sc.inner
         c1 = Card(p, t("card_version"))
         c1.pack(fill="x")
         info = tk.Frame(c1.inner, bg=T.surface)
@@ -926,6 +935,7 @@ class Studio:
                width=140, icon=I_FOLDER, height=32).pack(side="left")
         Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
                width=140, height=32).pack(side="left", padx=8)
+        tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     def _open_settings_file(self):
         if not os.path.exists(SETTINGS_PATH):

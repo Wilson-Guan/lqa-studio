@@ -58,12 +58,18 @@
 - path[:-4] 对 .m4a/.flac 截错扩展名
 - 界面队列泵被进度项（三元组）撑死：`kind, val = get_nowait()` 抛 ValueError 后不再 reschedule，转写一开始整个界面就再也不刷新（进度条不走、实时日志停、热键失效）
 - 录音与录屏共用 `self.cap`：同时跑会互相覆盖，停错对象 / 合错音轨，视频静默丢声音
+- 设置页内容超出窗口且不能滚：卡片被 pack 挤到 24px，「保存设置」「恢复默认」等底部控件鼠标根本点不到；同时 Card 一直被 Canvas 默认的 7cm（265px）撑着，每张卡白胖一倍
 
 ## 待做
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-22 08:00）
+## 最近一次升级（2026-11-22 08:00，第二个主题）
+- 主题：设置/关于页可滚动。新增 `widgets.ScrollArea`（Canvas + 内部 Frame + `ThinScroll` + 滚轮，指针不在本区域时不动），设置页与关于页的内容改放进 `sc.inner`。同时修 Card：`_sync_inner` 以前只增不减，卡片永远不小于 Canvas 默认的 7cm（265px），现在按内容定高。
+- 原因：设置页 6 张卡请求 1670px，窗口只有 680px，pack 把卡片压成 265/265/24px——「保存设置」所在卡片只剩 24px，鼠标根本点不到；关于页同理（1110px）。
+- 验证：1000x680 下设置页内容 966px、视口 550px、滚动条出现；滚轮 0.30→0.41；滚到底后「保存」卡片完整落在视口内（y=441 h=105）；卡片高度变为按内容（156/156/170/127/168/105）；关于页 975px 可滚；最小窗口 900x620 仍可滚；切换主题重建后滚动区仍工作；shot/audio/text/lang/history 各页扩张控件高度未受影响（411/404/404/326）。
+
+## 上一批升级（2026-11-22 08:00）
 - 主题：界面缩放。设置页新增「界面缩放」（自动 / 100% / 125% / 150%），存 `ui_scale`。`utils.system_dpi()` 取系统 DPI（`GetDpiForSystem`，退化到 `GetDeviceCaps(LOGPIXELSX)`，拿不到按 96），`utils.ui_scale_factor()` 把档位换成倍数（auto = dpi/96，限 0.75–2.5），`apply_ui_scale(root)` 按 `TK_SCALING_BASE * factor` 调 tk scaling；`main()` 在建控件前调，`_rebuild_ui()` 在重建前调，`save_st` 检测到 ui_scale 变化也走即时重建。
 - 验证：本机 `system_dpi()`=96，auto → 倍率 1.0（仍是原来的 1.2）；切 150% → tk scaling 1.199→1.799、标题行高 26→39px；切回 auto → 1.199；`_trans_busy` 时不重建、只提示；设置里存回 `auto`。
 
