@@ -104,8 +104,23 @@ def message_box(title, text):
     return False
 
 
+def screen_scale():
+    """Retina 缩放因子（逻辑点 → 物理像素）。非 Mac 返回 1.0。"""
+    if IS_MAC:
+        try:
+            import Quartz
+            did = Quartz.CGMainDisplayID()
+            w = int(Quartz.CGDisplayBounds(did).size.width)
+            pw = int(Quartz.CGDisplayPixelsWide(did))
+            if w > 0 and pw > 0:
+                return float(pw) / float(w)
+        except Exception:
+            pass
+    return 1.0
+
+
 def virtual_screen():
-    """虚拟桌面 (x, y, w, h)。"""
+    """虚拟桌面 (x, y, w, h)，统一为物理像素。"""
     if IS_WIN:
         import ctypes
         u = ctypes.windll.user32
@@ -114,7 +129,8 @@ def virtual_screen():
     try:
         import Quartz
         m = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
-        return (0, 0, int(m.size.width), int(m.size.height))
+        scale = screen_scale()
+        return (0, 0, int(m.size.width * scale), int(m.size.height * scale))
     except Exception:
         return (0, 0, 1440, 900)
 
@@ -144,9 +160,10 @@ def enum_windows():
             return out
         except Exception:
             return []
-    # Mac：Quartz CGWindowListCopyWindowInfo
+    # Mac：Quartz CGWindowListCopyWindowInfo（逻辑坐标 × scale = 像素，与截图一致）
     try:
         import Quartz
+        scale = screen_scale()
         out = []
         opts = (Quartz.kCGWindowListOptionOnScreenOnly |
                 Quartz.kCGWindowListExcludeDesktopElements)
@@ -156,10 +173,10 @@ def enum_windows():
             if len(name) < 2:
                 continue
             b = w.get(Quartz.kCGWindowBounds, {})
-            x = int(b.get("X", 0))
-            y = int(b.get("Y", 0))
-            wd = int(b.get("Width", 0))
-            ht = int(b.get("Height", 0))
+            x = int(b.get("X", 0) * scale)
+            y = int(b.get("Y", 0) * scale)
+            wd = int(b.get("Width", 0) * scale)
+            ht = int(b.get("Height", 0) * scale)
             if wd < 60 or ht < 40:
                 continue
             out.append((name, (x, y, wd, ht)))
