@@ -22,7 +22,7 @@ import wave
 import numpy as np
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, messagebox
 
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    TK_SCALING_BASE, ui_scale_factor, system_dpi,
@@ -1527,8 +1527,18 @@ class Studio:
             self.toast.show("画廊里没有截图", "warn")
             return
         ordered = list(reversed(paths))  # 最旧 → 最新
-        self.toast.show("批量插图 %d 张 → 行 %d-%d" %
-                        (len(ordered), start, start + len(ordered) - 1), "ok")
+        col = (self.st.get("feishu_col", "I") or "I").upper()
+        end = start + len(ordered) - 1
+        if not col.isalpha() or len(col) > 2:
+            self.toast.show(t("msg_bad_column") % col, "err")
+            return
+        # 这一步会往真实表格里写图，写错行很难擦，先让人看一眼范围
+        if not messagebox.askyesno(APP_NAME, t("msg_batch_confirm") % (
+                len(ordered), col, start, end, self.st.get("feishu_sheet", "") or "?")):
+            self.toast.show(t("msg_cancelled"), "warn")
+            return
+        self.status(t("msg_batch_pushing") % (col, start, end))
+        self.toast.show(t("msg_batch_pushing") % (col, start, end), "ok")
         threading.Thread(target=self._batch_worker, args=(ordered, start), daemon=True).start()
 
     def _batch_worker(self, paths, start):
