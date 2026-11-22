@@ -144,8 +144,28 @@ def enum_windows():
             return out
         except Exception:
             return []
-    # Mac：后续用 Quartz CGWindowListCopyWindowInfo 实现，先返回空
-    return []
+    # Mac：Quartz CGWindowListCopyWindowInfo
+    try:
+        import Quartz
+        out = []
+        opts = (Quartz.kCGWindowListOptionOnScreenOnly |
+                Quartz.kCGWindowListExcludeDesktopElements)
+        wins = Quartz.CGWindowListCopyWindowInfo(opts, Quartz.kCGNullWindowID)
+        for w in wins:
+            name = w.get(Quartz.kCGWindowName, "") or ""
+            if len(name) < 2:
+                continue
+            b = w.get(Quartz.kCGWindowBounds, {})
+            x = int(b.get("X", 0))
+            y = int(b.get("Y", 0))
+            wd = int(b.get("Width", 0))
+            ht = int(b.get("Height", 0))
+            if wd < 60 or ht < 40:
+                continue
+            out.append((name, (x, y, wd, ht)))
+        return out
+    except Exception:
+        return []
 
 
 def enum_monitors():
