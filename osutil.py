@@ -38,6 +38,72 @@ def reveal_in_folder(path):
         open_path(os.path.dirname(path) or ".")
 
 
+# --------------------------------------------------------------------------- 单实例
+_INSTANCE_MUTEX = None
+ERROR_ALREADY_EXISTS = 183
+
+
+def claim_single_instance(name="LQAStudio"):
+    """拿一个命名互斥体；已有实例在跑就返回 False。
+
+    两个实例同时跑会：全局热键只有先来的能注册、settings.json 被后关的覆盖、
+    两路录制抢 CPU。拿不到互斥体（权限/平台不支持）时当可用，不把用户挡在外面。
+    """
+    global _INSTANCE_MUTEX
+    if not IS_WIN:
+        return True
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        handle = k32.CreateMutexW(None, False, "Local\\%s" % name)
+        if not handle:
+            return True
+        if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+            try:
+                k32.CloseHandle(ctypes.c_void_p(handle))
+            except Exception:
+                pass
+            return False
+        _INSTANCE_MUTEX = handle
+        return True
+    except Exception:
+        return True
+
+
+def activate_window(title):
+    """把已经存在的同名窗口提到前面（单实例时的礼貌做法）。"""
+    if not IS_WIN:
+        return False
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        hwnd = u.FindWindowW(None, title)
+        if not hwnd:
+            return False
+        u.ShowWindow(hwnd, 9)          # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def message_box(title, text):
+    """不依赖 tkinter 的原生提示框（还没建窗口时用）。"""
+    try:
+        import ctypes
+        if IS_WIN:
+            ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)  # MB_ICONINFORMATION
+            return True
+    except Exception:
+        pass
+    try:
+        print("%s: %s" % (title, text))
+    except Exception:
+        pass
+    return False
+
+
 def virtual_screen():
     """虚拟桌面 (x, y, w, h)。"""
     if IS_WIN:

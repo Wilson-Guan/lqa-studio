@@ -31,7 +31,8 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, make_icon, check_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
-                   dark_titlebar, round_rect, run_global_hotkeys, open_path, reveal_in_folder)
+                   dark_titlebar, round_rect, run_global_hotkeys, open_path,
+                   reveal_in_folder, claim_single_instance, activate_window, message_box)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
                    I_FOLDER, I_PLAY, I_STOP, I_SEARCH, I_HISTORY)
@@ -2294,6 +2295,13 @@ def apply_ui_scale(root, choice):
 def main():
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
+    set_lang(_st.get("ui_lang", "zh"))
+    if not claim_single_instance("LQAStudio"):
+        # 两个实例会抢热键、互相覆盖 settings.json，直接提醒并退出
+        if not activate_window(APP_NAME) and "--shot-once" not in sys.argv:
+            # 脚本/自动化带的叫不要在无人盯的模态框上卡住
+            message_box(APP_NAME, t("msg_already_running"))
+        return
     _theme = _st.get("theme", "dark")
     T.apply(_theme)
     root = tk.Tk()

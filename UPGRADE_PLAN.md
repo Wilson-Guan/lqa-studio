@@ -64,11 +64,79 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-22 10:00）
+## 最近一次升级（2026-11-22 12:00）
+- 主题：单实例保护。`osutil.claim_single_instance()` 用命名互斥体（`Local\LQAStudio`，会话内唯一）标记已在运行；`main()` 开头先试拿，拿不到就 `activate_window(APP_NAME)` 把已有窗口提到前面（`FindWindowW` + `ShowWindow` + `SetForegroundWindow`），找不到才弹原生 `MessageBoxW` 提示后退出。开两个实例会：热键只有先来的能注册、后关的 settings.json 覆盖先关的、两路录制抢 CPU。
+- 附带：`--shot-once`（脚本/自动化调用）遇到已在运行时**不弹模态框**，直接退出。
+- 验证：子进程占住互斥体 → 另一进程 `claim` 返回 False；子进程退出后 → True；占住时跑 `main()` 0.00s 返回、未建任何窗口，先试 activate、失败才弹框；新进程正常启动（深/浅两套 `SMOKE_OK`）；同进程连调两次 `main()` 只建 1 个窗口；`--shot-once` + 已在运行 → 弹框 0 次、交互模式 → 1 次。
+
+## 上一批升级（2026-11-22 10:00）
 - 主题：历史页可操作。选中条目后可「打开文件 / 打开所在目录 / 复制路径」（回车也能打开），列表下方一行显示选中条目的完整路径；文件已不存在的条目在列表里直接标注「（文件已不存在）」，点打开只提示而不启动外部程序。`osutil.reveal_in_folder()`：Windows 用 `explorer /select,`、Mac 用 `open -R`、其他平台退到打开目录。
 - 验证：用临时 DB 造 3 条（2 真 1 失效）——失效条目带标注且点打开被拦（toast「录音不存在」）；未选中时点复制提示「先在列表里选一条」；选中后标签显示完整路径、剪贴板内容 == 路径、toast「已复制路径」；`reveal_in_folder` 收到正确路径（已桩掉真实调用）；回车能打开文件。临时 DB/文件已删，真实 `history.db` 未动。
 
 ## 上一批升级（2026-11-22 08:00，第二个主题）
+- 主题：设置/关于页可滚动。新增 `widgets.ScrollArea`（Canvas + 内部 Frame + `ThinScroll` + 滚轮，指针不在本区域时不动），设置页与关于页的内容改放进 `sc.inner`。同时修 Card：`_sync_inner` 以前只增不减，卡片永远不小于 Canvas 默认的 7cm（265px），现在按内容定高。
+- 原因：设置页 6 张卡请求 1670px，窗口只有 680px，pack 把卡片压成 265/265/24px——「保存设置」所在卡片只剩 24px，鼠标根本点不到；关于页同理（1110px）。
+- 验证：1000x680 下设置页内容 966px、视口 550px、滚动条出现；滚轮 0.30→0.41；滚到底后「保存」卡片完整落在视口内（y=441 h=105）；卡片高度变为按内容（156/156/170/127/168/105）；关于页 975px 可滚；最小窗口 900x620 仍可滚；切换主题重建后滚动区仍工作；shot/audio/text/lang/history 各页扩张控件高度未受影响（411/404/404/326）。
+
+## 上一批升级（2026-11-22 08:00）
+- 主题：界面缩放。设置页新增「界面缩放」（自动 / 100% / 125% / 150%），存 `ui_scale`。`utils.system_dpi()` 取系统 DPI（`GetDpiForSystem`，退化到 `GetDeviceCaps(LOGPIXELSX)`，拿不到按 96），`utils.ui_scale_factor()` 把档位换成倍数（auto = dpi/96，限 0.75–2.5），`apply_ui_scale(root)` 按 `TK_SCALING_BASE * factor` 调 tk scaling；`main()` 在建控件前调，`_rebuild_ui()` 在重建前调，`save_st` 检测到 ui_scale 变化也走即时重建。
+- 验证：本机 `system_dpi()`=96，auto → 倍率 1.0（仍是原来的 1.2）；切 150% → tk scaling 1.199→1.799、标题行高 26→39px；切回 auto → 1.199；`_trans_busy` 时不重建、只提示；设置里存回 `auto`。
+
+## 上一批升级（2026-11-22 06:00）
+- 主题：转写分块，停止不再等整段。`utils.plan_windows()` 按 20s 目标把长音频切成 8–32s 的窗口，切点取目标区间里最平静的 20ms 帧（不切断词）；`_transcribe` 改成逐窗口调用模型、时间戳加上窗口偏移，每块前后都查取消标志。此前 `transcribe()` 是整个文件一个生成器，按停止要等下一段吐出来，实测 64s 语音等了 52.7s。
+- 顺手修一个单位 bug：`decode_16k` 产出的是 16k 样本，但新代码用 `SR=48000` 算时长与偏移，时间戳/进度会错 3 倍；新增 `utils.SR16 = 16000` 用于 16k 音频换算（录音仍用 `SR`）。
+- 验证（真 medium 模型）：`plan_windows` 在 19–20s 处有静声谷的 40s 音频上切在 19.72s，90s 音频得到 4 块且首尾相接、完整覆盖；35.9s 语音分块转写与整段转写文本**完全一致**（8 段、词级 ratio 1.000，分块 23.5s vs 整段 65.4s）；时间戳单调且第二块从 17.70s 开始（修正 SR16 前错为 6.21s）；107.8s 语音在第 6s 按停止 → 1.7s 停下、未写 txt、进度归零；完整跑一遍进度到 100%。
+
+## 最近一次升级（2026-11-22 04:00）
+- 主题：主题/语言即时生效。新增 `_rebuild_ui()`：先把窗口尺寸、转写路径、Buglist 行号收好，撤掉旧 toast 定时器，清空 root 子控件后 `T.apply(theme)` + `apply_ttk_style()` + 重跑 `_build()`，再定位回原页面、恢复尺寸与输入，最后按新主题重设标题栏。`save_st` 检测到 `theme` 或 `ui_lang` 变了就调它，并提示「界面已切换」；若正在录屏/录音/转写（`_task_busy()`）则退回「切换下次启动生效」，因为重建会弄丢进行中的按钮状态。设置页两个标签的「重启后生效」改为「立即生效」。
+- 验证：设置页切 light → 窗口 bg `#0B0E13`→`#F4F6FA`、TCombobox `#EDF0F5`，页面仍在 settings、窗口仍 1180x760、路径与行号保留；切 en → 导航变 Screenshot/Audio/…、标题 Settings；再切回 zh+dark 正常；`_trans_busy=True` 时只提示不重建；重建后队列泵仍活（status、log_t 均能显示）、F2/F8 热键仍绑定、各页可切换。
+
+## 最近一次升级（2026-11-22 02:00）
+- 主题：录音/录屏互斥。两路录制共用 `self.cap` / `self.cap_path`，同时开会互相覆盖：停止时停错对象、合流时合错音轨，最终视频静默丢声音。新增 `_capture_conflict(want)`：录屏中按录音（含 Ctrl+Alt+R）直接拒（toast「录屏进行中…」+ 状态栏），录音中开录屏同理拒；`start_audio` 额外挡住重复开录，`stop_audio` 在 `cap` 为空时不再抛 AttributeError。
+- 原因：全局热键很容易误触，旧代码直接覆盖 `self.cap`，录屏声音只会在事后发现没了。
+- 验证：录屏（带声音）中按录音热键 → 拒且 `self.cap`/`cap_path` 未变、toast/状态栏文案正确；录音中开录屏 → 拒且录音仍继续；停后先后录屏、录音都正常、无残留进程；`stop_audio` 在 `cap=None` 时不崩；本次测试的视频/音频已删。
+
+## 上一批升级（2026-11-22 00:00）
+- 主题：浅色主题真的可用。ttk 样式收进 `apply_ttk_style(root)`（TCombobox、下拉浮层 Listbox、滚动条），`main()` 改为**先**读设置 `T.apply(theme)` **再**配样式（原来是先按 DARK 配样式、Studio 里才换浅色）；`dark_titlebar(root, dark=...)` 不再写死深色；`save_st` 检测到主题变了就明确提示「主题已保存，重启后生效」（原来只存不应用、一声不响）。
+- 原因：上一轮蓝图自己记下的待修项——`T.apply('light')` 后 `style.lookup('TCombobox','fieldbackground')` 仍是 `#1A212C`，浅色界面里所有下拉框、展开后的白底列表、滚动条都是深色。
+- 验证：`apply_ttk_style` 在 light/dark 下 `TCombobox` fieldbackground = `#EDF0F5`/`#1A212C`，下拉浮层 Listbox 背景同步（`ttk::combobox::PopdownWindow` 实测 `#EDF0F5`/`#1A212C`，选中色也跟随 accent）；打桩 `load_settings` 返回 theme=light 跑完 `main()`，窗口 bg `#F4F6FA`、合成器样式浅色、`dark_titlebar` 收到 dark=False；设置页改成 light 保存 → toast「主题已保存，重启后生效」，不改直接保存仍是「设置已保存」；全程未写 `settings.json`。
+
+## 上一批升级（2026-11-21 18:00）
+- 主题：转写可中途停止。转写页加「停止」按钮，`_transcribe` 收 `cancel` 事件：解码阶段用临时文件 + Popen 可被杀，识别循环逐段检查；批量转写在文件之间也检查；`_trans_busy` 防重复开跑（正在转写时再点会提示先停）。
+- 顺带修掉前置 bug：`_pump` 拆成 `_handle(item)` + 每条消息 try/except + `finally` 重排 `after`，进度三元组不再把泵弄死（否则「已取消」和进度归零根本显示不出来）。
+- 验证：py_compile 全模块；假模型脚本测单文件/批量取消（3 段后停、无 txt、busy 归零、可重新开跑）；畸形队列消息后泵仍存活且进度显示 42%；真实 medium 模型 64s 语音取消后不写 txt、进度归零；中英键集合无差异。
+
+## 上一批升级（2026-11-21 22:00）
+- 主题：录屏磁盘空间保护。`utils.disk_free(path)`（目录不存在就向上找已存在的祖先）＋ 三个阈值：开录前 < 3GB 直接拒（状态栏「磁盘空间不足，未开录」）、< 8GB 只 toast 提醒、正常时报一行剩余空间；录制中 `_vtick` 每约 3.2 秒查一次盘，跌破 1.5GB 推 `("video_stop", free)` 给界面线程，`_auto_stop_video` 写日志 + toast 后调 `stop_video()`，保住已录部分而不是留个写满的碎文件。
+- 原因：1440p 录屏体积大，一盘写满时 ffmpeg 只会在 stderr 静默报错，最后得到一个打不开的文件；录制前也没有任何剩余空间提示。
+- 验证：`disk_free` 对 `C:/` 返回 125.3GB、对不存在的 `C:/nope/nothere` 正确向上兜底；打桩把 `disk_free` 改小——1GB 时拒录且无 ffmpeg 进程、5GB 时照常录并 toast 提醒、录制中从 5GB 掉到 1GB 时 3.2s 后自动停止，日志/ toast 文案正确，ffprobe 读出 3.8s 可播时长；临时测试视频已删。
+- 注：代码被并发 run 以 5f8a610 提交（标题相近），本次 commit 只剩蓝图记录。
+
+## 上一批升级（2026-11-21 22:00–11-22 00:00，并发 run）
+- 自动更新（启动后台查 GitHub release，带 gh token）、平台抽象层 osutil.py（Windows/Mac 分叉）、Mac 截图链路（screencapture / osascript）、requirements 加平台标记。
+
+## 上一批升级（2026-11-21 20:00）
+- 主题：剪贴板健壮性。`utils._with_clipboard(fn)` 统一了打开→操作→关闭，OpenClipboard 被占或写入中途被人抢回都退避重试（4 次，总共 0.8 秒）；`copy_text` / `copy_image` / 新增 `get_clipboard_text` 都走它，转写页粘贴路径改用 `get_clipboard_text`（原来那套手写 OpenClipboard 失败就只报「剪贴板里没有可用的文本」）。
+- 原因：Windows 上 Excel、微信、远程桌面经常占着剪贴板，旧代码一次 `OpenClipboard` 失败就当「复制失败」，截图存完自动复制、复制全文、粘贴路径都会偶发失效。
+- 验证：py_compile；单测打桩——前 3 次 OpenClipboard 拒绝后第 4 次成功（4 次调用拿到）、写入被抢回一次后重试成功且内容正确、持续被占时 4 次重试共 0.80s 后返回 False；GUI 冒烟：带引号路径粘贴正确去引号、复制全文进剪贴板、剪贴板里只有图片时提示且不改动输入框。
+- 注：其中 utils/lqa_studio 的主体被并发 run 的 eff7b47（判读自动化）一并提交，本 commit 只剩 tries 4 次与蓝图。
+
+## 上一批升级（2026-11-21 20:05–22:00，并发 run）
+- 按窗口截图（枚举可见窗口下拉，选窗口而非全屏）、按窗口录屏（gdigrab title=）、
+  浅色主题（T.apply 动态切换 + hover/press 按主题算色）、本地历史索引（index.py SQLite + 历史页搜索 + 双击打开）、
+  转写结果可编辑 + 点时间戳 ffplay 跳转、OCR/转写文本入库可搜、ja/ko 四语言、版本 1.7.0 与 README 补全。
+
+## 上一批升级（2026-11-21 18:00–20:05）
+- 多屏录屏文案进 i18n、卡片圆角自绘、videos 目录改名、README/requirements/MIT/build.py、标题栏版本号、按钮与圆钮 hover 动效（含 60fps 渐变）、i18n 四波铺满。
+- 上一轮教训：两个 run 同时在同一个 workspace 动手，导致主题混进别人 commit。并发时先看 `git status`/`git log`，只提交自己那几个文件。
+- 这条教训 20:00 又中一次：本轮的剪贴板改动被 eff7b47 卷走。当另一个 run 正在同一秒写文件时，改完先 `git show --stat HEAD` 确认自己的行还在不在，再决定 commit。
+- 22:00 第三次：磁盘保护整份代码被 5f8a610 卷走。「只暂存自己的文件」拦不住对方 `git add` 整个工作区——真正管用的是**改完立刻 commit**，别把改动摞在自己手里。
+
+## 产品设计备忘
+- LQA 闭环：截图/录音/录屏 → 离线转写 → 回填飞书，减少手工拷贝。
+- 边界：飞书写入定位「工具供测试员调用」，不与白银之城 LQA 助手抢同一张表。
+
+## 上一批升级（2026-11-22 10:00）
 - 主题：设置/关于页可滚动。新增 `widgets.ScrollArea`（Canvas + 内部 Frame + `ThinScroll` + 滚轮，指针不在本区域时不动），设置页与关于页的内容改放进 `sc.inner`。同时修 Card：`_sync_inner` 以前只增不减，卡片永远不小于 Canvas 默认的 7cm（265px），现在按内容定高。
 - 原因：设置页 6 张卡请求 1670px，窗口只有 680px，pack 把卡片压成 265/265/24px——「保存设置」所在卡片只剩 24px，鼠标根本点不到；关于页同理（1110px）。
 - 验证：1000x680 下设置页内容 966px、视口 550px、滚动条出现；滚轮 0.30→0.41；滚到底后「保存」卡片完整落在视口内（y=441 h=105）；卡片高度变为按内容（156/156/170/127/168/105）；关于页 975px 可滚；最小窗口 900x620 仍可滚；切换主题重建后滚动区仍工作；shot/audio/text/lang/history 各页扩张控件高度未受影响（411/404/404/326）。
