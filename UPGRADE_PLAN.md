@@ -64,7 +64,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-22 14:00）
+## 最近一次升级（2026-11-22 16:00）
+- 主题：关于页信息与实现同步（并进 i18n）。功能清单从 5 条旧文案（「历史画廊 + OCR + 飞书插图」那种笼统说法）重写为 7 条：截图/录音/录屏/转写/语言包/历史 + 一行全局能力（热键、缩放、深浅主题、四语言、单实例、自检）；快捷键表补上漏掉的 **F8 设置 / F9 关于**，并把 `Studio.SHORTCUT_ROWS` 抽成唯一数据源，表与 `_bind_keys` 同处；版本行与依赖缺失提示（`dep_missing`）也改成 `t()`。
+- 验证：脚本读取关于页实际控件——功能 7 行、快捷键 12 行；`_bind_keys` 绑定的 F1–F10 与 `osutil.HOTKEY_BINDINGS` 的 5 个 Ctrl+Alt 组合**全部在表里**、Esc 有说明；切英文后功能卡显示 `Screenshot / Full screen…`、快捷键卡显示 `Switch Screenshot / Audio…`、版本行显示 `runs locally`；zh/en 键集合一致；深浅两套 `SMOKE_OK`。
+
+## 上一批升级（2026-11-22 14:00）
 - 主题：环境自检。关于页新增「环境自检」卡片：「运行自检」在后台线程拉一份清单（版本/运行环境、ffmpeg 版本与 `h264_nvenc`/`libx264`、tesseract 版本与 `eng`/`chi_sim` 语言包、faster-whisper 版本与已下载模型、输出目录是否可写与磁盘剩余、语言包库条目数、飞书 token/sheet/列与 lark-cli、soundcard/Pillow/numpy/pywin32），「复制报告」直接把全文丢剪贴板，方便分发到新机器先看一遍。
 - 实现：`utils.self_check_report(st)`（只读，单项失败不影响其它项；中文按双宽对齐）；输出目录不存在时尝试创建并注明「已创建/无法创建」，再写探针文件验证可写后删掉。顺手清掉 i18n 里 `btn_copy_path` 的重复键。
 - 验证：本机报告 17 行 / 4.25s（含 faster-whisper 导入）——ffmpeg 8.1.1、编码器 h264_nvenc+libx264、tesseract 5.4.0 带 eng+chi_sim、模型 small/medium/large-v3、输出可写、磁盘 120.0GB、语言包 57559 条、飞书已填且 lark-cli 已装；探针文件已删；GUI 跑完自检文本框含 ffmpeg/飞书、占位符消失、复制报告剪贴板以「版本」开头；zh/en 键集合一致。

@@ -946,7 +946,7 @@ class Studio:
         info.pack(fill="x")
         tk.Label(info, text=APP_NAME, bg=T.surface, fg=T.text,
                  font=(T.f_ui, 13, "bold")).pack(anchor="w")
-        tk.Label(info, text="v%s · 本地运行，不联网上传" % APP_VER, bg=T.surface, fg=T.dim,
+        tk.Label(info, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(anchor="w", pady=(2, 10))
         for line in self._deps():
             tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
@@ -969,35 +969,29 @@ class Studio:
 
         c0 = Card(p, t("card_features"))
         c0.pack(fill="x", pady=(10, 0))
-        for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + OCR + 飞书插图"),
-                     ("录音", "loopback 端点可选 + 停止自动切段转写"),
-                     ("录屏", "按屏幕／全部屏幕选抓取区域，NVENC / CPU 软编自动回退 + 合流"),
-                     ("转写", "faster-whisper CPU + 实时进度"),
-                     ("语言包", "langpack.db 中英搜索")):
+        for k, v in ((t("nav_shot"), t("feat_shot")),
+                     (t("nav_audio"), t("feat_audio")),
+                     (t("nav_screen"), t("feat_screen")),
+                     (t("nav_text"), t("feat_text")),
+                     (t("nav_lang"), t("feat_lang")),
+                     (t("nav_history"), t("feat_history")),
+                     ("LQA Studio", t("feat_global"))):
             row = tk.Frame(c0.inner, bg=T.surface)
             row.pack(fill="x", pady=1)
-            tk.Label(row, text=k, width=8, anchor="w", bg=T.surface, fg=T.accent,
-                     font=(T.f_ui, 9)).pack(side="left")
-            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+            tk.Label(row, text=k, width=10, anchor="w", bg=T.surface, fg=T.accent,
+                     font=(T.f_ui, 9)).pack(side="left", anchor="n")
+            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9),
+                     wraplength=560, justify="left").pack(side="left", anchor="w")
 
         c2 = Card(p, t("card_shortcuts"))
         c2.pack(fill="x", pady=10)
-        for k, v in (("F1 … F4", "切换 截图 / 录音 / 录屏 / 转写"),
-                     ("F5", "开始 / 停止 录音"),
-                     ("F6", "开始 / 停止 录屏"),
-                     ("F7", "全屏截图"),
-                     ("F10", "切换 语言包"),
-                     ("Esc", "取消区域截图"),
-                     ("Ctrl+Alt+S", "全局：全屏截图（窗口失焦也可用）"),
-                     ("Ctrl+Alt+A", "全局：区域截图"),
-                     ("Ctrl+Alt+T", "全局：延时截图"),
-                     ("Ctrl+Alt+R", "全局：开始/停止录音"),
-                     ("Ctrl+Alt+V", "全局：开始/停止录屏")):
+        for k, key in self.SHORTCUT_ROWS:
             row = tk.Frame(c2.inner, bg=T.surface)
             row.pack(fill="x", pady=2)
             tk.Label(row, text=k, width=14, anchor="w", bg=T.surface, fg=T.accent,
                      font=(T.f_num, 9)).pack(side="left")
-            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+            tk.Label(row, text=t(key), bg=T.surface, fg=T.dim,
+                     font=(T.f_ui, 9)).pack(side="left")
         self._bind_keys()
 
         c3 = Card(p, t("card_quick_access"))
@@ -1040,20 +1034,36 @@ class Studio:
                 v = getattr(m, "__version__", "") or "installed"
                 out.append("%s %s" % (name, v))
             except Exception:
-                out.append("%s (未安装)" % name)
+                out.append("%s %s" % (name, t("dep_missing")))
         try:
             r = subprocess.run([FFMPEG, "-version"], capture_output=True, text=True, timeout=10)
             line = (r.stdout or "").strip().splitlines()
             out.append("ffmpeg " + (line[0].replace("ffmpeg version ", "")[:50] if line else "?"))
         except Exception:
-            out.append("ffmpeg (未找到)")
+            out.append("ffmpeg " + t("dep_missing"))
         try:
             r = subprocess.run(["tesseract", "--version"], capture_output=True, text=True, timeout=10)
             line = (r.stdout or "").strip().splitlines()
             out.append("tesseract " + (line[0][:50] if line else "?"))
         except Exception:
-            out.append("tesseract (未找到)")
+            out.append("tesseract " + t("dep_missing"))
         return out
+
+    # 关于页的快捷键表：与 _bind_keys / osutil.HOTKEY_BINDINGS 保持一致
+    SHORTCUT_ROWS = (
+        ("F1 F2 F3 F4", "sk_pages"),
+        ("F5", "sk_audio"),
+        ("F6", "sk_video"),
+        ("F7", "sk_shot"),
+        ("F8 F9", "sk_settings_about"),
+        ("F10", "sk_lang"),
+        ("Esc", "sk_region_cancel"),
+        ("Ctrl+Alt+S", "sk_g_shot"),
+        ("Ctrl+Alt+A", "sk_g_region"),
+        ("Ctrl+Alt+T", "sk_g_delay"),
+        ("Ctrl+Alt+R", "sk_g_audio"),
+        ("Ctrl+Alt+V", "sk_g_video"),
+    )
 
     def _bind_keys(self):
         self.root.bind("<F1>", lambda e: self.select("shot"))
