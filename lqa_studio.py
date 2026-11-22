@@ -90,7 +90,8 @@ class Studio:
         self.select(self.st.get("last_page", "shot"))
         try:
             threading.Thread(target=run_global_hotkeys,
-                             args=(lambda i: self.q.put(("hotkey", i)),),
+                             args=(lambda i: self.q.put(("hotkey", i)),
+                                   lambda ok, total: self.q.put(("hotkeys", (ok, total)))),
                              daemon=True).start()
         except Exception:
             pass
@@ -992,6 +993,9 @@ class Studio:
                      font=(T.f_num, 9)).pack(side="left")
             tk.Label(row, text=t(key), bg=T.surface, fg=T.dim,
                      font=(T.f_ui, 9)).pack(side="left")
+        self.lb_hotkeys = tk.Label(c2.inner, text=self._hotkey_text(), bg=T.surface,
+                                  fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_hotkeys.pack(anchor="w", pady=(8, 0))
         self._bind_keys()
 
         c3 = Card(p, t("card_quick_access"))
@@ -1064,6 +1068,12 @@ class Studio:
         ("Ctrl+Alt+R", "sk_g_audio"),
         ("Ctrl+Alt+V", "sk_g_video"),
     )
+
+    def _hotkey_text(self):
+        ok, total = getattr(self, "_hotkeys_ok", (None, None))
+        if ok is None:
+            return t("msg_hotkeys_wait")
+        return t("msg_hotkeys_ready") % (ok, total)
 
     def _bind_keys(self):
         self.root.bind("<F1>", lambda e: self.select("shot"))
@@ -1153,6 +1163,16 @@ class Studio:
             self.status(val)
         elif kind == "hotkey":
             self._on_hotkey(val)
+        elif kind == "hotkeys":
+            self._hotkeys_ok = val
+            ok, total = val
+            try:
+                self.lb_hotkeys.configure(text=self._hotkey_text())
+            except Exception:
+                pass
+            if ok < total:
+                # 被别的程序占着时 RegisterHotKey 静默失败，不说出来用户只会觉得「热键失灵」
+                self.toast.show(t("msg_hotkey_conflict") % (ok, total), "warn")
         elif kind == "enc_status":
             self.lb_enc.configure(text=self._enc_label(val))
         elif kind == "progress":

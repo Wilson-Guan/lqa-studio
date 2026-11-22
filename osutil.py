@@ -327,10 +327,18 @@ HOTKEY_BINDINGS = (
 )
 
 
-def run_global_hotkeys(on_hotkey):
-    """后台线程注册系统级热键（窗口失焦也可触发）。返回成功注册数。"""
+def run_global_hotkeys(on_hotkey, on_ready=None):
+    """后台线程注册系统级热键（窗口失焦也可触发）。
+
+    注册完成后通过 on_ready(成功数, 总数) 回报一次 —— 别的程序占着某个组合时
+    RegisterHotKey 会静默失败，用户只会觉得「热键突然不管用」，得把数字说出来。
+    """
     if not IS_WIN:
-        # Mac：后续用 pynput / Quartz Event Tap 实现，先返回 0
+        if on_ready:
+            try:
+                on_ready(0, len(HOTKEY_BINDINGS))
+            except Exception:
+                pass
         return 0
     import ctypes
     from ctypes import wintypes
@@ -342,6 +350,11 @@ def run_global_hotkeys(on_hotkey):
         try:
             if user32.RegisterHotKey(None, hot_id, mods | 0x4000, vk):
                 ok += 1
+        except Exception:
+            pass
+    if on_ready:
+        try:
+            on_ready(ok, len(HOTKEY_BINDINGS))
         except Exception:
             pass
     WM_HOTKEY = 0x0312
