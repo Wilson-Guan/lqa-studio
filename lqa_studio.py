@@ -285,6 +285,8 @@ class Studio:
         Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left")
         Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_copy_report"), "ghost", self._copy_shot_report,
+               width=110, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -1573,6 +1575,38 @@ class Studio:
             self.toast.show("已复制路径", "ok")
         else:
             self.toast.show("先点一张截图", "warn")
+
+    def _copy_shot_report(self):
+        """把当前截图拼成一段能直接贴进 bug 单的 Markdown。"""
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show(t("msg_pick_shot"), "warn")
+            return
+        try:
+            when = time.strftime("%Y-%m-%d %H:%M:%S",
+                                 time.localtime(os.path.getmtime(path)))
+        except Exception:
+            when = "?"
+        size = "?"
+        try:
+            from PIL import Image
+            with Image.open(path) as im:
+                size = "%dx%d" % im.size
+        except Exception:
+            pass
+        ocr = ""
+        if not getattr(self.txt_ocr, "_ph", True):
+            ocr = self.txt_ocr.get("1.0", "end").strip()
+        lines = [t("rep_shot") % path, t("rep_time") % when, t("rep_size") % size]
+        lines.append(t("rep_ocr"))
+        lines.append("```")
+        lines.append(ocr or t("rep_no_ocr"))
+        lines.append("```")
+        text = chr(10).join(lines)
+        if copy_text(text):
+            self.toast.show(t("msg_copied") % len(text), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
 
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
