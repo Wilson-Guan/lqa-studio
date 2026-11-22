@@ -22,7 +22,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.7.10"
+APP_VER = "1.7.11"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
@@ -171,6 +171,18 @@ def ui_scale_factor(choice):
         return max(0.75, min(2.5, float(choice)))
     except Exception:
         return 1.0
+
+
+def unique_path(path):
+    """同名文件已存在时加 -1 / -2 …，避免同一秒内连拍、连续录制互相覆盖。"""
+    if not os.path.exists(path):
+        return path
+    base, ext = os.path.splitext(path)
+    for i in range(1, 1000):
+        cand = "%s-%d%s" % (base, i, ext)
+        if not os.path.exists(cand):
+            return cand
+    return "%s-%d%s" % (base, int(time.time() * 1000), ext)
 
 
 def clean_path(text):

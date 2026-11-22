@@ -29,7 +29,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
-                   clean_path, shorten, human_size, disk_free, make_icon, check_update,
+                   clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    self_check_report,
                    dark_titlebar, round_rect, run_global_hotkeys, open_path,
@@ -1287,7 +1287,8 @@ class Studio:
 
     # ---------- 截图 ----------
     def _save_shot(self, img, tag=""):
-        path = os.path.join(self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag))
+        path = unique_path(os.path.join(
+            self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag)))
         img.save(path)
         history.add("shot", path)
         ok = copy_image(img)
@@ -1859,7 +1860,8 @@ class Studio:
             return
         self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                 lambda t: self.q.put(("atime", t)))
-        self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
+        self.cap_path = unique_path(os.path.join(
+            self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S")))
         sel = self.cb_adev.current()
         name = None
         if sel and sel > 0 and hasattr(self, "_endpoints") and sel - 1 < len(self._endpoints):
@@ -2019,7 +2021,8 @@ class Studio:
         if self._capture_conflict("video"):
             return
         fps = int(self.cb_fps.get())
-        self.video_path = os.path.join(self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S"))
+        self.video_path = unique_path(os.path.join(
+            self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S")))
         free = disk_free(self.out_screen)
         if free is not None:
             if free < VID_MIN_FREE:
@@ -2084,7 +2087,8 @@ class Studio:
         if self.sw_va.get():
             self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                     lambda t: self.q.put(("atime", t)))
-            self.cap_path = os.path.join(self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S"))
+            self.cap_path = unique_path(os.path.join(
+            self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S")))
             self.cap.start(self.cap_path)
             self.q.put(("log_v", t("msg_capture_audio_from") % self.cap.device_name))
         threading.Thread(target=self._vtick, daemon=True).start()
