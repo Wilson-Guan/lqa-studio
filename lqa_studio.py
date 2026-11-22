@@ -319,9 +319,12 @@ class Studio:
         dev_row = tk.Frame(left.inner, bg=T.surface)
         dev_row.pack(fill="x", pady=(0, 6))
         tk.Label(dev_row, text=t("label_endpoint"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
-        self.cb_adev = ttk.Combobox(dev_row, values=["自动（默认端点）"], state="readonly", width=24)
+        self.cb_adev = ttk.Combobox(dev_row, values=[t("label_endpoint_auto")],
+                                    state="readonly", width=22)
         self.cb_adev.current(0)
         self.cb_adev.pack(side="left", padx=6)
+        Button(dev_row, t("btn_refresh"), "ghost", self.refresh_endpoints, width=64,
+               height=26).pack(side="left")
         mid = tk.Frame(left.inner, bg=T.surface)
         mid.pack(expand=True)
         self.btn_rec = tk.Canvas(mid, width=104, height=104, bg=T.surface,
@@ -1178,9 +1181,21 @@ class Studio:
 
     def _set_endpoints(self, eps):
         self._endpoints = eps
-        names = ["自动（默认端点）"] + [n for _, n in eps]
+        # 重新扫描后尽量保留用户已选的端点（按名字找，列表顺序会变）
+        try:
+            prev = self.cb_adev.get()
+        except Exception:
+            prev = ""
+        names = [t("label_endpoint_auto")] + [n for _, n in eps]
         self.cb_adev["values"] = names
         self.cb_adev.current(0)
+        if prev and prev in names:
+            self.cb_adev.set(prev)
+
+    def refresh_endpoints(self):
+        """插拔耳机后不用重启：重新枚举一次输出端点。"""
+        self.status(t("msg_scanning_devices"))
+        threading.Thread(target=self._list_endpoints, daemon=True).start()
 
     def _check_update(self):
         r = check_update(APP_VER)
