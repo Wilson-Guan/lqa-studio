@@ -1618,6 +1618,11 @@ class Studio:
                 if n:
                     cands.append((idx, en, n))
             lines = [l.strip() for l in text.splitlines() if l.strip()]
+            import terminology
+            try:
+                terms = terminology.load_terms()
+            except Exception:
+                terms = {}
             out = []
             for line in lines:
                 nl = normalize_quotes(line)
@@ -1638,7 +1643,14 @@ class Studio:
                     if best is None or sc > best[0]:
                         best = (sc, idx, en)
                 if best and best[0] >= 0.3:
-                    out.append("%s  =>  [%.2f] %s | %s" % (line, best[0], best[1], best[2]))
+                    term_bad = []
+                    for w, st, zh in terminology.check_terms(best[2], terms):
+                        if st == "可疑":
+                            term_bad.append("%s→%s" % (w, zh))
+                    suffix = ""
+                    if term_bad:
+                        suffix = "\n        术语可疑: %s" % "、".join(term_bad[:5])
+                    out.append("%s  =>  [%.2f] %s | %s%s" % (line, best[0], best[1], best[2], suffix))
                 else:
                     out.append("%s  =>  （无匹配）" % line)
             self.q.put(("ocr", "\n".join(out)))
