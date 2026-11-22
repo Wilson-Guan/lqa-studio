@@ -2414,6 +2414,16 @@ def main():
     root.protocol("WM_DELETE_WINDOW", on_close)
     if "--shot-once" in sys.argv:
         root.after(700, app.shot_full)
+    if "--smoke-shot" in sys.argv:
+        def _smoke():
+            try:
+                app._save_shot(grab_all(), "_smoke")
+                print("SMOKE_SHOT_OK")
+            except Exception as e:
+                print("SMOKE_SHOT_FAIL:", e)
+            finally:
+                root.destroy()
+        root.after(800, _smoke)
     root.mainloop()
 
 
