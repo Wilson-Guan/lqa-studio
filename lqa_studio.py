@@ -31,6 +31,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, make_icon, check_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
+                   self_check_report,
                    dark_titlebar, round_rect, run_global_hotkeys, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -951,6 +952,21 @@ class Studio:
             tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
                      font=(T.f_num, 8)).pack(anchor="w")
 
+        ck = Card(p, t("card_selfcheck"), t("hint_selfcheck"))
+        ck.pack(fill="x", pady=(10, 0))
+        crow = tk.Frame(ck.inner, bg=T.surface)
+        crow.pack(fill="x")
+        Button(crow, t("btn_run_check"), "primary", self._run_self_check, width=120,
+               height=30).pack(side="left")
+        Button(crow, t("btn_copy_report"), "ghost",
+               lambda: self._copy_widget(self.txt_check), width=120,
+               height=30).pack(side="left", padx=8)
+        self.txt_check = tk.Text(ck.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                                 font=(T.f_num, 8), padx=10, pady=8, wrap="none", height=14)
+        self.txt_check.pack(fill="x", pady=(10, 0))
+        self.txt_check.configure(state="disabled")
+        self._placeholder(self.txt_check, t("ph_selfcheck"))
+
         c0 = Card(p, t("card_features"))
         c0.pack(fill="x", pady=(10, 0))
         for k, v in (("截图", "全屏 / 区域 / 延时 + 历史画廊 + OCR + 飞书插图"),
@@ -991,6 +1007,21 @@ class Studio:
         Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
                width=140, height=32).pack(side="left", padx=8)
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
+
+    def _run_self_check(self):
+        self.txt_check.configure(state="normal")
+        self.txt_check.delete("1.0", "end")
+        self.txt_check._ph = False
+        self.txt_check.insert("end", t("msg_check_running"))
+        self.txt_check.configure(state="disabled", fg=T.dim)
+        threading.Thread(target=self._self_check_worker, daemon=True).start()
+
+    def _self_check_worker(self):
+        try:
+            text = "\n".join(self_check_report(self.st))
+        except Exception as e:
+            text = t("msg_check_fail") % e
+        self.q.put(("selfcheck", text))
 
     def _open_settings_file(self):
         if not os.path.exists(SETTINGS_PATH):
@@ -1129,6 +1160,13 @@ class Studio:
             self._last_txt = val
         elif kind == "video_stop":
             self._auto_stop_video(val)
+        elif kind == "selfcheck":
+            self.txt_check.configure(state="normal")
+            self.txt_check.delete("1.0", "end")
+            self.txt_check._ph = False
+            self.txt_check.insert("end", val)
+            self.txt_check.configure(state="disabled", fg=T.text)
+            self.status(t("msg_check_done"))
         elif kind == "edit_t":
             self.txt_t.configure(state="normal")
             self.txt_t._ph = False

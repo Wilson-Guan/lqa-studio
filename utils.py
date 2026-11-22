@@ -22,7 +22,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.7.8"
+APP_VER = "1.7.9"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
@@ -216,6 +216,129 @@ def human_size(n):
         if n < 1024 or unit == "TB":
             return "%d B" % n if unit == "B" else "%.1f %s" % (n, unit)
         n /= 1024.0
+
+
+def self_check_report(st, out_dirs=None):
+    """环境自检：能拉出一份可复制的体检清单，分发到别人机器上先看这个。
+
+    只读环境，不修改任何东西；每一项都用 try 包住，单项失败不影响其它项。
+    """
+    lines = []
+
+    def disp_len(text):
+        # 中文是双宽，直接 %-12s 会排得参差不齐
+        return sum(2 if ord(ch) > 0x2E80 else 1 for ch in text)
+
+    def add(key, val):
+        head = key + ":"
+        lines.append("%s %s" % (head + " " * max(1, 12 - disp_len(head)), val))
+
+    add("版本", "%s v%s" % (APP_NAME, APP_VER))
+    try:
+        add("运行环境", "%s, %d-bit, %s" % (
+            sys.platform, 64 if sys.maxsize > 2 ** 32 else 32,
+            "打包 exe" if getattr(sys, "frozen", False) else "python"))
+    except Exception:
+        pass
+
+    # ffmpeg + 编码器
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-version"], capture_output=True,
+                           text=True, timeout=10)
+        head = (r.stdout or "").strip().splitlines()
+        add("ffmpeg", (head[0].replace("ffmpeg version ", "")[:56] if head else "?"))
+    except Exception:
+        add("ffmpeg", "未找到（录屏/录音/解码全部不可用）")
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, timeout=15)
+        enc = [n for n in ("h264_nvenc", "libx264") if n.encode() in (r.stdout or b"")]
+        add("视频编码", ", ".join(enc) or "无 H.264 编码器（录屏不可用）")
+    except Exception:
+        add("视频编码", "检测失败")
+
+    # tesseract
+    try:
+        r = subprocess.run(["tesseract", "--version"], capture_output=True, text=True, timeout=10)
+        head = (r.stdout or "").strip().splitlines()
+        add("tesseract", head[0][:56] if head else "?")
+        r2 = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
+        langs = [l.strip() for l in (r2.stdout or "").splitlines()[1:] if l.strip()]
+        have = [l for l in ("eng", "chi_sim") if l in langs]
+        add("OCR 语言包", ", ".join(have) or "缺 eng / chi_sim（OCR 判读不可用）")
+    except Exception:
+        add("tesseract", "未找到（OCR 判读不可用）")
+
+    # faster-whisper + 已下载模型
+    try:
+        import faster_whisper
+        add("faster-whisper", getattr(faster_whisper, "__version__", "已安装"))
+    except Exception:
+        add("faster-whisper", "未安装（转写不可用）")
+    try:
+        hub = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
+        got = [n for n in ("tiny", "base", "small", "medium", "large-v3")
+               if os.path.isdir(os.path.join(hub, "models--Systran--faster-whisper-%s" % n))]
+        add("已下载模型", ", ".join(got) or "无（首次转写会下载）")
+    except Exception:
+        add("已下载模型", "无法读取缓存目录")
+
+    # 目录 / 空间 / 语言包
+    root = st.get("out_root") or HERE
+    note = ""
+    if not os.path.isdir(root):
+        try:
+            os.makedirs(root, exist_ok=True)
+            note = "（已创建）"
+        except Exception as e:
+            note = "（无法创建：%s）" % e
+    add("输出目录", shorten(root, 48) + note)
+    db = st.get("langpack_db") or ""
+    if not db:
+        add("语言包库", "未配置")
+    elif not os.path.exists(db):
+        add("语言包库", "不存在：%s" % shorten(db, 48))
+    else:
+        add("语言包库", shorten(db, 48))
+    try:
+        os.makedirs(root, exist_ok=True)
+        probe = os.path.join(root, ".lqa_write_probe")
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("ok")
+        os.remove(probe)
+        add("输出可写", "是")
+    except Exception as e:
+        add("输出可写", "否：%s" % e)
+    free = disk_free(root)
+    add("磁盘剩余", human_size(free) if free is not None else "未知")
+    if db and os.path.exists(db):
+        try:
+            import sqlite3
+            con = sqlite3.connect(db)
+            n = con.execute("select count(*) from lp").fetchone()[0]
+            con.close()
+            add("语言包条目", "%d 条" % n)
+        except Exception as e:
+            add("语言包条目", "读取失败：%s" % e)
+
+    # 飞书回填依赖
+    tok, sheet, col = (st.get("feishu_token") or "", st.get("feishu_sheet") or "",
+                       st.get("feishu_col") or "")
+    cfg = "已填" if (tok and sheet and col) else "未填全（单张/批量插图不可用）"
+    try:
+        cli = shutil.which("lark-cli") or shutil.which("lark-cli.cmd")
+    except Exception:
+        cli = None
+    add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"))
+
+    # 其它组件
+    for mod, name in (("soundcard", "soundcard"), ("PIL", "Pillow"),
+                      ("numpy", "numpy"), ("win32clipboard", "pywin32")):
+        try:
+            m = __import__(mod)
+            add(name, getattr(m, "__version__", "") or "已安装")
+        except Exception:
+            add(name, "未安装")
+    return lines
 
 
 def make_icon():

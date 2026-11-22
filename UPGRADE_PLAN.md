@@ -64,7 +64,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-22 12:00）
+## 最近一次升级（2026-11-22 14:00）
+- 主题：环境自检。关于页新增「环境自检」卡片：「运行自检」在后台线程拉一份清单（版本/运行环境、ffmpeg 版本与 `h264_nvenc`/`libx264`、tesseract 版本与 `eng`/`chi_sim` 语言包、faster-whisper 版本与已下载模型、输出目录是否可写与磁盘剩余、语言包库条目数、飞书 token/sheet/列与 lark-cli、soundcard/Pillow/numpy/pywin32），「复制报告」直接把全文丢剪贴板，方便分发到新机器先看一遍。
+- 实现：`utils.self_check_report(st)`（只读，单项失败不影响其它项；中文按双宽对齐）；输出目录不存在时尝试创建并注明「已创建/无法创建」，再写探针文件验证可写后删掉。顺手清掉 i18n 里 `btn_copy_path` 的重复键。
+- 验证：本机报告 17 行 / 4.25s（含 faster-whisper 导入）——ffmpeg 8.1.1、编码器 h264_nvenc+libx264、tesseract 5.4.0 带 eng+chi_sim、模型 small/medium/large-v3、输出可写、磁盘 120.0GB、语言包 57559 条、飞书已填且 lark-cli 已装；探针文件已删；GUI 跑完自检文本框含 ffmpeg/飞书、占位符消失、复制报告剪贴板以「版本」开头；zh/en 键集合一致。
+
+## 上一批升级（2026-11-22 12:00）
 - 主题：单实例保护。`osutil.claim_single_instance()` 用命名互斥体（`Local\LQAStudio`，会话内唯一）标记已在运行；`main()` 开头先试拿，拿不到就 `activate_window(APP_NAME)` 把已有窗口提到前面（`FindWindowW` + `ShowWindow` + `SetForegroundWindow`），找不到才弹原生 `MessageBoxW` 提示后退出。开两个实例会：热键只有先来的能注册、后关的 settings.json 覆盖先关的、两路录制抢 CPU。
 - 附带：`--shot-once`（脚本/自动化调用）遇到已在运行时**不弹模态框**，直接退出。
 - 验证：子进程占住互斥体 → 另一进程 `claim` 返回 False；子进程退出后 → True；占住时跑 `main()` 0.00s 返回、未建任何窗口，先试 activate、失败才弹框；新进程正常启动（深/浅两套 `SMOKE_OK`）；同进程连调两次 `main()` 只建 1 个窗口；`--shot-once` + 已在运行 → 弹框 0 次、交互模式 → 1 次。
