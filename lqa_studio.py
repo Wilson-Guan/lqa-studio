@@ -1261,6 +1261,17 @@ class Studio:
             self.status(val)
         elif kind == "hotkey":
             self._on_hotkey(val)
+        elif kind == "audio_err":
+            # 录制中途出错（设备被拔/被独占）：已录部分已落盘，交给转写流水线
+            self._draw_rec_button(False)
+            self.lb_adev.configure(text=t("msg_audio_interrupted") % val)
+            self.status(t("status_rec_failed"))
+            self.toast.show(t("msg_audio_interrupted") % val, "err")
+            path = getattr(self, "cap_path", None)
+            if path and os.path.exists(path) and os.path.getsize(path) > 1024:
+                # 已录到的部分还有内容，才值得走一遍切段+转写
+                threading.Thread(target=self._audio_pipeline,
+                                 args=(path,), daemon=True).start()
         elif kind == "hotkeys":
             self._hotkeys_ok = val
             ok, total = val
@@ -1979,7 +1990,8 @@ class Studio:
         if self.cap and self.cap.capturing:
             return
         self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
-                                lambda t: self.q.put(("atime", t)))
+                                lambda t: self.q.put(("atime", t)),
+                                lambda m: self.q.put(("audio_err", m)))
         self.cap_path = unique_path(os.path.join(
             self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S")))
         sel = self.cb_adev.current()
@@ -1987,6 +1999,17 @@ class Studio:
         if sel and sel > 0 and hasattr(self, "_endpoints") and sel - 1 < len(self._endpoints):
             name = self._endpoints[sel - 1][1]
         dev = self.cap.start(self.cap_path, speaker_name=name)
+        if not dev:
+            # 设备不可用/被独占：别把异常扔进 tkinter 回调，给一句人话
+            reason = getattr(self.cap, "error", "") or ""
+            self.cap = None
+            self._draw_rec_button(False)
+            self.lb_adev.configure(text=t("msg_audio_no_device"))
+            self.status(t("status_rec_failed"))
+            self.toast.show(t("msg_audio_no_device"), "err")
+            if reason:
+                self._append(self.txt_a, t("msg_audio_err_reason") % reason)
+            return
         self._draw_rec_button(True)
         self.lb_adev.configure(text=dev)
         self.status("录音中")
