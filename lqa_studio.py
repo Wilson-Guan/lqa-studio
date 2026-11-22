@@ -567,6 +567,19 @@ class Studio:
         Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
 
+        c1c = Card(p, t("card_term_check"), t("hint_term_check"))
+        c1c.pack(fill="x", pady=(10, 0))
+        r2 = tk.Frame(c1c.inner, bg=T.surface)
+        r2.pack(fill="x")
+        self.var_term = tk.StringVar()
+        tk.Entry(r2, textvariable=self.var_term, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left",
+                 fill="x", expand=True, ipady=4)
+        Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=92,
+               icon=I_PLAY).pack(side="left", padx=(8, 0))
+        Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
+
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
         self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
@@ -610,6 +623,41 @@ class Studio:
             self.txt_lang.insert("end", "\n".join(lines))
         self.txt_lang.configure(state="disabled", fg=T.text)
         self.lb_lang_info.configure(text=t("msg_match_count") % len(rows))
+
+    def _do_term_check(self):
+        text = self.var_term.get().strip()
+        if not text:
+            self.toast.show(t("msg_term_empty"), "warn")
+            return
+        self.lb_lang_info.configure(text=t("msg_term_loading"))
+        threading.Thread(target=self._term_worker, args=(text,), daemon=True).start()
+
+    def _term_worker(self, text):
+        try:
+            import terminology
+            terms = terminology.load_terms()
+            res = terminology.check_terms(text, terms)
+            mark = {"一致": "✓", "可疑": "?", "非术语": "·"}
+            lines = []
+            for w, st, zh in res:
+                lines.append("%s [%s] %s%s" % (mark.get(st, st), st, w,
+                                               ("  ← " + zh) if zh else ""))
+            self.q.put(("log_lang", "\n".join(lines) or "(无匹配)"))
+            self.q.put(("status", t("msg_ready")))
+        except Exception as e:
+            self.q.put(("log_lang", "术语比对失败：%s" % e))
+
+    def _refresh_terms(self):
+        self.lb_lang_info.configure(text=t("msg_term_loading"))
+        threading.Thread(target=self._term_refresh_worker, daemon=True).start()
+
+    def _term_refresh_worker(self):
+        try:
+            import terminology
+            n = len(terminology.load_terms(force_refresh=True))
+            self.q.put(("toast", ("术语表已刷新：%d 条" % n, "ok")))
+        except Exception as e:
+            self.q.put(("toast", ("刷新失败：%s" % e, "err")))
 
     def _do_quotes_check(self):
         path = self.var_qpath.get().strip()
