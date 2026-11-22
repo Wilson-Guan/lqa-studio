@@ -2601,6 +2601,27 @@ def main():
             finally:
                 root.destroy()
         root.after(800, _smoke_win)
+    if "--smoke-video" in sys.argv:
+        def _smoke_video():
+            try:
+                app.start_video()
+
+                def _stop():
+                    try:
+                        app.stop_video()
+                        if os.path.exists(app.video_path):
+                            print("SMOKE_VIDEO_OK:", app.video_path, os.path.getsize(app.video_path))
+                        else:
+                            print("SMOKE_VIDEO_NO_FILE")
+                    except Exception as e:
+                        print("SMOKE_VIDEO_STOP_FAIL:", e)
+                    finally:
+                        root.destroy()
+                root.after(4000, _stop)
+            except Exception as e:
+                print("SMOKE_VIDEO_FAIL:", e)
+                root.destroy()
+        root.after(800, _smoke_video)
     root.mainloop()
 
 
