@@ -3,6 +3,8 @@ tmp/
 __pycache__/
 *.pyc
 captures/
+secrets.json
+settings.json
 build/
 dist/
 *.spec

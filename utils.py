@@ -24,6 +24,7 @@ else:
 APP_NAME = "LQA Studio"
 APP_VER = "1.7.12"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
+SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
 SR = 48000
@@ -31,7 +32,17 @@ SR16 = 16000          # decode_16k 的采样率；别拿 SR 换算 16k 音频的
 TK_SCALING_BASE = 1.2  # 本工具在 96 DPI 下的字体基准
 
 
+def _load_secrets():
+    """读本地敏感配置（飞书 token / 语言包路径等，不进 git）。"""
+    try:
+        with io.open(SECRETS_PATH, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
 def default_settings():
+    secrets = _load_secrets()
     return {
         "model": "medium",
         "lang": "en",
@@ -42,11 +53,10 @@ def default_settings():
         "fps": 30,
         "keep_raw_video": False,
         "video_audio": True,
-        "langpack_db": os.path.normpath(os.path.join(
-            HERE, "..", "..", "bot_1794293694328_6w9b2k", "workspace", "langpack", "langpack.db")),
-        "feishu_token": "Txj2sKJY3hnzExtP0HTcpei9npd",
-        "feishu_sheet": "dRvwfm",
-        "feishu_col": "I",
+        "langpack_db": secrets.get("langpack_db", ""),
+        "feishu_token": secrets.get("feishu_token", ""),
+        "feishu_sheet": secrets.get("feishu_sheet", ""),
+        "feishu_col": secrets.get("feishu_col", "I"),
         "beam_size": 5,
         "vad_filter": True,
         "win_w": 1000,
