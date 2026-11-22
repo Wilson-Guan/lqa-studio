@@ -25,6 +25,19 @@ def open_path(path):
         pass
 
 
+def reveal_in_folder(path):
+    """在文件管理器里定位这个文件（Windows 资源管理器、Mac Finder）。"""
+    try:
+        if IS_WIN:
+            subprocess.Popen(["explorer", "/select,%s" % os.path.normpath(path)])
+        elif IS_MAC:
+            subprocess.Popen(["open", "-R", path])
+        else:
+            open_path(os.path.dirname(path) or ".")
+    except Exception:
+        open_path(os.path.dirname(path) or ".")
+
+
 def virtual_screen():
     """虚拟桌面 (x, y, w, h)。"""
     if IS_WIN:

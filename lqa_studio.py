@@ -31,7 +31,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, make_icon, check_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
-                   dark_titlebar, round_rect, run_global_hotkeys, open_path)
+                   dark_titlebar, round_rect, run_global_hotkeys, open_path, reveal_in_folder)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
                    I_FOLDER, I_PLAY, I_STOP, I_SEARCH, I_HISTORY)
@@ -696,9 +696,43 @@ class Studio:
                                   activestyle="none", highlightthickness=0)
         self.lb_hist.pack(side="left", fill="both", expand=True)
         ThinScroll(c2.inner, self.lb_hist).pack(side="right", fill="y", padx=(6, 0))
+        self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
+        self.lb_hist.bind("<Return>", self._open_hist_selected)
         self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
+
+        arow = tk.Frame(c2.inner, bg=T.surface)
+        arow.pack(fill="x", pady=(10, 0))
+        self.lb_hist_sel = tk.Label(arow, text="", bg=T.surface, fg=T.dim2,
+                                    font=(T.f_num, 8), anchor="w")
+        self.lb_hist_sel.pack(side="left", fill="x", expand=True)
+        Button(arow, t("btn_open_dir"), "ghost", self._open_hist_dir, width=118,
+               height=30, icon=I_FOLDER).pack(side="right")
+        Button(arow, t("btn_open_file"), "ghost", self._open_hist_selected, width=96,
+               height=30).pack(side="right", padx=(8, 0))
+        Button(arow, t("btn_copy_path"), "ghost", self._copy_hist_path, width=96,
+               height=30).pack(side="right", padx=(8, 0))
+
         self._hist_paths = []
         self._do_history_search()
+
+    def _hist_selected_path(self, quiet=False):
+        sel = self.lb_hist.curselection()
+        if not sel:
+            if not quiet:
+                self.toast.show(t("msg_hist_select"), "warn")
+            return None
+        idx = sel[0]
+        if idx >= len(self._hist_paths):
+            return None
+        return self._hist_paths[idx]
+
+    def _hist_sel_changed(self, _=None):
+        path = self._hist_selected_path(quiet=True)
+        if not path:
+            self.lb_hist_sel.configure(text="")
+            return
+        mark = "" if os.path.exists(path) else "  " + t("hist_missing")
+        self.lb_hist_sel.configure(text=shorten(path, 72) + mark)
 
     def _do_history_search(self):
         q = self.var_hist.get().strip()
@@ -708,21 +742,41 @@ class Studio:
         for kind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
             klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(kind, kind)
-            self.lb_hist.insert("end", "%s  %s  %s  %s" % (klabel, when, human_size(size or 0), name))
+            gone = "" if os.path.exists(path) else "  " + t("hist_missing")
+            self.lb_hist.insert("end", "%s  %s  %s  %s%s" %
+                                (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
         self.lb_hist_info.configure(text=t("msg_match_count") % len(rows))
+        try:
+            self.lb_hist_sel.configure(text="")
+        except Exception:
+            pass
 
     def _open_hist_selected(self, e=None):
-        sel = self.lb_hist.curselection()
-        if not sel:
+        path = self._hist_selected_path()
+        if not path:
+            return "break" if e is not None else None
+        if os.path.exists(path):
+            open_path(path)
+        else:
+            self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
+        return "break" if e is not None else None
+
+    def _open_hist_dir(self):
+        path = self._hist_selected_path()
+        if not path:
             return
-        idx = sel[0]
-        if idx < len(self._hist_paths):
-            path = self._hist_paths[idx]
-            if os.path.exists(path):
-                open_path(path)
-            else:
-                self.toast.show(t("msg_audio_missing") % path, "err")
+        if not os.path.exists(path):
+            self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
+            return
+        reveal_in_folder(path)
+
+    def _copy_hist_path(self):
+        path = self._hist_selected_path()
+        if not path:
+            return
+        self.toast.show(t("msg_path_copied"),
+                        "ok" if copy_text(path) else "err")
 
     # ---------- 设置页 ----------
     def _page_settings(self):
