@@ -30,6 +30,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
+                   download_release, apply_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    self_check_report,
                    dark_titlebar, round_rect, run_global_hotkeys, open_path,
@@ -101,6 +102,10 @@ class Studio:
             pass
         try:
             threading.Thread(target=self._list_endpoints, daemon=True).start()
+        except Exception:
+            pass
+        try:
+            threading.Thread(target=self._check_update, daemon=True).start()
         except Exception:
             pass
         self.root.after(300, self._load_gallery)
@@ -949,6 +954,11 @@ class Studio:
                  font=(T.f_ui, 13, "bold")).pack(anchor="w")
         tk.Label(info, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(anchor="w", pady=(2, 10))
+        urow = tk.Frame(info, bg=T.surface)
+        urow.pack(fill="x", pady=(0, 4))
+        Button(urow, t("btn_check_update"), "ghost", self._do_update, width=110, height=28).pack(side="left")
+        self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_update.pack(side="left", padx=8)
         for line in self._deps():
             tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
                      font=(T.f_num, 8)).pack(anchor="w")
@@ -1121,6 +1131,46 @@ class Studio:
         self.cb_adev["values"] = names
         self.cb_adev.current(0)
 
+    def _check_update(self):
+        r = check_update(APP_VER)
+        if r:
+            self.q.put(("update", r))
+
+    def _show_update(self, latest, html):
+        self._update = (latest, html)
+        self.toast.show(t("msg_update_available") % latest, "ok")
+        self.status(t("msg_update_available") % latest)
+
+    def _do_update(self):
+        self.status(t("msg_checking_update"))
+        threading.Thread(target=self._update_worker, daemon=True).start()
+
+    def _update_worker(self):
+        r = check_update(APP_VER)
+        if not r:
+            self.q.put(("toast", (t("msg_up_to_date"), "ok")))
+            self.q.put(("status", t("msg_ready")))
+            return
+        latest, html = r
+        zip_path = os.path.join(HERE, "_update.zip")
+        self.q.put(("status", t("msg_downloading") % latest))
+        ok, res = download_release(latest, zip_path)
+        if not ok:
+            self.q.put(("toast", (t("msg_download_fail") % res, "err")))
+            self.q.put(("status", t("msg_ready")))
+            return
+        self.q.put(("status", t("msg_applying")))
+        ok, bat = apply_update(zip_path, HERE)
+        if not ok:
+            self.q.put(("toast", (t("msg_apply_fail") % bat, "err")))
+            self.q.put(("status", t("msg_ready")))
+            return
+        try:
+            subprocess.Popen(["cmd", "/c", bat])
+            self.root.destroy()
+        except Exception as e:
+            self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
+
     # ---------- 通用 ----------
     def status(self, s):
         self.lb_status.configure(text=s)
@@ -1179,6 +1229,8 @@ class Studio:
             self._set_progress(*val)
         elif kind == "endpoints":
             self._set_endpoints(val)
+        elif kind == "update":
+            self._show_update(*val)
         elif kind == "ocr":
             self.txt_ocr.configure(state="normal")
             self.txt_ocr.delete("1.0", "end")

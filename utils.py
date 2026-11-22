@@ -157,6 +157,81 @@ def check_update(current_ver, repo="xindong/lqa-studio"):
     return None
 
 
+def _gh_token():
+    import subprocess as _sp
+    try:
+        return _sp.run(["gh", "auth", "token"], capture_output=True,
+                       text=True, timeout=5).stdout.strip()
+    except Exception:
+        return ""
+
+
+def download_release(tag, dest, repo="xindong/lqa-studio"):
+    """下载 release 的 zip 资产到 dest。返回 (True, dest) 或 (False, 错误)。"""
+    import json as _json
+    import urllib.request
+    token = _gh_token()
+    try:
+        api = "https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag)
+        h1 = {"User-Agent": "LQA-Studio"}
+        if token:
+            h1["Authorization"] = "token " + token
+        req = urllib.request.Request(api, headers=h1)
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = _json.loads(r.read().decode("utf-8"))
+        zip_url = None
+        for a in data.get("assets", []):
+            if a.get("name", "").lower().endswith(".zip"):
+                zip_url = a.get("url")
+                break
+        if not zip_url:
+            return False, "release 没有 zip 资产"
+        h2 = {"User-Agent": "LQA-Studio", "Accept": "application/octet-stream"}
+        if token:
+            h2["Authorization"] = "token " + token
+        req = urllib.request.Request(zip_url, headers=h2)
+        with urllib.request.urlopen(req, timeout=1200) as r:
+            data = r.read()
+        with open(dest, "wb") as fh:
+            fh.write(data)
+        return True, dest
+    except Exception as e:
+        return False, str(e)
+
+
+def apply_update(zip_path, app_dir):
+    """解压 zip，生成 update.bat（退出旧进程→替换→重启）。返回 (True, bat) 或 (False, 错误)。"""
+    import shutil as _shutil
+    import zipfile as _zipfile
+    try:
+        tmp = os.path.join(os.path.dirname(zip_path), "_update_tmp")
+        if os.path.isdir(tmp):
+            _shutil.rmtree(tmp, ignore_errors=True)
+        with _zipfile.ZipFile(zip_path) as z:
+            z.extractall(tmp)
+        new_dir = tmp
+        for root, _dirs, files in os.walk(tmp):
+            if "LQA Studio.exe" in files:
+                new_dir = root
+                break
+        bat = os.path.join(tmp, "_update.bat")
+        lines = [
+            "@echo off",
+            "chcp 65001 >nul",
+            "timeout /t 2 /nobreak >nul",
+            'rd /s /q "%s\\_internal" 2>nul' % app_dir,
+            'del /q "%s\\LQA Studio.exe" 2>nul' % app_dir,
+            'xcopy /e /y /q "%s\\*" "%s\\" >nul' % (new_dir, app_dir),
+            'start "" "%s\\LQA Studio.exe"' % app_dir,
+            'del "%%~f0"',
+        ]
+        with open(bat, "w", encoding="utf-8") as fh:
+            fh.write("\r\n".join(lines))
+        return True, bat
+    except Exception as e:
+        return False, str(e)
+
+
 def system_dpi():
     """系统 DPI（96 = 100% 缩放）。取不到就当 96，不让界面死在探测上。"""
     try:
