@@ -661,12 +661,10 @@ class Studio:
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
         self.var_lang = tk.StringVar()
-        ent = tk.Entry(row, textvariable=self.var_lang, bg=T.surface2, fg=T.text,
-                       insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 10),
-                       highlightthickness=1, highlightbackground=T.border,
-                       highlightcolor=T.accent)
-        ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
-        ent.bind("<Return>", lambda e: self._do_lang_search())
+        self.cb_lang_q = ttk.Combobox(row, textvariable=self.var_lang,
+                                      values=self.st.get("lang_search_history", []), width=30)
+        self.cb_lang_q.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        self.cb_lang_q.bind("<Return>", lambda e: self._do_lang_search())
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88,
                icon=I_SEARCH).pack(side="left")
         self.lb_lang_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
@@ -726,6 +724,13 @@ class Studio:
         if not q:
             self.toast.show("先输入关键词", "warn")
             return
+        hist = self.st.get("lang_search_history", [])
+        if q not in hist:
+            hist.insert(0, q)
+            hist = hist[:10]
+            self.st["lang_search_history"] = hist
+            self.cb_lang_q["values"] = hist
+            save_settings(self.st)
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
