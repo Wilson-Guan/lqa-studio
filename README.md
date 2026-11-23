@@ -8,12 +8,13 @@
 
 | 页 | 能力 |
 | --- | --- |
-| 截图 | 全屏 / 区域 / 3 秒延时，历史画廊，OCR 判读，OCR 匹配语言包 + 词级 diff，飞书单张/批量插图 |
-| 录音 | WASAPI loopback 端点选择，电平条，停止自动切段转写，复制 / 导出 CSV |
+| 截图 | 全屏 / 区域 / 3 秒延时，历史画廊，OCR 判读，OCR 匹配语言包 + 词级 diff，自动水印（时间戳·模块名），判读圈注 + 手动画框，飞书单张/批量插图 |
+| 录音 | WASAPI loopback 端点选择，电平条，停止自动切段转写，最近录音列表（重放/重新转写），复制 / 导出 CSV |
 | 录屏 | gdigrab + NVENC（自动回退 CPU），多屏抓取区域，同步抓声合流，质量档位 |
 | 转写 | 粘贴 / 批量转写，实时进度 + 逐段输出，可编辑纠错 + 播放，可中途停止 |
-| 语言包 | langpack.db 中英搜索，语录体检（录音→切段→转写→匹配） |
-| 历史 | 产物索引搜索（可搜内容），双击打开文件 |
+| 语言包 | langpack.db 中英搜索，语录体检（录音→切段→转写→匹配），术语比对 + 全量扫描（导出 CSV） |
+| 历史 | 产物索引搜索（可搜内容），统计面板（数量 + 占用空间），双击打开文件 |
+| 设置 / 关于 | 主题、语种、目录、飞书配置；环境体检结论 + 依赖自检 + 检查更新 |
 
 ## 依赖
 
@@ -68,16 +69,30 @@ python -m PyInstaller --noconfirm --windowed --name "LQA Studio" --log-level WAR
 ```
 lqa_studio.py   主应用（Studio 类 + main）
 theme.py        配色与图标（深/浅双主题）
-utils.py        常量 / 设置 / 工具函数 / 全局热键
+utils.py        常量 / 设置 / 工具函数 / 自检 / 更新 / 全局热键
 widgets.py      自绘控件（按钮/导航/电平条/开关/滚动条/进度条/卡片/提示）
 audio.py        WASAPI loopback 录音后端
+osutil.py       平台抽象层（Windows 原生 / macOS Quartz+avfoundation）
 i18n.py         中英日韩四语资源与切换
-index.py        产物历史索引（SQLite）
+index.py        产物历史索引（SQLite，含统计）
+annotate.py     截图标注（自动水印 / 判读圈注 / 手动画框）
+terminology.py  术语表比对（飞书 TB 拉取缓存 + 全量扫描）
+build.py        一键打包脚本
+tests/          pytest 单元测试
 captures/
   screenshots/  截图
   videos/       录屏
   audio/        录音
 ```
+
+## 开发
+
+```bash
+python -m pytest tests/ -q   # 核心纯函数单元测试
+python -m py_compile lqa_studio.py  # 快速语法校验
+```
+
+自动更新：程序启动后台检查 GitHub Release（私有仓库用 gh token），关于页「检查更新」下载 zip 并生成替换脚本重启。发版：打 `v*` tag 推送即触发 GitHub Actions 自动打包 + 发 Release。
 
 ## 配置
 
