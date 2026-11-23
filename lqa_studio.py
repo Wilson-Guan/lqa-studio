@@ -311,6 +311,7 @@ class Studio:
         self.btn_ann_mode = Button(self.ocr_bar, t("btn_annotate_mode"), "ghost",
                                    self._toggle_annotate_mode, width=96, height=30)
         self.btn_ann_mode.pack(side="left", padx=8)
+        Button(self.ocr_bar, "导出匹配 CSV", "ghost", self._export_match_csv, width=104, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -757,6 +758,23 @@ class Studio:
                 for idx, en, sus in results:
                     for word, zh in sus:
                         w.writerow([idx, en, word, zh])
+            self.toast.show("已导出：%s" % path, "ok")
+        except Exception as e:
+            self.toast.show("导出失败：%s" % e, "err")
+
+    def _export_match_csv(self):
+        results = getattr(self, "_match_results", None)
+        if not results:
+            self.toast.show("先跑一次「匹配语言包」", "warn")
+            return
+        path = os.path.join(HERE, "match_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["OCR文本", "idx", "en", "得分", "术语可疑"])
+                for line, idx, en, sc, term_bad in results:
+                    w.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
             self.toast.show("已导出：%s" % path, "ok")
         except Exception as e:
             self.toast.show("导出失败：%s" % e, "err")
@@ -1432,6 +1450,8 @@ class Studio:
             self._append(self.txt_lang, val)
         elif kind == "scan_done":
             self._scan_results = val
+        elif kind == "match_done":
+            self._match_results = val
         elif kind == "status":
             self.status(val)
         elif kind == "hotkey":
@@ -1924,6 +1944,7 @@ class Studio:
             except Exception:
                 terms = {}
             out = []
+            results = []
             for line in lines:
                 nl = normalize_quotes(line)
                 if not nl:
@@ -1936,6 +1957,7 @@ class Studio:
                     pool.append((idx, en, n))
                 if not pool:
                     out.append("%s  =>  （无匹配）" % line)
+                    results.append((line, "", "", 0.0, []))
                     continue
                 best = None
                 for idx, en, n in pool:
@@ -1951,9 +1973,12 @@ class Studio:
                     if term_bad:
                         suffix = "\n        术语可疑: %s" % "、".join(term_bad[:5])
                     out.append("%s  =>  [%.2f] %s | %s%s" % (line, best[0], best[1], best[2], suffix))
+                    results.append((line, best[1], best[2], best[0], term_bad))
                 else:
                     out.append("%s  =>  （无匹配）" % line)
+                    results.append((line, "", "", 0.0, []))
             self.q.put(("ocr", "\n".join(out)))
+            self.q.put(("match_done", results))
             self.q.put(("status", t("msg_match_done")))
             self.q.put(("toast", ("匹配完成", "ok")))
         except Exception as e:
