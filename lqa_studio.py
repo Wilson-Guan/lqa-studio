@@ -312,6 +312,7 @@ class Studio:
                                    self._toggle_annotate_mode, width=96, height=30)
         self.btn_ann_mode.pack(side="left", padx=8)
         Button(self.ocr_bar, "导出匹配 CSV", "ghost", self._export_match_csv, width=104, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -1867,6 +1868,14 @@ class Studio:
         self.status("判读圈注中…")
         threading.Thread(target=self._annotate_worker, args=(path,), daemon=True).start()
 
+    def _do_full_check(self):
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show("先点一张截图", "warn")
+            return
+        self._auto_match_after_ocr = True
+        self._do_ocr()
+
     def _annotate_worker(self, path):
         try:
             import annotate
@@ -1963,6 +1972,12 @@ class Studio:
             else:
                 self.q.put(("ocr", text))
                 history.update_text(path, text)
+                if getattr(self, "_auto_match_after_ocr", False):
+                    self._auto_match_after_ocr = False
+                    db = self.st.get("langpack_db", "")
+                    if db and os.path.exists(db):
+                        self.q.put(("status", "匹配语言包中…"))
+                        self._ocr_match_worker(text, db)
         except Exception as e:
             self.q.put(("ocr", t("msg_ocr_fail") % e))
 
