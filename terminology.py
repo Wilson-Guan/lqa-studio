@@ -91,3 +91,56 @@ def check_terms(text, terms=None):
                     break
         out.append((w, "可疑" if zh else "非术语", zh))
     return out
+
+
+def _words(s):
+    return frozenset(w for w in s.lower().split() if w not in STOPWORDS and len(w) >= 3)
+
+
+def scan_all_terms(terms=None, db_path=None, progress=None):
+    """全量扫描语言包 en 列，返回可疑术语条目 [(idx, en, [(词, 对应中文)])]。
+    可疑 = 大写短语与某标准译法词级重叠 ≥2 但不完全相同。progress 可选回调。"""
+    import sqlite3
+    from utils import HERE
+    if terms is None:
+        terms = load_terms()
+    en_std = {}
+    en_words = {}
+    for zh, en in terms.items():
+        low = en.lower()
+        en_std[low] = zh
+        ws = _words(low)
+        if len(ws) >= 2:
+            en_words[low] = (zh, ws)
+    db = db_path or os.path.join(HERE, "langpack.db")
+    con = sqlite3.connect(db)
+    rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
+    con.close()
+    results = []
+    total = len(rows)
+    for i, (idx, en) in enumerate(rows):
+        words = re.findall(r"\b[A-Z][A-Za-z0-9']*(?:[- ][A-Z][A-Za-z0-9']*)*\b", en)
+        suspicious = []
+        seen = set()
+        for w in words:
+            low = w.lower()
+            if low in seen or low in STOPWORDS or len(low) < 4:
+                continue
+            seen.add(low)
+            if low in en_std:
+                continue
+            ws = _words(low)
+            if len(ws) < 2:
+                continue
+            zh = ""
+            for e, (z, ew) in en_words.items():
+                if ws != ew and len(ws & ew) >= 2:
+                    zh = z
+                    break
+            if zh:
+                suspicious.append((w, zh))
+        if suspicious:
+            results.append((idx, en, suspicious))
+        if progress and (i + 1) % 2000 == 0:
+            progress(i + 1, total)
+    return results

@@ -585,6 +585,7 @@ class Studio:
         Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
+        Button(r2, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="left", padx=(8, 0))
 
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
@@ -664,6 +665,34 @@ class Studio:
             self.q.put(("toast", ("术语表已刷新：%d 条" % n, "ok")))
         except Exception as e:
             self.q.put(("toast", ("刷新失败：%s" % e, "err")))
+
+    def _do_scan_all(self):
+        self.lb_lang_info.configure(text=t("msg_term_loading"))
+        threading.Thread(target=self._scan_worker, daemon=True).start()
+
+    def _scan_worker(self):
+        try:
+            import terminology
+            db = self.st.get("langpack_db", "")
+            if not db or not os.path.exists(db):
+                self.q.put(("toast", (t("msg_no_langdb"), "err")))
+                return
+            terms = terminology.load_terms()
+            self.q.put(("log_lang", "全量扫描中（%d 条术语）…" % len(terms)))
+
+            def prog(a, b):
+                self.q.put(("status", t("msg_scan_progress") % (a, b)))
+            results = terminology.scan_all_terms(terms, db, progress=prog)
+            lines = []
+            for idx, en, sus in results:
+                s = "、".join("%s→%s" % (w, z) for w, z in sus)
+                lines.append("%s | %s | 可疑: %s" % (idx, en[:70], s))
+            self.q.put(("log_lang", "\n".join(lines) or "(无可疑条目)"))
+            self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
+            self.q.put(("status", t("msg_ready")))
+        except Exception as e:
+            self.q.put(("log_lang", "全量扫描失败：%s" % e))
+            self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
 
     def _do_quotes_check(self):
         path = self.var_qpath.get().strip()
