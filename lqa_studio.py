@@ -301,6 +301,7 @@ class Studio:
         self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
+        self.shot_prev.bind("<Double-Button-1>", self._zoom_shot)
 
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
         self.gal_frame.pack(fill="x", pady=(10, 0))
@@ -2033,6 +2034,30 @@ class Studio:
         self._annotate_mode = not getattr(self, "_annotate_mode", False)
         self.shot_prev.configure(cursor="crosshair" if self._annotate_mode else "arrow")
         self.toast.show(t("msg_annotate_on") if self._annotate_mode else t("msg_annotate_off"), "ok")
+
+    def _zoom_shot(self, e=None):
+        if getattr(self, "_annotate_mode", False):
+            return
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            return
+        try:
+            from PIL import Image, ImageTk
+            im = Image.open(path)
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            im.thumbnail((int(sw * 0.9), int(sh * 0.9)))
+            top = tk.Toplevel(self.root)
+            top.title(os.path.basename(path))
+            top.configure(bg="black")
+            tkimg = ImageTk.PhotoImage(im)
+            lb = tk.Label(top, image=tkimg, bg="black")
+            lb.image = tkimg
+            lb.pack(fill="both", expand=True)
+            top.bind("<Escape>", lambda e: top.destroy())
+            top.bind("<Double-Button-1>", lambda e: top.destroy())
+            top.focus_set()
+        except Exception as ex:
+            self.toast.show("放大失败：%s" % ex, "err")
 
     def _annotate_press(self, e):
         if not getattr(self, "_annotate_mode", False):
