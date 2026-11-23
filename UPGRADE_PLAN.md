@@ -14,6 +14,7 @@
 - 自动更新替换脚本端到端测试（隔离目录验证 bat 替换）
 - README 更新 + v1.8.0 release（zip 113MB）
 - CI/CD：GitHub Actions workflow 已写（push tag 自动打包发 release），但本机 gh token 缺 workflow scope 推不上去，待 `gh auth refresh -h github.com -s workflow` 授权
+- 追加（后半段）：OCR 匹配导出 CSV、设置导入导出（脱敏）、录音切段灵敏度设置、README/蓝图完善、v1.8.1 release（zip 113MB，python zipfile 打包）
 
 ## 已完成（34 个功能/界面主题 + 2 个 bug 修复）
 
