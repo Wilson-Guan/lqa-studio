@@ -214,6 +214,7 @@ class Studio:
 
         self._page_shot()
         self._page_audio()
+        self._load_audio_list()
         self._page_screen()
         self._page_text()
         self._page_lang()
@@ -361,6 +362,17 @@ class Studio:
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
 
+        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.fg, bd=0, relief="flat",
+                                     highlightthickness=0, selectbackground=T.accent,
+                                     selectforeground="#FFFFFF", font=(T.f_ui, 9), height=7,
+                                     activestyle="none")
+        self.audio_list.pack(fill="x", pady=(16, 0))
+        self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        abtn = tk.Frame(left.inner, bg=T.surface)
+        abtn.pack(fill="x", pady=(8, 0))
+        Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
+        Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
+
         right = Card(p, t("card_transcript"), t("hint_transcript"))
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
         wrap = tk.Frame(right.inner, bg=T.surface)
@@ -388,6 +400,43 @@ class Studio:
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
+
+    def _load_audio_list(self):
+        files = []
+        try:
+            for fn in os.listdir(self.out_audio):
+                if fn.lower().endswith(".wav"):
+                    p = os.path.join(self.out_audio, fn)
+                    files.append((os.path.getmtime(p), fn, p))
+        except Exception:
+            pass
+        files.sort(reverse=True)
+        files = files[:10]
+        self._audio_paths = [p for _, _, p in files]
+        self.audio_list.delete(0, "end")
+        for _, fn, _ in files:
+            self.audio_list.insert("end", fn)
+        if files:
+            self.audio_list.selection_set(0)
+
+    def _open_selected_audio(self):
+        sel = self.audio_list.curselection()
+        if not sel or not getattr(self, "_audio_paths", []):
+            return
+        open_path(self._audio_paths[sel[0]])
+
+    def _retranscribe_selected(self):
+        sel = self.audio_list.curselection()
+        if not sel or not getattr(self, "_audio_paths", []):
+            self.toast.show("先选一条录音", "warn")
+            return
+        path = self._audio_paths[sel[0]]
+        self.status("重新转写中…")
+        self.txt_a.configure(state="normal")
+        self.txt_a.delete("1.0", "end")
+        self.txt_a.configure(state="disabled")
+        threading.Thread(target=self._transcribe, args=(path, "log_a"),
+                         kwargs={"cancel": threading.Event()}, daemon=True).start()
 
     def _rec_hover(self, v):
         self._rec_hovered = v
@@ -2185,6 +2234,7 @@ class Studio:
         self._draw_rec_button(False)
         self.status("已停止")
         self.lb_adev.configure(text="处理中…")
+        self._load_audio_list()
         threading.Thread(target=self._audio_pipeline, args=(path,), daemon=True).start()
 
     def _audio_pipeline(self, path):
