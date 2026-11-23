@@ -516,7 +516,7 @@ class Studio:
         self.cb_res.pack(side="left", padx=(8, 18))
         self.cb_res.bind("<<ComboboxSelected>>", lambda e: self._pick_custom_res())
         tk.Label(row, text=t("label_fps"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
-        self.cb_fps = ttk.Combobox(row, values=["30", "60"], state="readonly", width=6)
+        self.cb_fps = ttk.Combobox(row, values=["15", "24", "25", "30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
         self.cb_fps.pack(side="left", padx=(8, 18))
         self.sw_va = Switch(row, self.st.get("video_audio", True), bg=T.surface)
