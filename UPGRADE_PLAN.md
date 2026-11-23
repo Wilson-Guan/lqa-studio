@@ -1,6 +1,19 @@
 # LQA Studio 升级蓝图
 
-基线 v1.0.0（1319 行单文件四页）→ 现 v1.7.18（七页 + 判读自动化 + 飞书回填 + 多屏/按窗口录屏 + 四语言 + 浅色主题 + 本地历史索引，74 个 commit）。每个主题独立 commit、每步 py_compile 验证、不碰系统环境、不删用户文件（只清刚生成的中间产物）。
+基线 v1.0.0（1319 行单文件四页）→ 现 v1.8.0（七页 + 判读自动化 + 飞书回填 + 多屏/按窗口录屏 + 四语言 + 浅色主题 + 本地历史索引 + 截图标注 + 术语全量扫描，86 个 commit）。每个主题独立 commit、每步 py_compile 验证、不碰系统环境、不删用户文件（只清刚生成的中间产物）。
+
+## 最近一轮（2026-11-23 夜，自主循环）
+- 术语表全量扫描：语言包 en 列整体跑术语比对，词级重叠判定（多词/介词短语整体匹配），出全量候选 + 导出 CSV
+- 单元测试：pytest 10 项（word_diff/score_quotes/segment_quotes/check_terms/scan_all_terms/human_size/apply_update 替换脚本）
+- 截图标注自动化三层：底部元数据水印（开关+模块名）、判读圈注（OCR 术语比对标可疑行画红框）、手动画框（标注模式拖拽圈问题点）
+- 全局异常捕获 + 崩溃日志（logs/error.log + 弹窗提示）
+- 录音历史列表（最近 10 条，重放/重新转写）
+- 历史页统计面板（数量 + 占用空间）
+- 环境体检结论行（关于页顶部「环境就绪/缺依赖」）
+- i18n 补全 ja/ko 157 个缺失 key
+- 自动更新替换脚本端到端测试（隔离目录验证 bat 替换）
+- README 更新 + v1.8.0 release（zip 113MB）
+- CI/CD：GitHub Actions workflow 已写（push tag 自动打包发 release），但本机 gh token 缺 workflow scope 推不上去，待 `gh auth refresh -h github.com -s workflow` 授权
 
 ## 已完成（34 个功能/界面主题 + 2 个 bug 修复）
 
