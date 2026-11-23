@@ -2599,7 +2599,11 @@ class Studio:
     def _audio_pipeline(self, path):
         try:
             w = wave.open(path)
-            data = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels())
+            ch = w.getnchannels()
+            rate = w.getframerate() or SR
+            nf = w.getnframes()
+            self.q.put(("log_a", "采样率 %dHz · %d 声道 · %.1fs" % (rate, ch, nf / rate)))
+            data = np.frombuffer(w.readframes(nf), dtype="<i2").reshape(-1, ch)
             mono = data.mean(axis=1) / 32768.0
             secs = int(len(mono) / SR)
             rms = [float(np.sqrt((mono[i * SR:(i + 1) * SR] ** 2).mean())) for i in range(secs)]
