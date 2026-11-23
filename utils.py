@@ -22,7 +22,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.7.17"
+APP_VER = "1.7.18"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -130,11 +130,24 @@ def _ver_tuple(v):
         return (0,)
 
 
-def check_update(current_ver, repo="xindong/lqa-studio"):
-    """检查 GitHub 最新 release，返回 (latest_tag, html_url) 或 None。"""
+DEFAULT_UPDATE_REPO = "xindong/lqa-studio"
+
+
+def check_update(current_ver, repo=None):
+    """查 GitHub 最新 release。
+
+    返回 {"ok", "latest", "url", "newer", "error"}。ok=False 表示**根本没查成**
+    （网络不通、仓库不存在、没有 release），不能当成「已是最新」——这两件事
+    对用户是完全不同的结论，以前都被揉成一个 None。
+    """
     import json as _json
     import subprocess as _sp
     import urllib.request
+    out = {"ok": False, "latest": "", "url": "", "newer": False, "error": ""}
+    repo = (repo or DEFAULT_UPDATE_REPO or "").strip().strip("/")
+    if not repo:
+        out["error"] = "no repo"
+        return out
     try:
         url = "https://api.github.com/repos/%s/releases/latest" % repo
         headers = {"User-Agent": "LQA-Studio"}
@@ -149,12 +162,11 @@ def check_update(current_ver, repo="xindong/lqa-studio"):
         with urllib.request.urlopen(req, timeout=10) as r:
             data = _json.loads(r.read().decode("utf-8"))
         latest = data.get("tag_name", "")
-        html = data.get("html_url", "")
-        if latest and _ver_tuple(latest) > _ver_tuple(current_ver):
-            return latest, html
-    except Exception:
-        pass
-    return None
+        out.update(ok=True, latest=latest, url=data.get("html_url", ""),
+                   newer=bool(latest and _ver_tuple(latest) > _ver_tuple(current_ver)))
+    except Exception as e:
+        out["error"] = str(e) or e.__class__.__name__
+    return out
 
 
 def _gh_token():

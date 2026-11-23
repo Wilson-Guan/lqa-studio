@@ -1201,9 +1201,9 @@ class Studio:
         threading.Thread(target=self._list_endpoints, daemon=True).start()
 
     def _check_update(self):
-        r = check_update(APP_VER)
-        if r:
-            self.q.put(("update", r))
+        r = check_update(APP_VER, self.st.get("update_repo") or None)
+        if r.get("ok") and r.get("newer"):
+            self.q.put(("update", (r["latest"], r["url"])))
 
     def _show_update(self, latest, html):
         self._update = (latest, html)
@@ -1215,12 +1215,18 @@ class Studio:
         threading.Thread(target=self._update_worker, daemon=True).start()
 
     def _update_worker(self):
-        r = check_update(APP_VER)
-        if not r:
+        r = check_update(APP_VER, self.st.get("update_repo") or None)
+        if not r.get("ok"):
+            # 查不到 ≠ 已是最新：把原因说出来，否则用户会以为检查过了
+            why = r.get("error") or "?"
+            self.q.put(("toast", (t("msg_update_fail_reason") % why, "err")))
+            self.q.put(("status", t("msg_update_fail")))
+            return
+        if not r.get("newer"):
             self.q.put(("toast", (t("msg_up_to_date"), "ok")))
             self.q.put(("status", t("msg_ready")))
             return
-        latest, html = r
+        latest, html = r["latest"], r["url"]
         zip_path = os.path.join(HERE, "_update.zip")
         self.q.put(("status", t("msg_downloading") % latest))
         ok, res = download_release(latest, zip_path)
