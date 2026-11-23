@@ -92,3 +92,17 @@ def count():
         return n
     except Exception:
         return 0
+
+
+def stats():
+    """返回 ({kind: (条数, 总字节)}, (总条数, 总字节))。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        rows = con.execute(
+            "SELECT kind, COUNT(*), COALESCE(SUM(size),0) FROM items GROUP BY kind").fetchall()
+        total = con.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM items").fetchone()
+        con.close()
+        return {kind: (n, sz) for kind, n, sz in rows}, tuple(total)
+    except Exception:
+        return {}, (0, 0)

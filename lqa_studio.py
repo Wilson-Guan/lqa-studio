@@ -863,6 +863,12 @@ class Studio:
                                      font=(T.f_ui, 8))
         self.lb_hist_info.pack(anchor="w", pady=(8, 0))
 
+        cstat = Card(p, t("card_stats"))
+        cstat.pack(fill="x", pady=(10, 0))
+        self.lb_hist_stats = tk.Label(cstat.inner, text="", bg=T.surface, fg=T.dim,
+                                      font=(T.f_ui, 9), anchor="w")
+        self.lb_hist_stats.pack(fill="x")
+
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
         self.lb_hist = tk.Listbox(c2.inner, bg=T.surface2, fg=T.text, bd=0,
@@ -888,7 +894,19 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
 
         self._hist_paths = []
+        self._refresh_hist_stats()
         self._do_history_search()
+
+    def _refresh_hist_stats(self):
+        try:
+            d, total = history.stats()
+            names = {"shot": t("nav_shot"), "audio": t("nav_audio"),
+                     "screen": t("nav_screen"), "video": t("nav_screen")}
+            parts = ["%s %d" % (names.get(k, k), n) for k, (n, _sz) in sorted(d.items())]
+            self.lb_hist_stats.configure(
+                text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—"))
+        except Exception:
+            pass
 
     def _hist_selected_path(self, quiet=False):
         sel = self.lb_hist.curselection()
