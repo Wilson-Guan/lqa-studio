@@ -1722,10 +1722,21 @@ class Studio:
                               cursor="hand2")
                 lb.pack(side="left", padx=3)
                 lb.bind("<Button-1>", lambda e, path=p: self._show_gal(path))
+                lb.bind("<Button-3>", lambda e, path=p: self._gal_menu(e, path))
             except Exception:
                 continue
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
+
+    def _gal_menu(self, e, path):
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
+        menu.add_command(label=t("btn_copy_path"), command=lambda: copy_text(path))
+        menu.add_command(label=t("btn_open_dir"), command=lambda: reveal_in_folder(path))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
 
     def _show_gal(self, path):
         self._gal_cur = path
