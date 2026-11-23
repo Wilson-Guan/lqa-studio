@@ -660,6 +660,9 @@ class Studio:
         tk.Entry(r, textvariable=self.var_qprefix, width=10, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", ipady=4)
+        self.cb_q_lang = ttk.Combobox(r, values=["en", "zh", "auto"], state="readonly", width=6)
+        self.cb_q_lang.set("en")
+        self.cb_q_lang.pack(side="left", padx=(8, 0))
         Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
 
@@ -879,6 +882,7 @@ class Studio:
     def _do_quotes_check(self):
         path = self.var_qpath.get().strip()
         prefix = self.var_qprefix.get().strip()
+        lang = self.cb_q_lang.get()
         if not path or not prefix:
             self.toast.show("填录音路径和前缀", "warn")
             return
@@ -890,9 +894,9 @@ class Studio:
             self.toast.show(t("msg_no_langdb"), "err")
             return
         self.lb_lang_info.configure(text="语录体检中…")
-        threading.Thread(target=self._quotes_worker, args=(path, prefix, db), daemon=True).start()
+        threading.Thread(target=self._quotes_worker, args=(path, prefix, db, lang), daemon=True).start()
 
-    def _quotes_worker(self, path, prefix, db):
+    def _quotes_worker(self, path, prefix, db, lang):
         try:
             audio = decode_16k(path)
             if not len(audio):
@@ -920,7 +924,7 @@ class Studio:
                     continue
                 peak = float(np.abs(clip).max()) or 1.0
                 clip = clip / peak * 0.9
-                out, _ = m.transcribe(clip, language="en", beam_size=8, vad_filter=False,
+                out, _ = m.transcribe(clip, language=lang, beam_size=8, vad_filter=False,
                                       condition_on_previous_text=False, temperature=0.0)
                 text = " ".join(x.text.strip() for x in out).strip()
                 n = normalize_quotes(text)
