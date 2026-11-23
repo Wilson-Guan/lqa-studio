@@ -1044,6 +1044,16 @@ class Studio:
         tk.Label(r4, text="VAD 滤静音", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
+        r5 = tk.Frame(c1.inner, bg=T.surface)
+        r5.pack(fill="x", pady=3)
+        tk.Label(r5, text=t("label_seg_sens"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_seg = ttk.Combobox(r5, values=["low", "mid", "high"], state="readonly", width=10)
+        self.cb_seg.set(self.st.get("seg_sens", "mid"))
+        self.cb_seg.pack(side="left", padx=8)
+        tk.Label(r5, text=t("hint_seg_sens"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
@@ -2386,7 +2396,9 @@ class Studio:
             cut = path
             if rms:
                 floor = float(np.percentile(rms, 25))
-                thr = max(floor * 1.6, 0.012)
+                sens = {"high": 1.3, "mid": 1.6, "low": 2.0}.get(
+                    self.st.get("seg_sens", "mid"), 1.6)
+                thr = max(floor * sens, 0.012)
                 loud = [(rms[i] > thr) or (pk[i] > max(floor * 4, 0.06)) for i in range(secs)]
                 frac = sum(loud) / float(secs)
                 self.q.put(("log_a", t("msg_level") % (floor, thr, frac * 100)))
@@ -2798,6 +2810,7 @@ class Studio:
         self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
         self.st["beam_size"] = int(self.cb_beam.get())
         self.st["vad_filter"] = self.sw_vad.get()
+        self.st["seg_sens"] = self.cb_seg.get()
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
         old_lang = self.st.get("ui_lang", "zh")
