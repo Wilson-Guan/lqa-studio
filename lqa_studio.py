@@ -642,6 +642,8 @@ class Studio:
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
+               width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
@@ -1682,6 +1684,18 @@ class Studio:
         else:
             self.toast.show("还没有转写结果 txt", "warn")
 
+    def _match_transcript_to_lang(self):
+        text = self.txt_t.get("1.0", "end").strip()
+        if not text or getattr(self.txt_t, "_ph", False):
+            self.toast.show("先转写或粘贴文本", "warn")
+            return
+        db = self.st.get("langpack_db", "")
+        if not db or not os.path.exists(db):
+            self.toast.show(t("msg_no_langdb"), "err")
+            return
+        self.status("匹配语言包中…")
+        threading.Thread(target=self._ocr_match_worker, args=(text, db, "log_t"), daemon=True).start()
+
     def _play_media(self):
         p = getattr(self, "_cur_media", None)
         if not p or not os.path.exists(p):
@@ -2102,7 +2116,7 @@ class Studio:
         self.status("匹配语言包中…")
         threading.Thread(target=self._ocr_match_worker, args=(text, db), daemon=True).start()
 
-    def _ocr_match_worker(self, text, db):
+    def _ocr_match_worker(self, text, db, sink="ocr"):
         try:
             import sqlite3
             con = sqlite3.connect(db)
@@ -2153,12 +2167,12 @@ class Studio:
                 else:
                     out.append("%s  =>  （无匹配）" % line)
                     results.append((line, "", "", 0.0, []))
-            self.q.put(("ocr", "\n".join(out)))
+            self.q.put((sink, "\n".join(out)))
             self.q.put(("match_done", results))
             self.q.put(("status", t("msg_match_done")))
             self.q.put(("toast", ("匹配完成", "ok")))
         except Exception as e:
-            self.q.put(("ocr", t("msg_match_fail") % e))
+            self.q.put((sink, t("msg_match_fail") % e))
             self.q.put(("toast", (t("msg_match_fail"), "err")))
 
     def shot_full(self):
