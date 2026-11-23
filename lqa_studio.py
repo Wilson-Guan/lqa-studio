@@ -57,7 +57,7 @@ VID_CRIT_FREE = int(1.5 * GB)
 
 # 界面缩放档位（设置里存 "auto" / "1.0" / "1.25" / "1.5"）
 SCALE_LABELS = {"auto": "自动（跟随系统）", "1.0": "100%",
-                "1.25": "125%", "1.5": "150%"}
+                "1.25": "125%", "1.5": "150%", "1.75": "175%", "2.0": "200%"}
 SCALE_VALUES = dict((v, k) for k, v in SCALE_LABELS.items())
 
 
@@ -1330,6 +1330,9 @@ class Studio:
         Button(c3.inner, t("btn_open_dir"), "ghost", lambda: open_path(self.st["out_root"]),
                width=140, icon=I_FOLDER, height=32).pack(side="left")
         Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
+               width=140, height=32).pack(side="left", padx=8)
+        Button(c3.inner, t("btn_repo"), "ghost",
+               lambda: open_path("https://github.com/xindong/lqa-studio"),
                width=140, height=32).pack(side="left", padx=8)
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
