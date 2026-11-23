@@ -1349,6 +1349,11 @@ class Studio:
             tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9),
                      wraplength=560, justify="left").pack(side="left", anchor="w")
 
+        clic = Card(p, t("card_license"))
+        clic.pack(fill="x", pady=(10, 0))
+        tk.Label(clic.inner, text=t("msg_license"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8), wraplength=600, justify="left").pack(anchor="w")
+
         c2 = Card(p, t("card_shortcuts"))
         c2.pack(fill="x", pady=10)
         for k, key in self.SHORTCUT_ROWS:
