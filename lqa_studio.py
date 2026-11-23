@@ -3119,6 +3119,8 @@ class Studio:
             self.toast.show("设置已保存", "ok")
 
     def reset_settings(self):
+        if not messagebox.askyesno(APP_NAME, t("msg_reset_confirm")):
+            return
         self.st = default_settings()
         save_settings(self.st)
         try:
