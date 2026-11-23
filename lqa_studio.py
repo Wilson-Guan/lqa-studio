@@ -982,6 +982,11 @@ class Studio:
                        highlightcolor=T.accent)
         ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
         ent.bind("<Return>", lambda e: self._do_history_search())
+        self.cb_hist_kind = ttk.Combobox(row, values=[t("label_all"), t("nav_shot"), t("nav_audio"), t("nav_screen")],
+                                         state="readonly", width=8)
+        self.cb_hist_kind.set(t("label_all"))
+        self.cb_hist_kind.pack(side="left", padx=(0, 8))
+        self.cb_hist_kind.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
                icon=I_SEARCH).pack(side="left")
         self.lb_hist_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
@@ -1062,8 +1067,15 @@ class Studio:
 
     def _do_history_search(self):
         q = self.var_hist.get().strip()
-        rows = history.search(q, 200)
-        total = history.count_matches(q)
+        sel = self.cb_hist_kind.get()
+        kind = None
+        for k, lbl in (("shot", t("nav_shot")), ("audio", t("nav_audio")),
+                       ("video", t("nav_screen")), ("screen", t("nav_screen"))):
+            if sel == lbl:
+                kind = k
+                break
+        rows = history.search(q, 200, kind)
+        total = history.count_matches(q, kind)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         for kind, path, name, size, text, created in rows:
