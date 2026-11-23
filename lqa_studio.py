@@ -662,6 +662,7 @@ class Studio:
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, "复制结果", "ghost", lambda: self._copy_widget(self.txt_lang),
                width=110, icon=I_COPY, height=32).pack(side="right")
+        Button(foot, "导出 CSV", "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
@@ -734,6 +735,24 @@ class Studio:
         self.lb_lang_info.configure(text=t("msg_term_loading"))
         threading.Thread(target=self._scan_worker, daemon=True).start()
 
+    def _export_scan_csv(self):
+        results = getattr(self, "_scan_results", None)
+        if not results:
+            self.toast.show("先跑一次全量扫描", "warn")
+            return
+        path = os.path.join(HERE, "term_scan_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["idx", "en", "可疑词", "标准中文"])
+                for idx, en, sus in results:
+                    for word, zh in sus:
+                        w.writerow([idx, en, word, zh])
+            self.toast.show("已导出：%s" % path, "ok")
+        except Exception as e:
+            self.toast.show("导出失败：%s" % e, "err")
+
     def _scan_worker(self):
         try:
             import terminology
@@ -752,6 +771,7 @@ class Studio:
                 s = "、".join("%s→%s" % (w, z) for w, z in sus)
                 lines.append("%s | %s | 可疑: %s" % (idx, en[:70], s))
             self.q.put(("log_lang", "\n".join(lines) or "(无可疑条目)"))
+            self.q.put(("scan_done", results))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
@@ -1384,6 +1404,8 @@ class Studio:
             self._append(self.txt_t, val)
         elif kind == "log_lang":
             self._append(self.txt_lang, val)
+        elif kind == "scan_done":
+            self._scan_results = val
         elif kind == "status":
             self.status(val)
         elif kind == "hotkey":
