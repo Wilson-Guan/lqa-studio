@@ -64,6 +64,11 @@ STOPWORDS = {"the", "of", "to", "in", "and", "is", "are", "a", "an", "on",
             "at", "for", "with", "by", "or", "it", "be", "as", "this", "that",
             "visit", "enter", "talk", "go", "use", "get", "let", "new", "meet"}
 
+# 大写开头的词序列，支持空格/连字符直接连，或经短介词/连词连（如 Museum of Finance）
+TERM_RE = re.compile(
+    r"\b[A-Z][A-Za-z0-9']*"
+    r"(?:(?:[- ]| (?:of|the|and|to|in|for|on|at|with|by|a|an|or) )[A-Z][A-Za-z0-9']*)*\b")
+
 
 def check_terms(text, terms=None):
     """比对译文里的疑似术语。返回 [(词, 状态, 对应中文)]，状态=一致/可疑/非术语。"""
@@ -72,7 +77,7 @@ def check_terms(text, terms=None):
     en_zh = {}
     for zh, en in terms.items():
         en_zh[en.lower()] = zh
-    words = re.findall(r"\b[A-Z][A-Za-z0-9']*(?:[- ][A-Z][A-Za-z0-9']*)*\b", text)
+    words = TERM_RE.findall(text)
     out = []
     seen = set()
     for w in words:
@@ -84,7 +89,14 @@ def check_terms(text, terms=None):
             out.append((w, "一致", en_zh[low]))
             continue
         zh = ""
-        if len(low) >= 4:
+        seq = _seq(low)
+        if len(seq) >= 2:
+            for e, z in en_zh.items():
+                e_seq = _seq(e)
+                if seq != e_seq and len(frozenset(seq) & frozenset(e_seq)) >= 2:
+                    zh = z
+                    break
+        elif len(low) >= 4:
             for e, z in en_zh.items():
                 if low in e or e in low:
                     zh = z
@@ -93,8 +105,12 @@ def check_terms(text, terms=None):
     return out
 
 
+def _seq(s):
+    return tuple(w for w in s.lower().split() if w not in STOPWORDS and len(w) >= 3)
+
+
 def _words(s):
-    return frozenset(w for w in s.lower().split() if w not in STOPWORDS and len(w) >= 3)
+    return frozenset(_seq(s))
 
 
 def scan_all_terms(terms=None, db_path=None, progress=None):
@@ -109,9 +125,9 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
     for zh, en in terms.items():
         low = en.lower()
         en_std[low] = zh
-        ws = _words(low)
-        if len(ws) >= 2:
-            en_words[low] = (zh, ws)
+        seq = _seq(low)
+        if len(seq) >= 2:
+            en_words[low] = (zh, seq)
     db = db_path or os.path.join(HERE, "langpack.db")
     con = sqlite3.connect(db)
     rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
@@ -119,7 +135,7 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
     results = []
     total = len(rows)
     for i, (idx, en) in enumerate(rows):
-        words = re.findall(r"\b[A-Z][A-Za-z0-9']*(?:[- ][A-Z][A-Za-z0-9']*)*\b", en)
+        words = TERM_RE.findall(en)
         suspicious = []
         seen = set()
         for w in words:
@@ -129,12 +145,12 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
             seen.add(low)
             if low in en_std:
                 continue
-            ws = _words(low)
-            if len(ws) < 2:
+            seq = _seq(low)
+            if len(seq) < 2:
                 continue
             zh = ""
-            for e, (z, ew) in en_words.items():
-                if ws != ew and len(ws & ew) >= 2:
+            for e, (z, e_seq) in en_words.items():
+                if seq != e_seq and len(frozenset(seq) & frozenset(e_seq)) >= 2:
                     zh = z
                     break
             if zh:
