@@ -271,6 +271,20 @@ class Studio:
         Button(wrow, t("btn_shot_window"), "ghost", self.shot_window, width=96, height=30).pack(side="left", padx=8)
         Button(wrow, t("btn_refresh"), "ghost", self._refresh_windows, width=64, height=30).pack(side="left")
 
+        mrow = tk.Frame(c1.inner, bg=T.surface)
+        mrow.pack(fill="x", pady=(8, 0))
+        tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.en_module = tk.Entry(mrow, width=22, bg=T.surface2, fg=T.fg, insertbackground=T.fg,
+                                  relief="flat", font=(T.f_ui, 10))
+        self.en_module.pack(side="left", padx=8, ipady=3)
+        self.en_module.insert(0, self.st.get("shot_module", ""))
+        self.en_module.bind("<KeyRelease>",
+                            lambda e: self.st.__setitem__("shot_module", self.en_module.get().strip()))
+        self.sw_watermark = Switch(mrow, self.st.get("shot_watermark", True),
+                                   command=lambda v: self.st.__setitem__("shot_watermark", v), bg=T.surface)
+        self.sw_watermark.pack(side="left", padx=(16, 6))
+        tk.Label(mrow, text=t("label_watermark"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+
         c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
         self.shot_prev = tk.Label(c2.inner, text=t("ph_shot_empty"),
@@ -287,6 +301,7 @@ class Studio:
         Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_report"), "ghost", self._copy_shot_report,
                width=110, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -1474,6 +1489,9 @@ class Studio:
 
     # ---------- 截图 ----------
     def _save_shot(self, img, tag=""):
+        if self.st.get("shot_watermark", True):
+            import annotate
+            img = annotate.watermark(img, self.st.get("shot_module", ""))
         path = unique_path(os.path.join(
             self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag)))
         img.save(path)
@@ -1660,6 +1678,40 @@ class Studio:
             self.toast.show(t("msg_copied") % len(text), "ok")
         else:
             self.toast.show(t("msg_copy_failed"), "err")
+
+    def _do_annotate(self):
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show("先点一张截图", "warn")
+            return
+        self.status("判读圈注中…")
+        threading.Thread(target=self._annotate_worker, args=(path,), daemon=True).start()
+
+    def _annotate_worker(self, path):
+        try:
+            import annotate
+            import terminology
+            from PIL import Image
+            terms = terminology.load_terms()
+            img = Image.open(path)
+            out, n, details = annotate.annotate_suspicious(img, path, terms)
+            if n == 0:
+                self.q.put(("toast", (t("msg_annotate_none"), "warn")))
+                self.q.put(("status", t("msg_ready")))
+                return
+            out_path = path.replace(".png", "_annotated.png")
+            out.save(out_path)
+            history.add("shot", out_path)
+            self._load_gallery()
+            self._show_gal(out_path)
+            lines = ["%s  |  可疑: %s" % (txt[:60], "、".join("%s→%s" % (w, z) for w, z in sus))
+                     for txt, sus in details[:20]]
+            self.q.put(("ocr", "\n".join(lines)))
+            self.q.put(("toast", (t("msg_annotate_done") % n, "ok")))
+            self.q.put(("status", t("msg_ready")))
+        except Exception as e:
+            self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
+            self.q.put(("status", t("msg_ready")))
 
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
