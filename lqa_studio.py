@@ -263,6 +263,7 @@ class Studio:
         self.cb_delay = ttk.Combobox(row, values=["1", "3", "5", "10"], state="readonly", width=4)
         self.cb_delay.set("3")
         self.cb_delay.pack(side="left")
+        Button(row, t("btn_burst"), "ghost", self._do_burst, width=80).pack(side="left", padx=(12, 0))
         self.sw_after = Switch(row, True, bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
@@ -2170,6 +2171,33 @@ class Studio:
         for i in range(secs, 0, -1):
             self.root.after((secs - i) * 1000, lambda n=i: self.status("%d 秒后截图…" % n))
         self.root.after(secs * 1000, self.shot_full)
+
+    def _do_burst(self):
+        try:
+            from tkinter import simpledialog
+            n = simpledialog.askinteger("连拍", "拍几张？（间隔 1.5 秒）",
+                                        minvalue=1, maxvalue=60, initialvalue=5)
+        except Exception:
+            return
+        if not n:
+            return
+        self._burst_n = n
+        self._burst_i = 0
+        self.root.withdraw()
+        self.root.after(300, self._burst_next)
+
+    def _burst_next(self):
+        if self._burst_i >= self._burst_n:
+            self.root.deiconify()
+            self.toast.show(t("msg_burst_done") % self._burst_n, "ok")
+            self.status(t("msg_ready"))
+            return
+        self._burst_i += 1
+        try:
+            self._save_shot(grab_all(), "_burst")
+        except Exception:
+            pass
+        self.root.after(1500, self._burst_next)
 
     def shot_region(self):
         self.root.withdraw()
