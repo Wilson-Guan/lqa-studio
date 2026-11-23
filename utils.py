@@ -178,8 +178,8 @@ def _gh_token():
         return ""
 
 
-def download_release(tag, dest, repo="xindong/lqa-studio"):
-    """下载 release 的 zip 资产到 dest。返回 (True, dest) 或 (False, 错误)。"""
+def download_release(tag, dest, repo="xindong/lqa-studio", progress=None):
+    """下载 release 的 zip 资产到 dest。progress(已下载字节, 总字节) 可选。返回 (True, dest) 或 (False, 错误)。"""
     import json as _json
     import urllib.request
     token = _gh_token()
@@ -203,9 +203,17 @@ def download_release(tag, dest, repo="xindong/lqa-studio"):
             h2["Authorization"] = "token " + token
         req = urllib.request.Request(zip_url, headers=h2)
         with urllib.request.urlopen(req, timeout=1200) as r:
-            data = r.read()
-        with open(dest, "wb") as fh:
-            fh.write(data)
+            total = int(r.headers.get("Content-Length", 0) or 0)
+            done = 0
+            with open(dest, "wb") as fh:
+                while True:
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if progress and total:
+                        progress(done, total)
         return True, dest
     except Exception as e:
         return False, str(e)

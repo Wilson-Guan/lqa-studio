@@ -1484,7 +1484,11 @@ class Studio:
         latest, html = r["latest"], r["url"]
         zip_path = os.path.join(HERE, "_update.zip")
         self.q.put(("status", t("msg_downloading") % latest))
-        ok, res = download_release(latest, zip_path)
+
+        def prog(done, total):
+            pct = done * 100.0 / max(1, total)
+            self.q.put(("status", t("msg_downloading") % ("%.0f%% · %.0fMB" % (pct, done / 1048576.0))))
+        ok, res = download_release(latest, zip_path, progress=prog)
         if not ok:
             self.q.put(("toast", (t("msg_download_fail") % res, "err")))
             self.q.put(("status", t("msg_ready")))
