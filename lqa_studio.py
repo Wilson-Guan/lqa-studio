@@ -32,7 +32,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
                    download_release, apply_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
-                   self_check_report,
+                   self_check_report, quick_check,
                    dark_titlebar, round_rect, run_global_hotkeys, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -1102,6 +1102,13 @@ class Studio:
         info.pack(fill="x")
         tk.Label(info, text=APP_NAME, bg=T.surface, fg=T.text,
                  font=(T.f_ui, 13, "bold")).pack(anchor="w")
+        try:
+            ok, issues = quick_check()
+            env_text = t("env_ok") if ok else (t("env_missing") % "、".join(issues))
+            tk.Label(info, text=env_text, bg=T.surface, fg=(T.green if ok else T.amber),
+                     font=(T.f_ui, 9, "bold")).pack(anchor="w", pady=(2, 0))
+        except Exception:
+            pass
         tk.Label(info, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(anchor="w", pady=(2, 10))
         urow = tk.Frame(info, bg=T.surface)

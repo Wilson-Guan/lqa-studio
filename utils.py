@@ -327,6 +327,28 @@ def human_size(n):
         n /= 1024.0
 
 
+def quick_check():
+    """环境体检：返回 (是否就绪, 缺失/问题项列表)。"""
+    issues = []
+    try:
+        subprocess.run([FFMPEG, "-version"], capture_output=True, timeout=10)
+    except Exception:
+        issues.append("ffmpeg")
+    try:
+        r = subprocess.run(["tesseract", "--version"], capture_output=True, timeout=10)
+        if r.returncode != 0:
+            issues.append("tesseract")
+    except Exception:
+        issues.append("tesseract")
+    for mod, name in (("faster_whisper", "faster-whisper"), ("soundcard", "soundcard"),
+                      ("PIL", "Pillow"), ("numpy", "numpy")):
+        try:
+            __import__(mod)
+        except Exception:
+            issues.append(name)
+    return (not issues, issues)
+
+
 def self_check_report(st, out_dirs=None):
     """环境自检：能拉出一份可复制的体检清单，分发到别人机器上先看这个。
 
