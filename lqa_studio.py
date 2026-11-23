@@ -762,13 +762,22 @@ class Studio:
             bad = []
             for idx, zh, en in rows:
                 z, e = check_placeholders(zh, en)
-                if z or e:
-                    bad.append((idx, zh, en, z, e))
+                zn, en_ = (zh or "").count("\n"), (en or "").count("\n")
+                zs = bool(zh) and zh != zh.strip()
+                es = bool(en) and en != en.strip()
+                if z or e or zn != en_ or zs or es:
+                    bad.append((idx, zh, en, z, e, zn, en_, zs, es))
             lines = []
-            for idx, zh, en, z, e in bad:
-                lines.append("%s | zh缺: %s | en缺: %s | %s" %
-                             (idx, "、".join(e), "、".join(z), en[:40]))
-            self.q.put(("log_lang", "\n".join(lines) or "(占位符全部一致)"))
+            for idx, zh, en, z, e, zn, en_, zs, es in bad:
+                parts = []
+                if z or e:
+                    parts.append("zh缺:%s en缺:%s" % ("、".join(e), "、".join(z)))
+                if zn != en_:
+                    parts.append("换行 zh%d/en%d" % (zn, en_))
+                if zs or es:
+                    parts.append("首尾空格 zh%s/en%s" % ("有" if zs else "无", "有" if es else "无"))
+                lines.append("%s | %s | %s" % (idx, "；".join(parts), en[:36]))
+            self.q.put(("log_lang", "\n".join(lines) or "(格式全部一致)"))
             self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
