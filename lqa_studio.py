@@ -388,6 +388,7 @@ class Studio:
                                      activestyle="none")
         self.audio_list.pack(fill="x", pady=(16, 0))
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        self.audio_list.bind("<Button-3>", self._audio_menu)
         abtn = tk.Frame(left.inner, bg=T.surface)
         abtn.pack(fill="x", pady=(8, 0))
         Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
@@ -444,6 +445,28 @@ class Studio:
         if not sel or not getattr(self, "_audio_paths", []):
             return
         open_path(self._audio_paths[sel[0]])
+
+    def _audio_menu(self, e):
+        sel = self.audio_list.curselection()
+        if not sel or not getattr(self, "_audio_paths", []):
+            return
+        path = self._audio_paths[sel[0]]
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
+        menu.add_command(label=t("btn_del_file"), command=lambda: self._del_audio(path))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _del_audio(self, path):
+        try:
+            os.remove(path)
+            history.delete_by_path(path)
+            self._load_audio_list()
+            self.toast.show("已删除", "ok")
+        except Exception as ex:
+            self.toast.show("删除失败：%s" % ex, "err")
 
     def _retranscribe_selected(self):
         sel = self.audio_list.curselection()
