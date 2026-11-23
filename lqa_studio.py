@@ -766,8 +766,23 @@ class Studio:
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             return
-        self.lb_lang_info.configure(text="占位符校验中…")
+        self.lb_lang_info.configure(text="格式校验中…")
         threading.Thread(target=self._ph_worker, args=(db,), daemon=True).start()
+
+    def _add_local_term(self):
+        zh = self.var_lt_zh.get().strip()
+        en = self.var_lt_en.get().strip()
+        if not zh or not en:
+            self.toast.show("中文和英文都要填", "warn")
+            return
+        try:
+            import terminology
+            n = terminology.add_local_term(zh, en)
+            self.toast.show("已加本地术语，共 %d 条" % n, "ok")
+            self.var_lt_zh.set("")
+            self.var_lt_en.set("")
+        except Exception as e:
+            self.toast.show("添加失败：%s" % e, "err")
 
     def _ph_worker(self, db):
         try:

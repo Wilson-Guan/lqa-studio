@@ -9,6 +9,7 @@ import subprocess
 from utils import HERE
 
 CACHE_PATH = os.path.join(HERE, "terminology_cache.json")
+LOCAL_TERMS_PATH = os.path.join(HERE, "local_terms.json")
 FEISHU_TOKEN = "Txj2sKJY3hnzExtP0HTcpei9npd"
 FEISHU_SHEET = "ew8iRO"
 
@@ -42,21 +43,45 @@ def fetch_terms():
     return terms
 
 
+def load_local_terms():
+    """读本地自定义术语（不写飞书，只本地生效）。"""
+    try:
+        with io.open(LOCAL_TERMS_PATH, encoding='utf-8') as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def add_local_term(zh, en):
+    """新增/覆盖一条本地术语。返回本地术语总数。"""
+    local = load_local_terms()
+    local[zh] = en
+    with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
+        json.dump(local, fh, ensure_ascii=False, indent=2)
+    return len(local)
+
+
 def load_terms(force_refresh=False):
-    """读本地缓存；无缓存或强制刷新时从飞书拉并写缓存。"""
+    """读本地缓存；无缓存或强制刷新时从飞书拉并写缓存；再合并本地自定义术语。"""
+    terms = {}
     if not force_refresh and os.path.exists(CACHE_PATH):
         try:
             with io.open(CACHE_PATH, encoding='utf-8') as fh:
-                return json.load(fh)
+                terms = json.load(fh)
         except Exception:
-            pass
-    terms = fetch_terms()
-    if terms:
-        try:
-            with io.open(CACHE_PATH, 'w', encoding='utf-8') as fh:
-                json.dump(terms, fh, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
+            terms = {}
+    if force_refresh or not terms:
+        fresh = fetch_terms()
+        if fresh:
+            terms = fresh
+            try:
+                with io.open(CACHE_PATH, 'w', encoding='utf-8') as fh:
+                    json.dump(terms, fh, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
+    local = load_local_terms()
+    if local:
+        terms.update(local)
     return terms
 
 
