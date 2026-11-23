@@ -1215,7 +1215,7 @@ class Studio:
         self.var_feishu_token = tk.StringVar(value=self.st.get("feishu_token", ""))
         tk.Entry(r1, textvariable=self.var_feishu_token, bg=T.surface2, fg=T.text,
                  relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
-                 highlightbackground=T.border).pack(side="left", fill="x", expand=True, padx=8, ipady=3)
+                 highlightbackground=T.border, show="*").pack(side="left", fill="x", expand=True, padx=8, ipady=3)
         r2 = tk.Frame(c_f.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
         tk.Label(r2, text="sheet_id", width=8, anchor="w", bg=T.surface, fg=T.dim,
