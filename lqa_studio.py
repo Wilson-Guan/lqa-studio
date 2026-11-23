@@ -259,6 +259,10 @@ class Studio:
         Button(row, t("btn_shot_full"), "primary", self.shot_full, width=130, icon=I_SHOT).pack(side="left")
         Button(row, t("btn_shot_region"), "secondary", self.shot_region, width=130).pack(side="left", padx=10)
         Button(row, t("btn_shot_delay"), "ghost", self.shot_delay, width=110).pack(side="left")
+        tk.Label(row, text=t("label_delay_sec"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(10, 4))
+        self.cb_delay = ttk.Combobox(row, values=["1", "3", "5", "10"], state="readonly", width=4)
+        self.cb_delay.set("3")
+        self.cb_delay.pack(side="left")
         self.sw_after = Switch(row, True, bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
@@ -2096,9 +2100,14 @@ class Studio:
             self.root.deiconify()
 
     def shot_delay(self):
-        for i in (3, 2, 1):
-            self.root.after((3 - i) * 1000, lambda n=i: self.status("%d 秒后截图…" % n))
-        self.root.after(3000, self.shot_full)
+        try:
+            secs = int(self.cb_delay.get())
+        except Exception:
+            secs = 3
+        secs = max(1, min(30, secs))
+        for i in range(secs, 0, -1):
+            self.root.after((secs - i) * 1000, lambda n=i: self.status("%d 秒后截图…" % n))
+        self.root.after(secs * 1000, self.shot_full)
 
     def shot_region(self):
         self.root.withdraw()
