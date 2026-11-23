@@ -532,6 +532,12 @@ class Studio:
         self.lb_vtimer.pack(side="left", padx=16)
         self.lb_vpath = tk.Label(row2, text="待机", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_vpath.pack(side="left")
+        tk.Label(row2, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(20, 4))
+        self.cb_autostop = ttk.Combobox(row2, values=["0", "10", "30", "60", "120", "300"],
+                                        state="readonly", width=5)
+        self.cb_autostop.set("0")
+        self.cb_autostop.pack(side="left")
+        tk.Label(row2, text="秒（0=不限）", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
@@ -2674,6 +2680,17 @@ class Studio:
             self.cap.start(self.cap_path)
             self.q.put(("log_v", t("msg_capture_audio_from") % self.cap.device_name))
         threading.Thread(target=self._vtick, daemon=True).start()
+        try:
+            auto = int(self.cb_autostop.get())
+        except Exception:
+            auto = 0
+        if auto > 0:
+            self.root.after(auto * 1000, self._auto_stop_timer)
+
+    def _auto_stop_timer(self):
+        if self.video:
+            self.q.put(("log_v", t("msg_auto_stop") ))
+            self.stop_video()
 
     def _vtick(self):
         tick = 0
