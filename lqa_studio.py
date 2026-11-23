@@ -306,7 +306,12 @@ class Studio:
 
         self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
         self.ocr_bar.pack(fill="x", pady=(10, 0))
-        Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left")
+        tk.Label(self.ocr_bar, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
+        self.cb_ocr_lang = ttk.Combobox(self.ocr_bar, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
+                                        state="readonly", width=11)
+        self.cb_ocr_lang.set("eng+chi_sim")
+        self.cb_ocr_lang.pack(side="left")
+        Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left", padx=(8, 0))
         Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_report"), "ghost", self._copy_shot_report,
@@ -1974,7 +1979,9 @@ class Studio:
 
     def _ocr_worker(self, path):
         try:
-            r = subprocess.run(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+            langs = getattr(self, "cb_ocr_lang", None)
+            langs = langs.get() if langs else "eng+chi_sim"
+            r = subprocess.run(["tesseract", path, "stdout", "-l", langs],
                                capture_output=True, text=True, encoding="utf-8", timeout=180)
             text = (r.stdout or "").strip()
             if r.returncode != 0 or not text:
