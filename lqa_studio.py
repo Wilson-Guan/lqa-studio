@@ -288,9 +288,14 @@ class Studio:
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
-        self.shot_prev = tk.Label(c2.inner, text=t("ph_shot_empty"),
-                                  bg=T.surface2, fg=T.dim2, font=(T.f_ui, 10))
+        self.shot_prev = tk.Canvas(c2.inner, bg=T.surface2, highlightthickness=0, bd=0,
+                                   cursor="arrow")
         self.shot_prev.pack(fill="both", expand=True)
+        self.shot_prev.create_text(20, 20, anchor="nw", text=t("ph_shot_empty"),
+                                   fill=T.dim2, font=(T.f_ui, 10))
+        self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
+        self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
+        self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
 
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
         self.gal_frame.pack(fill="x", pady=(10, 0))
@@ -303,6 +308,9 @@ class Studio:
         Button(self.ocr_bar, t("btn_copy_report"), "ghost", self._copy_shot_report,
                width=110, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=8)
+        self.btn_ann_mode = Button(self.ocr_bar, t("btn_annotate_mode"), "ghost",
+                                   self._toggle_annotate_mode, width=96, height=30)
+        self.btn_ann_mode.pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -1641,10 +1649,14 @@ class Studio:
             h = max(180, self.host.winfo_height() - 320)
             im.thumbnail((w, h))
             self._gal_big = ImageTk.PhotoImage(im)
-            self.shot_prev.configure(image=self._gal_big, text="")
+            self._gal_scale = (im.size[0] / max(1, orig_w), im.size[1] / max(1, orig_h))
+            self._gal_orig = (orig_w, orig_h)
+            self.shot_prev.delete("all")
+            self.shot_prev.create_image(0, 0, anchor="nw", image=self._gal_big)
             self.lb_shot.configure(text="%s · %dx%d" % (os.path.basename(path), orig_w, orig_h))
         except Exception as e:
-            self.shot_prev.configure(image="", text="无法预览：%s" % e)
+            self.shot_prev.delete("all")
+            self.shot_prev.create_text(20, 20, anchor="nw", text="无法预览：%s" % e, fill=T.dim2)
             self.lb_shot.configure(text=os.path.basename(path))
 
     def _push_to_feishu(self):
@@ -1808,6 +1820,58 @@ class Studio:
         except Exception as e:
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
             self.q.put(("status", t("msg_ready")))
+
+    def _toggle_annotate_mode(self):
+        self._annotate_mode = not getattr(self, "_annotate_mode", False)
+        self.shot_prev.configure(cursor="crosshair" if self._annotate_mode else "arrow")
+        self.toast.show(t("msg_annotate_on") if self._annotate_mode else t("msg_annotate_off"), "ok")
+
+    def _annotate_press(self, e):
+        if not getattr(self, "_annotate_mode", False):
+            return
+        self._ann_start = (e.x, e.y)
+        self._ann_rect = self.shot_prev.create_rectangle(e.x, e.y, e.x, e.y,
+                                                          outline=T.red, width=2)
+
+    def _annotate_drag(self, e):
+        if not getattr(self, "_annotate_mode", False) or not hasattr(self, "_ann_rect"):
+            return
+        x0, y0 = self._ann_start
+        self.shot_prev.coords(self._ann_rect, x0, y0, e.x, e.y)
+
+    def _annotate_release(self, e):
+        if not getattr(self, "_annotate_mode", False) or not hasattr(self, "_ann_start"):
+            return
+        x0, y0 = self._ann_start
+        x1, y1 = e.x, e.y
+        del self._ann_start
+        if hasattr(self, "_ann_rect"):
+            self.shot_prev.delete(self._ann_rect)
+            del self._ann_rect
+        if abs(x1 - x0) < 6 or abs(y1 - y0) < 6:
+            return
+        sx, sy = getattr(self, "_gal_scale", (1, 1))
+        bx = sorted((int(min(x0, x1) / sx), int(max(x0, x1) / sx)))
+        by = sorted((int(min(y0, y1) / sy), int(max(y0, y1) / sy)))
+        self._save_annotation(bx, by)
+
+    def _save_annotation(self, bx, by):
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            return
+        try:
+            import annotate
+            from PIL import Image
+            img = Image.open(path)
+            out = annotate.highlight_boxes(img, [(bx[0], by[0], bx[1] - bx[0], by[1] - by[0])])
+            out_path = path.replace(".png", "_annotated.png")
+            out.save(out_path)
+            history.add("shot", out_path)
+            self._load_gallery()
+            self._show_gal(out_path)
+            self.toast.show(t("msg_annotated") % os.path.basename(out_path), "ok")
+        except Exception as ex:
+            self.toast.show(t("msg_annotate_fail") % ex, "err")
 
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
