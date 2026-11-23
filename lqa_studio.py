@@ -2662,6 +2662,47 @@ def apply_ui_scale(root, choice):
     return factor
 
 
+def _install_crash_log(root):
+    """未捕获异常写 logs/error.log，并弹窗提示日志位置。"""
+    import traceback
+    log_dir = os.path.join(HERE, "logs")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+    except Exception:
+        pass
+
+    def _write(exc_type, exc, tb):
+        try:
+            path = os.path.join(log_dir, "error.log")
+            with io.open(path, "a", encoding="utf-8") as fh:
+                fh.write("\n==== %s ====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+                traceback.print_exception(exc_type, exc, tb, file=fh)
+            return path
+        except Exception:
+            return ""
+
+    def _hook(exc_type, exc, tb):
+        path = _write(exc_type, exc, tb)
+        try:
+            if path:
+                message_box(APP_NAME, "程序出错了，日志已存到：\n%s" % path)
+        except Exception:
+            pass
+        sys.__excepthook__(exc_type, exc, tb)
+
+    sys.excepthook = _hook
+
+    def _tk_hook(exc, val, tb):
+        path = _write(type(val), val, tb)
+        try:
+            if path:
+                message_box(APP_NAME, "界面出错了，日志已存到：\n%s" % path)
+        except Exception:
+            pass
+
+    root.report_callback_exception = _tk_hook
+
+
 def main():
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
@@ -2686,6 +2727,7 @@ def main():
     except Exception:
         pass
     apply_ttk_style(root)
+    _install_crash_log(root)
     app = Studio(root)
     dark_titlebar(root, dark=(_theme != "light"))
 
