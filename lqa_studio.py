@@ -989,6 +989,8 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_copy_path"), "ghost", self._copy_hist_path, width=96,
                height=30).pack(side="right", padx=(8, 0))
+        Button(arow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
+               height=30).pack(side="right", padx=(8, 0))
 
         self._hist_paths = []
         self._refresh_hist_stats()
@@ -1004,6 +1006,12 @@ class Studio:
                 text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—"))
         except Exception:
             pass
+
+    def _clean_missing(self):
+        n = history.delete_missing()
+        self.toast.show(t("msg_clean_done") % n, "ok")
+        self._refresh_hist_stats()
+        self._do_history_search()
 
     def _hist_selected_path(self, quiet=False):
         sel = self.lb_hist.curselection()
@@ -1748,10 +1756,21 @@ class Studio:
         menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
         menu.add_command(label=t("btn_copy_path"), command=lambda: copy_text(path))
         menu.add_command(label=t("btn_open_dir"), command=lambda: reveal_in_folder(path))
+        menu.add_separator()
+        menu.add_command(label=t("btn_del_file"), command=lambda: self._del_gal(path))
         try:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
             menu.grab_release()
+
+    def _del_gal(self, path):
+        try:
+            os.remove(path)
+            history.delete_by_path(path)
+            self._load_gallery()
+            self.toast.show("已删除", "ok")
+        except Exception as ex:
+            self.toast.show("删除失败：%s" % ex, "err")
 
     def _show_gal(self, path):
         self._gal_cur = path

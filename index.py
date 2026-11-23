@@ -106,3 +106,30 @@ def stats():
         return {kind: (n, sz) for kind, n, sz in rows}, tuple(total)
     except Exception:
         return {}, (0, 0)
+
+
+def delete_missing():
+    """删除指向已不存在文件的记录。返回删除数。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        rows = con.execute("SELECT id, path FROM items").fetchall()
+        gone = [r[0] for r in rows if not os.path.exists(r[1])]
+        if gone:
+            con.executemany("DELETE FROM items WHERE id=?", [(i,) for i in gone])
+        con.commit()
+        con.close()
+        return len(gone)
+    except Exception:
+        return 0
+
+
+def delete_by_path(path):
+    """删除指定路径的记录（不删文件本身）。"""
+    try:
+        con = sqlite3.connect(DB_PATH)
+        con.execute("DELETE FROM items WHERE path=?", (path,))
+        con.commit()
+        con.close()
+    except Exception:
+        pass
