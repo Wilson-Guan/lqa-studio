@@ -32,7 +32,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
                    download_release, apply_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
-                   self_check_report, quick_check,
+                   check_placeholders, self_check_report, quick_check,
                    dark_titlebar, round_rect, run_global_hotkeys, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -659,6 +659,7 @@ class Studio:
                icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="left", padx=(8, 0))
+        Button(r2, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="left", padx=(8, 0))
 
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
@@ -743,6 +744,36 @@ class Studio:
     def _do_scan_all(self):
         self.lb_lang_info.configure(text=t("msg_term_loading"))
         threading.Thread(target=self._scan_worker, daemon=True).start()
+
+    def _do_ph_check(self):
+        db = self.st.get("langpack_db", "")
+        if not db or not os.path.exists(db):
+            self.toast.show(t("msg_no_langdb"), "err")
+            return
+        self.lb_lang_info.configure(text="占位符校验中…")
+        threading.Thread(target=self._ph_worker, args=(db,), daemon=True).start()
+
+    def _ph_worker(self, db):
+        try:
+            import sqlite3
+            con = sqlite3.connect(db)
+            rows = con.execute("select idx, zh, en from lp where en is not null and en != ''").fetchall()
+            con.close()
+            bad = []
+            for idx, zh, en in rows:
+                z, e = check_placeholders(zh, en)
+                if z or e:
+                    bad.append((idx, zh, en, z, e))
+            lines = []
+            for idx, zh, en, z, e in bad:
+                lines.append("%s | zh缺: %s | en缺: %s | %s" %
+                             (idx, "、".join(e), "、".join(z), en[:40]))
+            self.q.put(("log_lang", "\n".join(lines) or "(占位符全部一致)"))
+            self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
+            self.q.put(("status", t("msg_ready")))
+        except Exception as e:
+            self.q.put(("log_lang", t("msg_ph_fail") % e))
+            self.q.put(("status", t("msg_ready")))
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)

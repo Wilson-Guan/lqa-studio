@@ -2,7 +2,7 @@
 """核心纯函数单元测试。"""
 import numpy as np
 
-from utils import human_size, normalize_quotes, word_diff, score_quotes, segment_quotes
+from utils import human_size, normalize_quotes, word_diff, score_quotes, segment_quotes, check_placeholders
 
 
 def test_human_size():
@@ -40,3 +40,10 @@ def test_segment_quotes():
     assert len(segs) == 2
     # 全静音应切 0 段
     assert segment_quotes(np.zeros(sr * 2, dtype="float32")) == []
+
+
+def test_check_placeholders():
+    assert check_placeholders("你好%s", "Hello %s") == ([], [])
+    assert check_placeholders("第{0}章", "Chapter {1}") == (['{0}'], ['{1}'])
+    assert check_placeholders("<color=red>红", "Red") == (['<color=red>'], [])
+    assert check_placeholders("欢迎", "Welcome @Player") == ([], ['@Player'])

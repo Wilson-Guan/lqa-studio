@@ -485,6 +485,27 @@ def make_icon():
     return ImageTk.PhotoImage(img)
 
 
+def extract_placeholders(s):
+    """提取文本里的占位符：%s/%d/%f、{0}、<color>等标签、@名字、换行。返回集合。"""
+    if not s:
+        return set()
+    ph = set()
+    ph.update(re.findall(r"%[-+0-9.]*[sdfc]", s))
+    ph.update(re.findall(r"\{\d+\}", s))
+    ph.update(re.findall(r"</?[a-zA-Z][^>]*>", s))
+    ph.update(re.findall(r"@[A-Za-z_][A-Za-z0-9_]*", s))
+    if "\\n" in s or "\n" in s:
+        ph.add("\\n")
+    return ph
+
+
+def check_placeholders(zh, en):
+    """返回 (zh 独有占位符列表, en 独有占位符列表)。"""
+    z = extract_placeholders(zh)
+    e = extract_placeholders(en)
+    return (sorted(z - e), sorted(e - z))
+
+
 def normalize_quotes(s):
     s = (s or "").lower()
     s = re.sub(r"<[^>]+>", " ", s)
