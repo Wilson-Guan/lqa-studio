@@ -509,11 +509,12 @@ class Studio:
         row.pack(fill="x")
         tk.Label(row, text=t("label_capture_area"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self._res_opts = self._res_options()
-        self.cb_res = ttk.Combobox(row, values=[lb for lb, _ in self._res_opts],
+        self.cb_res = ttk.Combobox(row, values=[lb for lb, _ in self._res_opts] + [t("label_custom")],
                                    state="readonly", width=20)
         self._set_res(self.st.get("video_w"), self.st.get("video_h"),
                       self.st.get("video_res"))
         self.cb_res.pack(side="left", padx=(8, 18))
+        self.cb_res.bind("<<ComboboxSelected>>", lambda e: self._pick_custom_res())
         tk.Label(row, text=t("label_fps"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self.cb_fps = ttk.Combobox(row, values=["30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
@@ -2682,6 +2683,31 @@ class Studio:
                 return
         if opts:
             self.cb_res.set(opts[0][0])
+
+    def _pick_custom_res(self):
+        if self.cb_res.get() != t("label_custom"):
+            return
+        try:
+            from tkinter import simpledialog
+            s = simpledialog.askstring("自定义分辨率", "输入宽x高，如 1280x720")
+        except Exception:
+            s = None
+        if not s:
+            self._set_res(self.st.get("video_w"), self.st.get("video_h"),
+                          self.st.get("video_res"))
+            return
+        m = re.match(r"(\d{2,5})\s*[xX×]\s*(\d{2,5})", s)
+        if not m:
+            self.toast.show("格式不对，如 1280x720", "warn")
+            self._set_res(self.st.get("video_w"), self.st.get("video_h"),
+                          self.st.get("video_res"))
+            return
+        w, h = int(m.group(1)), int(m.group(2))
+        label = "%dx%d" % (w, h)
+        if label not in [lb for lb, _ in self._res_opts]:
+            self._res_opts.append((label, (w, h, 0, 0)))
+            self.cb_res["values"] = [lb for lb, _ in self._res_opts] + [t("label_custom")]
+        self.cb_res.set(label)
 
     def _pick_video_encoder(self):
         if getattr(self, "_video_enc", None):
