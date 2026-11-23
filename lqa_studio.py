@@ -1150,6 +1150,8 @@ class Studio:
         c3.pack(fill="x")
         Button(c3.inner, t("btn_save"), "primary", self.save_st, width=130).pack(side="left")
         Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
+        Button(c3.inner, t("btn_export_cfg"), "ghost", self.export_settings, width=110).pack(side="left", padx=8)
+        Button(c3.inner, t("btn_import_cfg"), "ghost", self.import_settings, width=110).pack(side="left", padx=8)
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     # ---------- 关于页 ----------
@@ -2747,6 +2749,38 @@ class Studio:
             pass
         self._load_gallery()
         dark_titlebar(self.root, dark=(self.st.get("theme", "dark") != "light"))
+
+    def export_settings(self):
+        path = filedialog.asksaveasfilename(
+            defaultextension=".json", filetypes=[("JSON", "*.json")],
+            initialfile="lqa_studio_settings.json")
+        if not path:
+            return
+        try:
+            data = dict(self.st)
+            for k in ("feishu_token", "feishu_sheet"):
+                data.pop(k, None)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=2)
+            self.toast.show(t("msg_cfg_exported"), "ok")
+        except Exception as e:
+            self.toast.show(t("msg_cfg_export_fail") % e, "err")
+
+    def import_settings(self):
+        path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            for k in ("feishu_token", "feishu_sheet"):
+                if not data.get(k) and self.st.get(k):
+                    data[k] = self.st[k]
+            self.st.update(data)
+            save_settings(self.st)
+            self.toast.show(t("msg_cfg_imported"), "ok")
+        except Exception as e:
+            self.toast.show(t("msg_cfg_import_fail") % e, "err")
 
     def save_st(self):
         self.st["model"] = self.cb_model.get()
