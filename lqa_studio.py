@@ -2961,8 +2961,13 @@ class Studio:
         if self._capture_conflict("video"):
             return
         fps = int(self.cb_fps.get())
+        try:
+            _w, _h, _ox, _oy = self._cur_res()
+            res_tag = "%dx%d" % (_w, _h)
+        except Exception:
+            res_tag = "rec"
         self.video_path = unique_path(os.path.join(
-            self.out_screen, "screen_%s.mp4" % time.strftime("%Y%m%d_%H%M%S")))
+            self.out_screen, "screen_%s_%s.mp4" % (res_tag, time.strftime("%Y%m%d_%H%M%S"))))
         free = disk_free(self.out_screen)
         if free is not None:
             if free < VID_MIN_FREE:
