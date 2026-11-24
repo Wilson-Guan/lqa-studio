@@ -2707,6 +2707,11 @@ class Studio:
         total, done = len(files), 0
         try:
             for i, f in enumerate(files, 1):
+                txt = os.path.splitext(f)[0] + ".txt"
+                if os.path.exists(txt):
+                    self.q.put(("log_t", "==== [%d/%d] %s ==== （已有 txt，跳过）" % (i, total, os.path.basename(f))))
+                    done += 1
+                    continue
                 self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
                 self.q.put(("status", t("msg_transcribe_progress") % (i, total)))
                 if not self._transcribe(f, "log_t"):
