@@ -440,6 +440,9 @@ class Studio:
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
+        self.sw_auto_copy = Switch(foot, False, bg=T.surface)
+        self.sw_auto_copy.pack(side="right", padx=(0, 6))
+        tk.Label(foot, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
 
     def _load_audio_list(self):
         files = []
@@ -1732,6 +1735,11 @@ class Studio:
             self.lb_vpath.configure(text="%s · %s" % (os.path.basename(self.video_path), val))
         elif kind == "log_a":
             self._append(self.txt_a, val)
+        elif kind == "auto_copy_a":
+            text = self.txt_a.get("1.0", "end").strip()
+            if text and not getattr(self.txt_a, "_ph", False):
+                if copy_text(text):
+                    self.toast.show("已自动复制转写结果", "ok")
         elif kind == "log_v":
             self._append(self.txt_v, val)
         elif kind == "log_t":
@@ -2864,6 +2872,8 @@ class Studio:
                     return
             self._transcribe(cut, "log_a", cancel=threading.Event())
             history.add("audio", path)
+            if self.sw_auto_copy.get():
+                self.q.put(("auto_copy_a", None))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))
