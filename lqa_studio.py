@@ -811,6 +811,7 @@ class Studio:
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, "复制结果", "ghost", lambda: self._copy_widget(self.txt_lang),
                width=110, icon=I_COPY, height=32).pack(side="right")
+        Button(foot, "复制 idx", "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, "导出 CSV", "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
 
     def _do_lang_search(self):
@@ -968,6 +969,22 @@ class Studio:
         except Exception as e:
             self.q.put(("log_lang", t("msg_ph_fail") % e))
             self.q.put(("status", t("msg_ready")))
+
+    def _copy_lang_idx(self):
+        text = self.txt_lang.get("1.0", "end").strip()
+        if not text or getattr(self.txt_lang, "_ph", True):
+            self.toast.show("先搜索", "warn")
+            return
+        idxs = []
+        for line in text.splitlines():
+            m = re.match(r"(\d{6,})", line.strip())
+            if m and m.group(1) not in idxs:
+                idxs.append(m.group(1))
+        if not idxs:
+            self.toast.show("没解析到 idx", "warn")
+            return
+        self.toast.show("已复制 %d 个 idx" % len(idxs),
+                        "ok" if copy_text(",".join(idxs)) else "err")
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)
