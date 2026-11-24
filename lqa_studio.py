@@ -2449,13 +2449,17 @@ class Studio:
         cv.pack(fill="both", expand=True)
         cv.create_text(vw // 2, 44, text="拖拽选区域 · Shift 正方形 · Esc 取消", fill="#E9EDF4",
                        font=(T.f_ui, 16))
-        st = {"x": 0, "y": 0, "rect": None}
+        st = {"x": 0, "y": 0, "rect": None, "size_text": None}
 
         def press(e):
             st["x"], st["y"] = e.x, e.y
             if st["rect"]:
                 cv.delete(st["rect"])
+            if st["size_text"]:
+                cv.delete(st["size_text"])
             st["rect"] = cv.create_rectangle(e.x, e.y, e.x, e.y, outline=T.accent, width=2)
+            st["size_text"] = cv.create_text(e.x, e.y - 10, text="", fill="#E9EDF4",
+                                             font=(T.f_ui, 12), anchor="sw")
 
         def drag(e):
             if st["rect"]:
@@ -2467,6 +2471,9 @@ class Studio:
                     x2 = st["x"] + (d if x2 >= st["x"] else -d)
                     y2 = st["y"] + (d if y2 >= st["y"] else -d)
                 cv.coords(st["rect"], st["x"], st["y"], x2, y2)
+                if st["size_text"]:
+                    cv.coords(st["size_text"], st["x"], st["y"] - 10)
+                    cv.itemconfigure(st["size_text"], text="%d × %d" % (abs(x2 - st["x"]), abs(y2 - st["y"])))
 
         def release(e):
             x1, y1, x2, y2 = st["x"], st["y"], e.x, e.y
