@@ -1086,6 +1086,8 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
                height=30).pack(side="right", padx=(8, 0))
+        Button(arow, t("btn_preview"), "ghost", self._preview_hist, width=96,
+               height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
@@ -1214,6 +1216,32 @@ class Studio:
             self.toast.show("已导出：%s" % path, "ok")
         except Exception as e:
             self.toast.show("导出失败：%s" % e, "err")
+
+    def _preview_hist(self):
+        path = self._hist_selected_path(quiet=True)
+        if not path:
+            self.toast.show(t("msg_hist_select"), "warn")
+            return
+        if not os.path.exists(path):
+            self.toast.show(t("hist_missing"), "warn")
+            return
+        try:
+            from PIL import Image, ImageTk
+            im = Image.open(path)
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            im.thumbnail((int(sw * 0.85), int(sh * 0.85)))
+            top = tk.Toplevel(self.root)
+            top.title(os.path.basename(path))
+            top.configure(bg="black")
+            tkimg = ImageTk.PhotoImage(im)
+            lb = tk.Label(top, image=tkimg, bg="black")
+            lb.image = tkimg
+            lb.pack(fill="both", expand=True)
+            top.bind("<Escape>", lambda e: top.destroy())
+            top.bind("<Double-Button-1>", lambda e: top.destroy())
+            top.focus_set()
+        except Exception as ex:
+            self.toast.show("预览失败（可能不是图片）：%s" % ex, "err")
 
     # ---------- 设置页 ----------
     def _page_settings(self):
