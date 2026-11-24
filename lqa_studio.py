@@ -33,7 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    check_placeholders, self_check_report, quick_check,
-                   dark_titlebar, round_rect, run_global_hotkeys, open_path,
+                   dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
@@ -2938,6 +2938,11 @@ class Studio:
             self.cap.start(self.cap_path)
             self.q.put(("log_v", t("msg_capture_audio_from") % self.cap.device_name))
         threading.Thread(target=self._vtick, daemon=True).start()
+        # 记录鼠标点击时间戳（复现 bug 路径用）
+        self._clicks = []
+        self._click_stop = threading.Event()
+        threading.Thread(target=run_click_recorder,
+                         args=(self._clicks.append, self._click_stop), daemon=True).start()
         try:
             auto = int(self.cb_autostop.get())
         except Exception:
@@ -2999,6 +3004,11 @@ class Studio:
         self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
         self.toast.show("录屏已保存：%s" % os.path.basename(self.video_path), "ok")
         history.add("video", self.video_path)
+        if getattr(self, "_click_stop", None):
+            self._click_stop.set()
+            clicks = getattr(self, "_clicks", [])
+            if clicks:
+                self.q.put(("log_v", "点击时间戳：%s" % "、".join("%.1fs" % c for c in clicks)))
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
 

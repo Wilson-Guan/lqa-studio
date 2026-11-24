@@ -401,3 +401,25 @@ def run_global_hotkeys(on_hotkey, on_ready=None):
                 on_hotkey(msg.wParam)
             except Exception:
                 pass
+
+
+def run_click_recorder(on_click, stop_event):
+    """后台轮询全局鼠标左键点击，回调相对启动的秒数。Windows only。"""
+    if not IS_WIN:
+        return
+    import ctypes
+    t0 = time.time()
+    VK_LBUTTON = 0x01
+    was_down = False
+    while not stop_event.is_set():
+        try:
+            down = bool(ctypes.windll.user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+        except Exception:
+            down = False
+        if down and not was_down:
+            try:
+                on_click(time.time() - t0)
+            except Exception:
+                pass
+        was_down = down
+        time.sleep(0.01)
