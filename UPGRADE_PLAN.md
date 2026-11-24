@@ -25,6 +25,7 @@
 - 继续：转写剩余时间估算、截图 PNG/JPG 可选、录屏点击高亮叠加、自检最新版本检查、v1.8.15/1.8.16 release
 - 继续：区域截图尺寸实时显示、批量转写跳过 txt、录音自动复制、预览滚轮缩放、录音时长、转写字数统计、v1.8.17/1.8.18/1.8.19 release
 - 继续：格式校验长度异常、自定义分辨率持久化、v1.8.20 release
+- Mac 三块（2026-11-24）：全局热键 pynput（注册 5/5 验证）、录音 loopback（soundcard 不支持 Mac loopback，改 BlackHole 当输入设备录，麦克风录音验证通过）、打包 build_mac.py（LQA Studio.app 142MB 生成）；Mac 环境装齐 numpy/soundcard/pynput/faster-whisper/pyinstaller；CI/CD 打通（workflow scope 授权 + build.py print 编码修复，v1.8.22 全绿自动发版）
 
 ## 已完成（34 个功能/界面主题 + 2 个 bug 修复）
 
