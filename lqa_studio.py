@@ -458,8 +458,15 @@ class Studio:
         files = files[:10]
         self._audio_paths = [p for _, _, p in files]
         self.audio_list.delete(0, "end")
-        for _, fn, _ in files:
-            self.audio_list.insert("end", fn)
+        for _, fn, p in files:
+            label = fn
+            try:
+                import wave as _wave
+                with _wave.open(p) as w:
+                    label = "%s  （%.1fs）" % (fn, w.getnframes() / (w.getframerate() or 1))
+            except Exception:
+                pass
+            self.audio_list.insert("end", label)
         if files:
             self.audio_list.selection_set(0)
 
