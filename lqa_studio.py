@@ -539,6 +539,11 @@ class Studio:
         row.pack(fill="x")
         tk.Label(row, text=t("label_capture_area"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self._res_opts = self._res_options()
+        cr = self.st.get("custom_res", "")
+        if cr and cr not in [lb for lb, _ in self._res_opts]:
+            m = re.match(r"(\d{2,5})x(\d{2,5})", cr)
+            if m:
+                self._res_opts.append((cr, (int(m.group(1)), int(m.group(2)), 0, 0)))
         self.cb_res = ttk.Combobox(row, values=[lb for lb, _ in self._res_opts] + [t("label_custom")],
                                    state="readonly", width=20)
         self._set_res(self.st.get("video_w"), self.st.get("video_h"),
@@ -2976,6 +2981,8 @@ class Studio:
             self._res_opts.append((label, (w, h, 0, 0)))
             self.cb_res["values"] = [lb for lb, _ in self._res_opts] + [t("label_custom")]
         self.cb_res.set(label)
+        self.st["custom_res"] = label
+        save_settings(self.st)
 
     def _pick_video_encoder(self):
         if getattr(self, "_video_enc", None):
