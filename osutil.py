@@ -364,12 +364,62 @@ HOTKEY_BINDINGS = (
 )
 
 
+def _run_mac_hotkeys(on_hotkey, on_ready):
+    """Mac 全局热键：pynput GlobalHotKeys（需要辅助功能权限）。"""
+    try:
+        from pynput import keyboard
+    except Exception:
+        if on_ready:
+            try:
+                on_ready(0, len(HOTKEY_BINDINGS))
+            except Exception:
+                pass
+        return 0
+    vk_map = {0x53: "s", 0x41: "a", 0x54: "t", 0x52: "r", 0x56: "v"}
+    combos = {}
+    for hot_id, _mods, vk in HOTKEY_BINDINGS:
+        key = vk_map.get(vk)
+        if key:
+            combos["<ctrl>+<alt>+%s" % key] = hot_id
+    if not combos:
+        if on_ready:
+            try:
+                on_ready(0, len(HOTKEY_BINDINGS))
+            except Exception:
+                pass
+        return 0
+    try:
+        hk = keyboard.GlobalHotKeys({
+            combo: (lambda i=hid: on_hotkey(i)) for combo, hid in combos.items()
+        })
+        hk.start()
+    except Exception:
+        if on_ready:
+            try:
+                on_ready(0, len(HOTKEY_BINDINGS))
+            except Exception:
+                pass
+        return 0
+    if on_ready:
+        try:
+            on_ready(len(combos), len(HOTKEY_BINDINGS))
+        except Exception:
+            pass
+    try:
+        hk.wait()
+    except Exception:
+        pass
+    return len(combos)
+
+
 def run_global_hotkeys(on_hotkey, on_ready=None):
     """后台线程注册系统级热键（窗口失焦也可触发）。
 
     注册完成后通过 on_ready(成功数, 总数) 回报一次 —— 别的程序占着某个组合时
     RegisterHotKey 会静默失败，用户只会觉得「热键突然不管用」，得把数字说出来。
     """
+    if IS_MAC:
+        return _run_mac_hotkeys(on_hotkey, on_ready)
     if not IS_WIN:
         if on_ready:
             try:

@@ -1700,7 +1700,10 @@ class Studio:
     def _list_endpoints(self):
         try:
             import soundcard as sc
-            eps = [(str(s.id), s.name) for s in sc.all_speakers()]
+            if sys.platform == "darwin":
+                eps = [(str(s.id), s.name) for s in sc.all_microphones(include_loopback=True)]
+            else:
+                eps = [(str(s.id), s.name) for s in sc.all_speakers()]
         except Exception:
             eps = []
         self.q.put(("endpoints", eps))

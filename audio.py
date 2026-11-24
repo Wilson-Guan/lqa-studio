@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""WASAPI loopback 音频采集（录音后端）。"""
+"""loopback 音频采集（录音后端）：Windows 用 WASAPI loopback，Mac 用 BlackHole 等虚拟声卡。"""
+import sys
 import threading
 import time
 import wave
@@ -7,6 +8,8 @@ import wave
 import numpy as np
 
 from utils import SR
+
+IS_MAC = sys.platform == "darwin"
 
 
 class AudioCapture:
@@ -36,21 +39,37 @@ class AudioCapture:
         try:
             import soundcard as sc
             spk = None
-            if speaker_name:
-                try:
-                    for s in sc.all_speakers():
+            if IS_MAC:
+                # Mac：loopback 用 BlackHole 等虚拟声卡（输入设备/麦克风）
+                if speaker_name:
+                    for s in sc.all_microphones(include_loopback=True):
                         if s.name == speaker_name:
                             spk = s
                             break
-                except Exception:
-                    spk = None
-            if spk is None:
-                spk = sc.default_speaker()
-            if spk is None:
-                self._fail("no default speaker", notify=False)
-                return None
-            self.device_name = spk.name
-            mic = sc.get_microphone(id=str(spk.id), include_loopback=True)
+                if spk is None:
+                    spk = sc.default_microphone()
+                if spk is None:
+                    self._fail("no default microphone", notify=False)
+                    return None
+                self.device_name = spk.name
+                mic = spk
+            else:
+                # Windows：WASAPI loopback，从输出端点找
+                if speaker_name:
+                    try:
+                        for s in sc.all_speakers():
+                            if s.name == speaker_name:
+                                spk = s
+                                break
+                    except Exception:
+                        spk = None
+                if spk is None:
+                    spk = sc.default_speaker()
+                if spk is None:
+                    self._fail("no default speaker", notify=False)
+                    return None
+                self.device_name = spk.name
+                mic = sc.get_microphone(id=str(spk.id), include_loopback=True)
         except Exception as e:
             self._fail(str(e) or e.__class__.__name__, notify=False)
             return None
