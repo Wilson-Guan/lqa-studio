@@ -444,6 +444,9 @@ class Studio:
         self.sw_auto_copy = Switch(foot, False, bg=T.surface)
         self.sw_auto_copy.pack(side="right", padx=(0, 6))
         tk.Label(foot, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
+        self.cb_hist_txt = ttk.Combobox(foot, values=[], state="readonly", width=24)
+        self.cb_hist_txt.pack(side="left")
+        self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
 
     def _load_audio_list(self):
         files = []
@@ -469,6 +472,39 @@ class Studio:
             self.audio_list.insert("end", label)
         if files:
             self.audio_list.selection_set(0)
+        self._load_hist_txt_list()
+
+    def _load_hist_txt_list(self):
+        try:
+            files = []
+            for fn in os.listdir(self.out_audio):
+                if fn.lower().endswith(".txt"):
+                    p = os.path.join(self.out_audio, fn)
+                    files.append((os.path.getmtime(p), fn, p))
+            files.sort(reverse=True)
+            self._hist_txt_paths = [p for _, _, p in files[:15]]
+            self.cb_hist_txt["values"] = [fn for _, fn, _ in files[:15]]
+            if files:
+                self.cb_hist_txt.set(files[0][1])
+        except Exception:
+            pass
+
+    def _load_hist_txt(self):
+        paths = getattr(self, "_hist_txt_paths", [])
+        idx = self.cb_hist_txt.current()
+        if idx < 0 or idx >= len(paths):
+            return
+        try:
+            with open(paths[idx], encoding="utf-8") as fh:
+                content = fh.read()
+            self.txt_a.configure(state="normal")
+            self.txt_a.delete("1.0", "end")
+            self.txt_a._ph = False
+            self.txt_a.insert("end", content)
+            self.txt_a.configure(state="disabled", fg=T.text)
+            self._last_txt = paths[idx]
+        except Exception as e:
+            self.toast.show("加载失败：%s" % e, "err")
 
     def _open_selected_audio(self):
         sel = self.audio_list.curselection()
