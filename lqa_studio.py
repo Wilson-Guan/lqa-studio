@@ -1595,12 +1595,23 @@ class Studio:
             self.toggle_video()
 
     def _set_progress(self, sink, pct):
+        text = "%d%%" % pct
+        t0 = getattr(self, "_trans_t0", None)
+        if t0 and 0 < pct < 99:
+            elapsed = time.time() - t0
+            if elapsed > 2 and pct > 0:
+                remaining = elapsed * (100 - pct) / pct
+                text += " · 剩约 %s" % self._fmt_secs(remaining)
         if sink == "log_t":
             self.prog_t.set(pct)
-            self.lb_prog_t.configure(text="%d%%" % pct)
+            self.lb_prog_t.configure(text=text)
         elif sink == "log_a":
             self.prog_a.set(pct)
-            self.lb_prog_a.configure(text="%d%%" % pct)
+            self.lb_prog_a.configure(text=text)
+
+    def _fmt_secs(self, s):
+        s = int(s)
+        return "%ds" % s if s < 60 else "%d:%02d" % (s // 60, s % 60)
 
     def _list_endpoints(self):
         try:
@@ -2468,6 +2479,7 @@ class Studio:
         if cancel is None:
             cancel = self._trans_cancel
         try:
+            self._trans_t0 = time.time()
             self.q.put((sink, t("msg_transcribing") % model))
             self.q.put(("progress", sink, 0))
             audio = decode_16k(path, cancel)
