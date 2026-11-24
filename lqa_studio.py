@@ -2997,6 +2997,7 @@ class Studio:
         except Exception:
             vinfo = ""
         self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
+        self.toast.show("录屏已保存：%s" % os.path.basename(self.video_path), "ok")
         history.add("video", self.video_path)
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
