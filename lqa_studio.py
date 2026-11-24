@@ -308,6 +308,7 @@ class Studio:
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
         self.shot_prev.bind("<Double-Button-1>", self._zoom_shot)
+        self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
 
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
         self.gal_frame.pack(fill="x", pady=(10, 0))
@@ -1996,14 +1997,17 @@ class Studio:
             self.toast.show("删除失败：%s" % ex, "err")
 
     def _show_gal(self, path):
+        if getattr(self, "_gal_cur", None) != path:
+            self._gal_zoom = 1.0  # 换图重置缩放
         self._gal_cur = path
         try:
             from PIL import Image, ImageTk
             im = Image.open(path)
             orig_w, orig_h = im.size
-            w = max(320, self.host.winfo_width() - 80)
-            h = max(180, self.host.winfo_height() - 320)
-            im.thumbnail((w, h))
+            z = getattr(self, "_gal_zoom", 1.0)
+            w = int((max(320, self.host.winfo_width() - 80)) * z)
+            h = int((max(180, self.host.winfo_height() - 320)) * z)
+            im.thumbnail((max(1, w), max(1, h)))
             self._gal_big = ImageTk.PhotoImage(im)
             self._gal_scale = (im.size[0] / max(1, orig_w), im.size[1] / max(1, orig_h))
             self._gal_orig = (orig_w, orig_h)
@@ -2213,6 +2217,14 @@ class Studio:
             top.focus_set()
         except Exception as ex:
             self.toast.show("放大失败：%s" % ex, "err")
+
+    def _zoom_wheel(self, e):
+        if not getattr(self, "_gal_cur", None) or getattr(self, "_annotate_mode", False):
+            return
+        z = getattr(self, "_gal_zoom", 1.0)
+        z = min(4.0, z * 1.2) if e.delta > 0 else max(0.2, z / 1.2)
+        self._gal_zoom = z
+        self._show_gal(self._gal_cur)
 
     def _annotate_press(self, e):
         if not getattr(self, "_annotate_mode", False):
