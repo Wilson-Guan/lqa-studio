@@ -290,6 +290,12 @@ class Studio:
                                    command=lambda v: self.st.__setitem__("shot_watermark", v), bg=T.surface)
         self.sw_watermark.pack(side="left", padx=(16, 6))
         tk.Label(mrow, text=t("label_watermark"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(mrow, text=t("label_format"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(16, 4))
+        self.cb_shot_fmt = ttk.Combobox(mrow, values=["PNG", "JPG"], state="readonly", width=6)
+        self.cb_shot_fmt.set(self.st.get("shot_format", "png").upper())
+        self.cb_shot_fmt.pack(side="left")
+        self.cb_shot_fmt.bind("<<ComboboxSelected>>",
+                              lambda e: self.st.__setitem__("shot_format", self.cb_shot_fmt.get().lower()))
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
@@ -1907,8 +1913,12 @@ class Studio:
         if self.st.get("shot_watermark", True):
             import annotate
             img = annotate.watermark(img, self.st.get("shot_module", ""))
+        fmt = self.st.get("shot_format", "png")
+        ext = ".jpg" if fmt == "jpg" else ".png"
         path = unique_path(os.path.join(
-            self.out_shot, "shot_%s%s.png" % (time.strftime("%Y%m%d_%H%M%S"), tag)))
+            self.out_shot, "shot_%s%s%s" % (time.strftime("%Y%m%d_%H%M%S"), tag, ext)))
+        if fmt == "jpg":
+            img = img.convert("RGB")
         img.save(path)
         history.add("shot", path)
         ok = copy_image(img)
@@ -1922,7 +1932,7 @@ class Studio:
         files = []
         try:
             for fn in os.listdir(d):
-                if fn.lower().endswith(".png"):
+                if fn.lower().endswith((".png", ".jpg", ".jpeg")):
                     p = os.path.join(d, fn)
                     files.append((os.path.getmtime(p), p))
         except Exception:
