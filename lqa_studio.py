@@ -1068,6 +1068,8 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_copy_path"), "ghost", self._copy_hist_path, width=96,
                height=30).pack(side="right", padx=(8, 0))
+        Button(arow, t("btn_copy_content"), "ghost", self._copy_hist_text, width=96,
+               height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
@@ -1124,6 +1126,7 @@ class Studio:
         total = history.count_matches(q, kind)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
+        self._hist_texts = []
         for kind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
             klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(kind, kind)
@@ -1131,6 +1134,7 @@ class Studio:
             self.lb_hist.insert("end", "%s  %s  %s  %s%s" %
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
+            self._hist_texts.append(text or "")
         self.lb_hist_info.configure(
             text=(t("hist_match_total") % (total, len(rows))) if total > len(rows)
             else (t("hist_match_count") % len(rows)))
@@ -1164,6 +1168,18 @@ class Studio:
             return
         self.toast.show(t("msg_path_copied"),
                         "ok" if copy_text(path) else "err")
+
+    def _copy_hist_text(self):
+        sel = self.lb_hist.curselection()
+        if not sel:
+            self.toast.show(t("msg_hist_select"), "warn")
+            return
+        idx = sel[0]
+        texts = getattr(self, "_hist_texts", [])
+        if idx >= len(texts) or not texts[idx]:
+            self.toast.show("这条没有 OCR/转写文本", "warn")
+            return
+        self.toast.show("已复制内容", "ok" if copy_text(texts[idx]) else "err")
 
     # ---------- 设置页 ----------
     def _page_settings(self):
