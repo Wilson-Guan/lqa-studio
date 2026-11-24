@@ -1345,6 +1345,7 @@ class Studio:
         Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
         Button(c3.inner, t("btn_export_cfg"), "ghost", self.export_settings, width=110).pack(side="left", padx=8)
         Button(c3.inner, t("btn_import_cfg"), "ghost", self.import_settings, width=110).pack(side="left", padx=8)
+        Button(c3.inner, t("btn_check_update"), "ghost", self._do_update, width=110).pack(side="left", padx=8)
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     # ---------- 关于页 ----------
