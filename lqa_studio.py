@@ -311,8 +311,10 @@ class Studio:
         tk.Label(self.ocr_bar, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
         self.cb_ocr_lang = ttk.Combobox(self.ocr_bar, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
                                         state="readonly", width=11)
-        self.cb_ocr_lang.set("eng+chi_sim")
+        self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
         self.cb_ocr_lang.pack(side="left")
+        self.cb_ocr_lang.bind("<<ComboboxSelected>>",
+                              lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
         Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left", padx=(8, 0))
         Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
