@@ -167,6 +167,7 @@ class LevelMeter(tk.Canvas):
                          highlightthickness=0, bd=0)
         self.cw, self.ch = width, height
         self._v = 0.0
+        self._peak = 0.0
         self.bind("<Configure>", self._on_resize)
         self._draw()
 
@@ -176,11 +177,15 @@ class LevelMeter(tk.Canvas):
 
     def set(self, v):
         self._v = max(0.0, min(1.0, v * 3.2))     # 视觉放大，正常音量约 0.2-0.4
+        self._peak = max(self._v, self._peak * 0.995)  # 峰值缓慢回落
         self._draw()
 
     def _draw(self):
         self.delete("all")
         round_rect(self, 0, 0, self.cw, self.ch, self.ch / 2, fill=T.surface3, outline="")
+        if self._peak > 0.003:
+            px = max(self.ch, self.cw * min(1.0, self._peak))
+            self.create_line(px, 0, px, self.ch, fill=T.dim2, width=1)
         if self._v > 0.002:
             color = T.green if self._v < 0.72 else (T.amber if self._v < 0.9 else T.red)
             round_rect(self, 0, 0, max(self.ch, self.cw * self._v), self.ch, self.ch / 2,
