@@ -2393,7 +2393,7 @@ class Studio:
         top.configure(bg="black")
         cv = tk.Canvas(top, bg="black", highlightthickness=0, cursor="cross")
         cv.pack(fill="both", expand=True)
-        cv.create_text(vw // 2, 44, text="拖拽选择区域 · Esc 取消", fill="#E9EDF4",
+        cv.create_text(vw // 2, 44, text="拖拽选区域 · Shift 正方形 · Esc 取消", fill="#E9EDF4",
                        font=(T.f_ui, 16))
         st = {"x": 0, "y": 0, "rect": None}
 
@@ -2405,7 +2405,14 @@ class Studio:
 
         def drag(e):
             if st["rect"]:
-                cv.coords(st["rect"], st["x"], st["y"], e.x, e.y)
+                x2, y2 = e.x, e.y
+                if e.state & 0x0001:  # Shift 按住：正方形
+                    dx = abs(x2 - st["x"])
+                    dy = abs(y2 - st["y"])
+                    d = max(dx, dy)
+                    x2 = st["x"] + (d if x2 >= st["x"] else -d)
+                    y2 = st["y"] + (d if y2 >= st["y"] else -d)
+                cv.coords(st["rect"], st["x"], st["y"], x2, y2)
 
         def release(e):
             x1, y1, x2, y2 = st["x"], st["y"], e.x, e.y
