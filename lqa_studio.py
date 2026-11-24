@@ -905,10 +905,12 @@ class Studio:
                 zn, en_ = (zh or "").count("\n"), (en or "").count("\n")
                 zs = bool(zh) and zh != zh.strip()
                 es = bool(en) and en != en.strip()
-                if z or e or zn != en_ or zs or es:
-                    bad.append((idx, zh, en, z, e, zn, en_, zs, es))
+                lr = (len(en) / max(1, len(zh))) if (zh and en) else 1.0
+                len_bad = lr > 10 or lr < 0.2
+                if z or e or zn != en_ or zs or es or len_bad:
+                    bad.append((idx, zh, en, z, e, zn, en_, zs, es, lr))
             lines = []
-            for idx, zh, en, z, e, zn, en_, zs, es in bad:
+            for idx, zh, en, z, e, zn, en_, zs, es, lr in bad:
                 parts = []
                 if z or e:
                     parts.append("zh缺:%s en缺:%s" % ("、".join(e), "、".join(z)))
@@ -916,6 +918,8 @@ class Studio:
                     parts.append("换行 zh%d/en%d" % (zn, en_))
                 if zs or es:
                     parts.append("首尾空格 zh%s/en%s" % ("有" if zs else "无", "有" if es else "无"))
+                if lr > 10 or lr < 0.2:
+                    parts.append("长度比 %.1f" % lr)
                 lines.append("%s | %s | %s" % (idx, "；".join(parts), en[:36]))
             self.q.put(("log_lang", "\n".join(lines) or "(格式全部一致)"))
             self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
