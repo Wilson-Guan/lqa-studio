@@ -1072,6 +1072,8 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_copy_content"), "ghost", self._copy_hist_text, width=96,
                height=30).pack(side="right", padx=(8, 0))
+        Button(arow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
+               height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
@@ -1182,6 +1184,24 @@ class Studio:
             self.toast.show("这条没有 OCR/转写文本", "warn")
             return
         self.toast.show("已复制内容", "ok" if copy_text(texts[idx]) else "err")
+
+    def _export_hist_csv(self):
+        rows = history.search("", 10000)
+        if not rows:
+            self.toast.show("没有历史记录", "warn")
+            return
+        path = os.path.join(HERE, "history_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["类型", "路径", "名称", "大小", "文本", "时间"])
+                for kind, p, name, size, text, created in rows:
+                    w.writerow([kind, p, name, size or 0, (text or "")[:200],
+                                time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
+            self.toast.show("已导出：%s" % path, "ok")
+        except Exception as e:
+            self.toast.show("导出失败：%s" % e, "err")
 
     # ---------- 设置页 ----------
     def _page_settings(self):
