@@ -36,7 +36,7 @@ def main():
     if r.returncode == 0:
         exe = os.path.join("dist", "LQA Studio", "LQA Studio.exe")
         if os.path.exists(exe):
-            print("打包完成：%s" % os.path.abspath(exe))
+            print("Build OK: %s" % os.path.abspath(exe))
     return r.returncode
 
 
