@@ -61,6 +61,16 @@ def add_local_term(zh, en):
     return len(local)
 
 
+def clear_local_terms():
+    """清空本地术语。返回是否成功。"""
+    try:
+        with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
+            json.dump({}, fh)
+        return True
+    except Exception:
+        return False
+
+
 def load_terms(force_refresh=False):
     """读本地缓存；无缓存或强制刷新时从飞书拉并写缓存；再合并本地自定义术语。"""
     terms = {}

@@ -706,6 +706,23 @@ class Studio:
         Button(r2, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="left", padx=(8, 0))
 
+        r3 = tk.Frame(c1c.inner, bg=T.surface)
+        r3.pack(fill="x", pady=(8, 0))
+        tk.Label(r3, text=t("label_local_term"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.var_lt_zh = tk.StringVar()
+        tk.Entry(r3, textvariable=self.var_lt_zh, width=16, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
+        self.var_lt_en = tk.StringVar()
+        tk.Entry(r3, textvariable=self.var_lt_en, width=22, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
+        Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
+        Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
+        self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_local_terms.pack(side="left", padx=6)
+        self._refresh_local_terms()
+
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
         self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
@@ -817,8 +834,28 @@ class Studio:
             self.toast.show("已加本地术语，共 %d 条" % n, "ok")
             self.var_lt_zh.set("")
             self.var_lt_en.set("")
+            self._refresh_local_terms()
         except Exception as e:
             self.toast.show("添加失败：%s" % e, "err")
+
+    def _refresh_local_terms(self):
+        try:
+            import terminology
+            n = len(terminology.load_local_terms())
+            self.lb_local_terms.configure(text="本地术语 %d 条" % n)
+        except Exception:
+            pass
+
+    def _clear_local_terms(self):
+        try:
+            import terminology
+            if terminology.clear_local_terms():
+                self.toast.show("本地术语已清空", "ok")
+                self._refresh_local_terms()
+            else:
+                self.toast.show("清空失败", "err")
+        except Exception as e:
+            self.toast.show("清空失败：%s" % e, "err")
 
     def _ph_worker(self, db):
         try:
