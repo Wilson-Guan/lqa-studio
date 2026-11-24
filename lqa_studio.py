@@ -648,6 +648,8 @@ class Studio:
         Button(foot, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
                width=104, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_match"), "ghost", self._export_match_csv,
+               width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
