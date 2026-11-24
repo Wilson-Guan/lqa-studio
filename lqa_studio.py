@@ -1701,7 +1701,7 @@ class Studio:
         try:
             import soundcard as sc
             if sys.platform == "darwin":
-                eps = [(str(s.id), s.name) for s in sc.all_microphones(include_loopback=True)]
+                eps = [(str(s.id), s.name) for s in sc.all_microphones()]
             else:
                 eps = [(str(s.id), s.name) for s in sc.all_speakers()]
         except Exception:
