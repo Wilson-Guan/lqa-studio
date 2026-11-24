@@ -2635,11 +2635,32 @@ class Studio:
                 done += 1
             if done == total:
                 self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
+                if total > 1:
+                    self._batch_summary(files)
             else:
                 self.q.put(("toast", (t("msg_batch_cancelled") % (done, total), "warn")))
             self.q.put(("status", t("msg_ready")))
         finally:
             self._trans_busy = False
+
+    def _batch_summary(self, files):
+        try:
+            parts = []
+            for f in files:
+                txt = os.path.splitext(f)[0] + ".txt"
+                if os.path.exists(txt):
+                    with open(txt, encoding="utf-8") as fh:
+                        parts.append("==== %s ====\n%s" % (os.path.basename(f), fh.read().strip()))
+            if not parts:
+                return
+            summary = os.path.join(os.path.dirname(files[0]),
+                                   "batch_summary_%s.txt" % time.strftime("%Y%m%d_%H%M%S"))
+            with open(summary, "w", encoding="utf-8") as fh:
+                fh.write("\n\n".join(parts) + "\n")
+            self.q.put(("log_t", "汇总已保存：%s" % summary))
+            self.q.put(("txt_path", summary))
+        except Exception as e:
+            self.q.put(("log_t", "汇总失败：%s" % e))
 
     # ---------- 录音 ----------
     def _capture_conflict(self, want):
