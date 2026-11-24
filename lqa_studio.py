@@ -2834,6 +2834,10 @@ class Studio:
                 fh.write("\n\n".join(parts) + "\n")
             self.q.put(("log_t", "汇总已保存：%s" % summary))
             self.q.put(("txt_path", summary))
+            try:
+                open_path(summary)
+            except Exception:
+                pass
         except Exception as e:
             self.q.put(("log_t", "汇总失败：%s" % e))
 
