@@ -252,6 +252,26 @@ def apply_update(zip_path, app_dir):
         return False, str(e)
 
 
+def overlay_clicks(video, clicks, out):
+    """在视频的点击位置叠加短暂红圈。clicks=[(t, x, y)]。返回输出路径或原路径。"""
+    if not clicks:
+        return video
+    filters = []
+    for t, x, y in clicks:
+        filters.append(
+            "drawbox=x=%d:y=%d:w=48:h=48:color=red@0.8:t=fill:enable='between(t,%.2f,%.2f)'"
+            % (max(0, x - 24), max(0, y - 24), t, t + 0.5))
+    vf = ",".join(filters)
+    cmd = [FFMPEG, "-v", "error", "-y", "-i", video, "-vf", vf, "-c:a", "copy", out]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=600)
+        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+            return out
+    except Exception:
+        pass
+    return video
+
+
 def system_dpi():
     """系统 DPI（96 = 100% 缩放）。取不到就当 96，不让界面死在探测上。"""
     try:

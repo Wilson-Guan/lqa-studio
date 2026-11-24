@@ -404,10 +404,11 @@ def run_global_hotkeys(on_hotkey, on_ready=None):
 
 
 def run_click_recorder(on_click, stop_event):
-    """后台轮询全局鼠标左键点击，回调相对启动的秒数。Windows only。"""
+    """后台轮询全局鼠标左键点击，回调 (相对秒数, x, y)。Windows only。"""
     if not IS_WIN:
         return
     import ctypes
+    from ctypes import wintypes
     t0 = time.time()
     VK_LBUTTON = 0x01
     was_down = False
@@ -418,7 +419,9 @@ def run_click_recorder(on_click, stop_event):
             down = False
         if down and not was_down:
             try:
-                on_click(time.time() - t0)
+                pt = wintypes.POINT()
+                ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+                on_click(time.time() - t0, pt.x, pt.y)
             except Exception:
                 pass
         was_down = down

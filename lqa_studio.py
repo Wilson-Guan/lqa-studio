@@ -30,7 +30,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
-                   download_release, apply_update,
+                   download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    check_placeholders, self_check_report, quick_check,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
@@ -542,6 +542,11 @@ class Studio:
         self.sw_va.pack(side="left")
         tk.Label(row, text=t("label_capture_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
+        self.sw_hl = Switch(row, self.st.get("click_highlight", False),
+                            command=lambda v: self.st.__setitem__("click_highlight", v), bg=T.surface)
+        self.sw_hl.pack(side="left", padx=(16, 6))
+        tk.Label(row, text=t("label_click_hl"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
 
         encrow = tk.Frame(c1.inner, bg=T.surface)
         encrow.pack(fill="x", pady=(8, 0))
@@ -3110,6 +3115,13 @@ class Studio:
         self.toast.show(t("msg_disk_critical") % left, "err")
         self.stop_video()
 
+    def _overlay_clicks_bg(self, video, clicks, out):
+        res = overlay_clicks(video, clicks, out)
+        if res != video:
+            self.q.put(("log_v", "点击高亮已生成：%s" % os.path.basename(res)))
+        else:
+            self.q.put(("log_v", "点击高亮失败，保留原视频"))
+
     def stop_video(self):
         try:
             self.video.stdin.write(b"q")
@@ -3137,7 +3149,11 @@ class Studio:
             self._click_stop.set()
             clicks = getattr(self, "_clicks", [])
             if clicks:
-                self.q.put(("log_v", "点击时间戳：%s" % "、".join("%.1fs" % c for c in clicks)))
+                self.q.put(("log_v", "点击时间戳：%s" % "、".join("%.1fs(%d,%d)" % c for c in clicks)))
+                if self.st.get("click_highlight", False):
+                    out = self.video_path.replace(".mp4", "_hl.mp4")
+                    threading.Thread(target=self._overlay_clicks_bg,
+                                     args=(self.video_path, clicks, out), daemon=True).start()
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
 
