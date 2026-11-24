@@ -364,6 +364,16 @@ class Studio:
         self.cb_adev.pack(side="left", padx=6)
         Button(dev_row, t("btn_refresh"), "ghost", self.refresh_endpoints, width=64,
                height=26).pack(side="left")
+
+        auto_row = tk.Frame(left.inner, bg=T.surface)
+        auto_row.pack(fill="x", pady=(0, 6))
+        tk.Label(auto_row, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        self.cb_a_autostop = ttk.Combobox(auto_row, values=["0", "30", "60", "120", "300"],
+                                          state="readonly", width=6)
+        self.cb_a_autostop.set("0")
+        self.cb_a_autostop.pack(side="left", padx=6)
+        tk.Label(auto_row, text="秒（0=不限）", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
+
         mid = tk.Frame(left.inner, bg=T.surface)
         mid.pack(expand=True)
         self.btn_rec = tk.Canvas(mid, width=104, height=104, bg=T.surface,
@@ -2718,6 +2728,17 @@ class Studio:
         self.lb_adev.configure(text=dev)
         self.status("录音中")
         self.toast.show("开始录音", "ok")
+        try:
+            auto = int(self.cb_a_autostop.get())
+        except Exception:
+            auto = 0
+        if auto > 0:
+            self.root.after(auto * 1000, self._auto_stop_audio)
+
+    def _auto_stop_audio(self):
+        if self.cap and self.cap.capturing:
+            self.q.put(("log_a", "定时到，自动停止录音"))
+            self.stop_audio()
 
     def stop_audio(self):
         if not self.cap:
