@@ -2591,6 +2591,8 @@ class Studio:
                 with open(out_txt, "w", encoding="utf-8") as fh:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
                 self.q.put((sink, t("msg_saved_txt") % os.path.basename(out_txt)))
+                nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
+                self.q.put((sink, "共 %d 行 · %d 字" % (len(lines), nchars)))
                 self.q.put(("txt_path", out_txt))
                 history.update_text(path, "\n".join(lines))
             except Exception:
