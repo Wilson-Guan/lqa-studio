@@ -5,6 +5,7 @@ DIR="~/lqa-studio"
 
 scp -q lqa_studio.py theme.py utils.py widgets.py audio.py \
        i18n.py index.py osutil.py terminology.py build.py \
+       annotate.py build_mac.py requirements.txt \
        "$MAC:$DIR/"
 
 echo "全量同步完成 -> $MAC:$DIR"
