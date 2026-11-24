@@ -1877,7 +1877,7 @@ class Studio:
         except Exception:
             pass
         files.sort(reverse=True)
-        files = files[:8]
+        files = files[:12]
         for w in self.gal_frame.winfo_children():
             w.destroy()
         self._gal_thumbs = []
