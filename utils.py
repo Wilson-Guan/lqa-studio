@@ -497,6 +497,15 @@ def self_check_report(st, out_dirs=None):
             add(name, getattr(m, "__version__", "") or "已安装")
         except Exception:
             add(name, "未安装")
+
+    # 最新版本（网络，失败不影响其它项）
+    try:
+        r = check_update(APP_VER)
+        if r.get("ok"):
+            add("最新版本", r.get("latest") or "?")
+            add("可更新", "是" if r.get("newer") else "否（已最新）")
+    except Exception:
+        pass
     return lines
 
 
