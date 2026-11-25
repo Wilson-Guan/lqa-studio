@@ -275,7 +275,7 @@ def apply_update(zip_path, app_dir):
         return False, str(e)
 
 
-def overlay_clicks(video, clicks, out):
+def overlay_clicks(video, clicks, out, duration=0.5):
     """在视频的点击位置叠加短暂红圈。clicks=[(t, x, y)]。返回输出路径或原路径。"""
     if not clicks:
         return video
@@ -283,7 +283,7 @@ def overlay_clicks(video, clicks, out):
     for t, x, y in clicks:
         filters.append(
             "drawbox=x=%d:y=%d:w=48:h=48:color=red@0.8:t=fill:enable='between(t,%.2f,%.2f)'"
-            % (max(0, x - 24), max(0, y - 24), t, t + 0.5))
+            % (max(0, x - 24), max(0, y - 24), t, t + duration))
     vf = ",".join(filters)
     cmd = [FFMPEG, "-v", "error", "-y", "-i", video, "-vf", vf, "-c:a", "copy", out]
     try:
