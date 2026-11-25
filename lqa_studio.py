@@ -225,16 +225,6 @@ class Studio:
         self._start_watch()
 
     # ---------- 页面切换 ----------
-    META = {
-        "shot": ("截图", "全屏 / 区域 / 延时，存 PNG 并复制到剪贴板"),
-        "audio": ("录音", "抓系统声音，停止后自动切段并转写"),
-        "screen": ("录屏", "录桌面画面，可同时抓声音并合流"),
-        "text": ("转写", "对已有音频/视频做离线转写"),
-        "lang": ("语言包", "按 key / 中文 / English 搜语言包，辅助判定文本"),
-        "settings": ("设置", "模型、语种与输出位置"),
-        "about": ("关于", "版本信息与快捷键"),
-    }
-
     def select(self, key):
         if self.cur == key:
             return
