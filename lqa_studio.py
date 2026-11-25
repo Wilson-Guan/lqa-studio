@@ -8,7 +8,6 @@
 全部本地运行；输出默认落在本目录 captures/ 下。
 """
 import io
-import difflib
 import json
 import os
 import queue
@@ -21,17 +20,16 @@ import wave
 
 import numpy as np
 import tkinter as tk
-import tkinter.font as tkfont
 from tkinter import ttk, filedialog, messagebox
 
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
-                   TK_SCALING_BASE, ui_scale_factor, system_dpi,
+                   TK_SCALING_BASE, ui_scale_factor,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
                    download_release, apply_update, overlay_clicks,
-                   normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
+                   normalize_quotes, segment_quotes, score_quotes, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
                    diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
@@ -46,7 +44,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 
 from audio import AudioCapture
-from i18n import t, set_lang, get_lang
+from i18n import t, set_lang
 from osutil import IS_MAC
 import index as history
 
@@ -2584,7 +2582,6 @@ class Studio:
             return
         title, (x, y, w, h) = self._windows[sel]
         try:
-            from PIL import ImageGrab
             self.root.withdraw()
             self.root.after(200, lambda: self._do_window_shot(x, y, w, h))
         except Exception as e:
