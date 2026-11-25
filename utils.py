@@ -220,7 +220,7 @@ def download_release(tag, dest, repo="xindong/lqa-studio", progress=None):
 
 
 def apply_update(zip_path, app_dir):
-    """解压 zip，生成 update.bat（退出旧进程→替换→重启）。返回 (True, bat) 或 (False, 错误)。"""
+    """解压 zip，生成替换脚本（Windows update.bat / Mac update.sh）。返回 (True, 脚本路径) 或 (False, 错误)。"""
     import shutil as _shutil
     import zipfile as _zipfile
     try:
@@ -229,11 +229,34 @@ def apply_update(zip_path, app_dir):
             _shutil.rmtree(tmp, ignore_errors=True)
         with _zipfile.ZipFile(zip_path) as z:
             z.extractall(tmp)
-        new_dir = tmp
-        for root, _dirs, files in os.walk(tmp):
-            if "LQA Studio.exe" in files:
-                new_dir = root
-                break
+        is_mac = sys.platform == "darwin"
+        new_dir = None
+        if is_mac:
+            for root, dirs, _files in os.walk(tmp):
+                if "LQA Studio.app" in dirs:
+                    new_dir = root
+                    break
+        else:
+            for root, _dirs, files in os.walk(tmp):
+                if "LQA Studio.exe" in files:
+                    new_dir = root
+                    break
+        if not new_dir:
+            new_dir = tmp
+        if is_mac:
+            sh = os.path.join(tmp, "_update.sh")
+            lines = [
+                "#!/bin/bash",
+                "sleep 2",
+                'rm -rf "%s/LQA Studio.app"' % app_dir,
+                'cp -R "%s/LQA Studio.app" "%s/"' % (new_dir, app_dir),
+                'open "%s/LQA Studio.app"' % app_dir,
+                'rm -f "$0"',
+            ]
+            with open(sh, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+            os.chmod(sh, 0o755)
+            return True, sh
         bat = os.path.join(tmp, "_update.bat")
         lines = [
             "@echo off",

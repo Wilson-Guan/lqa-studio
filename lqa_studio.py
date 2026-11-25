@@ -1809,13 +1809,16 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
             return
         self.q.put(("status", t("msg_applying")))
-        ok, bat = apply_update(zip_path, HERE)
+        ok, script = apply_update(zip_path, HERE)
         if not ok:
-            self.q.put(("toast", (t("msg_apply_fail") % bat, "err")))
+            self.q.put(("toast", (t("msg_apply_fail") % script, "err")))
             self.q.put(("status", t("msg_ready")))
             return
         try:
-            subprocess.Popen(["cmd", "/c", bat])
+            if sys.platform == "darwin":
+                subprocess.Popen(["bash", script])
+            else:
+                subprocess.Popen(["cmd", "/c", script])
             self.root.destroy()
         except Exception as e:
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
