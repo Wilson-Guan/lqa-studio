@@ -33,7 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
-                   diarize_audio,
+                   diarize_audio, llm_judge,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -1439,6 +1439,18 @@ class Studio:
         tk.Label(r6, text=t("hint_diarize"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
+        r7 = tk.Frame(c1.inner, bg=T.surface)
+        r7.pack(fill="x", pady=3)
+        self.sw_llm = Switch(r7, self.st.get("llm_judge", False), bg=T.surface)
+        self.sw_llm.pack(side="left")
+        tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+        self.var_llm_model = tk.StringVar(value=self.st.get("llm_model", "qwen3.5:4b"))
+        tk.Entry(r7, textvariable=self.var_llm_model, width=18, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
+        tk.Label(r7, text=t("hint_llm"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
@@ -2516,7 +2528,12 @@ class Studio:
                     suffix = ""
                     if term_bad:
                         suffix = "\n        术语可疑: %s" % "、".join(term_bad[:5])
-                    out.append("%s  =>  [%d分·%s] %s | %s%s" % (line, gs, gg, best[1], best[2], suffix))
+                    llm_suffix = ""
+                    if self.st.get("llm_judge", False):
+                        jr = llm_judge(line, best[2], self.st.get("llm_model", "qwen2.5:7b"))
+                        if jr:
+                            llm_suffix = "\n        LLM: %s（%s）" % (jr[0], jr[1])
+                    out.append("%s  =>  [%d分·%s] %s | %s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix))
                     results.append((line, best[1], best[2], best[0], term_bad))
                 else:
                     out.append("%s  =>  （无匹配）" % line)
@@ -3514,6 +3531,8 @@ class Studio:
         self.st["seg_sens"] = self.cb_seg.get()
         self.st["diarize"] = self.sw_diarize.get()
         self.st["hf_token"] = self.var_hf_token.get().strip()
+        self.st["llm_judge"] = self.sw_llm.get()
+        self.st["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
         old_lang = self.st.get("ui_lang", "zh")

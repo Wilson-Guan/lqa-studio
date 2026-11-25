@@ -686,6 +686,34 @@ def diarize_audio(path, token=None):
         return None
 
 
+def llm_judge(asr_text, ref_en, model="qwen2.5:7b", base_url="http://localhost:11434"):
+    """用本地 ollama 判读画面文本与语言包英文是否语义一致。
+    返回 (判断, 理由)，判断∈一致/存疑/不一致；失败返回 None。"""
+    import json as _json
+    import urllib.request
+    prompt = (
+        "你是游戏本地化质检员。判断「画面文本」和「语言包英文」语义是否一致。\n"
+        "画面文本: %s\n语言包英文: %s\n"
+        "只回复 JSON：{\"verdict\": \"一致|存疑|不一致\", \"reason\": \"一句话理由\"}"
+        % (asr_text, ref_en)
+    )
+    try:
+        req = urllib.request.Request(
+            base_url + "/api/generate",
+            data=_json.dumps({"model": model, "prompt": prompt, "stream": False,
+                              "format": "json"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=90) as r:
+            data = _json.loads(r.read().decode("utf-8"))
+        resp = _json.loads(data.get("response", "{}"))
+        verdict = resp.get("verdict", "存疑")
+        if verdict not in ("一致", "存疑", "不一致"):
+            verdict = "存疑"
+        return (verdict, resp.get("reason", ""))
+    except Exception:
+        return None
+
+
 def word_diff(a, b):
     """词级差异：返回 -多出 / +缺失 / ~替换 的标注。"""
     aw, bw = a.split(), b.split()
