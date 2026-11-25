@@ -2639,14 +2639,17 @@ class Studio:
     def _do_burst(self):
         try:
             from tkinter import simpledialog
-            n = simpledialog.askinteger("连拍", "拍几张？（间隔 1.5 秒）",
-                                        minvalue=1, maxvalue=60, initialvalue=5)
+            n = simpledialog.askinteger("连拍", "拍几张？", minvalue=1, maxvalue=60, initialvalue=5)
+            if not n:
+                return
+            iv = simpledialog.askinteger("连拍", "间隔几秒？", minvalue=1, maxvalue=60, initialvalue=2)
+            if not iv:
+                return
         except Exception:
-            return
-        if not n:
             return
         self._burst_n = n
         self._burst_i = 0
+        self._burst_interval = iv * 1000
         self.root.withdraw()
         self.root.after(300, self._burst_next)
 
@@ -2661,7 +2664,7 @@ class Studio:
             self._save_shot(grab_all(), "_burst")
         except Exception:
             pass
-        self.root.after(1500, self._burst_next)
+        self.root.after(self._burst_interval, self._burst_next)
 
     def shot_region(self):
         self.root.withdraw()
