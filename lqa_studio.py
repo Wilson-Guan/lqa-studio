@@ -799,6 +799,7 @@ class Studio:
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
         Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
+        Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=70, height=28).pack(side="left", padx=6)
         self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_local_terms.pack(side="left", padx=6)
         self._refresh_local_terms()
@@ -937,6 +938,24 @@ class Studio:
                 self.toast.show("清空失败", "err")
         except Exception as e:
             self.toast.show("清空失败：%s" % e, "err")
+
+    def _export_local_terms(self):
+        try:
+            import terminology
+            import csv as _csv
+            local = terminology.load_local_terms()
+            if not local:
+                self.toast.show("没有本地术语", "warn")
+                return
+            path = os.path.join(HERE, "local_terms_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["中文", "English"])
+                for zh, en in local.items():
+                    w.writerow([zh, en])
+            self.toast.show("已导出：%s" % path, "ok")
+        except Exception as e:
+            self.toast.show("导出失败：%s" % e, "err")
 
     def _ph_worker(self, db):
         try:
