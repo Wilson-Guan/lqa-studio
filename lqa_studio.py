@@ -1452,12 +1452,28 @@ class Studio:
         self.sw_llm = Switch(r7, self.st.get("llm_judge", False), bg=T.surface)
         self.sw_llm.pack(side="left")
         tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+        self.cb_llm_backend = ttk.Combobox(r7, values=["ollama", "openai"], state="readonly", width=7)
+        self.cb_llm_backend.set(self.st.get("llm_backend", "ollama"))
+        self.cb_llm_backend.pack(side="left", padx=6)
         self.var_llm_model = tk.StringVar(value=self.st.get("llm_model", "qwen3.5:4b"))
-        tk.Entry(r7, textvariable=self.var_llm_model, width=18, bg=T.surface2, fg=T.text,
+        tk.Entry(r7, textvariable=self.var_llm_model, width=16, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
+
+        r8 = tk.Frame(c1.inner, bg=T.surface)
+        r8.pack(fill="x", pady=3)
+        tk.Label(r8, text=t("label_llm_ep"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.var_llm_ep = tk.StringVar(value=self.st.get("llm_endpoint", "http://localhost:11434"))
+        tk.Entry(r8, textvariable=self.var_llm_ep, width=30, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
-        tk.Label(r7, text=t("hint_llm"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+        self.var_llm_key = tk.StringVar(value=self.st.get("llm_api_key", ""))
+        tk.Entry(r8, textvariable=self.var_llm_key, width=22, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
+        tk.Label(r8, text=t("label_llm_key"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
@@ -2547,7 +2563,10 @@ class Studio:
                         suffix = "\n        术语可疑: %s" % "、".join(term_bad[:5])
                     llm_suffix = ""
                     if self.st.get("llm_judge", False):
-                        jr = llm_judge(line, best[2], self.st.get("llm_model", "qwen2.5:7b"))
+                        jr = llm_judge(line, best[2], self.st.get("llm_backend", "ollama"),
+                                       self.st.get("llm_model", "qwen3.5:4b"),
+                                       self.st.get("llm_endpoint", "http://localhost:11434"),
+                                       self.st.get("llm_api_key", ""))
                         if jr:
                             llm_suffix = "\n        LLM: %s（%s）" % (jr[0], jr[1])
                     out.append("%s  =>  [%d分·%s] %s | %s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix))

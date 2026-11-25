@@ -686,8 +686,10 @@ def diarize_audio(path, token=None):
         return None
 
 
-def llm_judge(asr_text, ref_en, model="qwen2.5:7b", base_url="http://localhost:11434"):
-    """用本地 ollama 判读画面文本与语言包英文是否语义一致。
+def llm_judge(asr_text, ref_en, backend="ollama", model="qwen3.5:4b",
+              endpoint="http://localhost:11434", api_key=""):
+    """LLM 判读画面文本与语言包英文是否语义一致。
+    backend: ollama（本地）或 openai（OpenAI 兼容网关，如公司 Nova AI Gateway）。
     返回 (判断, 理由)，判断∈一致/存疑/不一致；失败返回 None。"""
     import json as _json
     import urllib.request
@@ -698,14 +700,35 @@ def llm_judge(asr_text, ref_en, model="qwen2.5:7b", base_url="http://localhost:1
         % (asr_text, ref_en)
     )
     try:
-        req = urllib.request.Request(
-            base_url + "/api/generate",
-            data=_json.dumps({"model": model, "prompt": prompt, "stream": False,
-                              "format": "json"}).encode("utf-8"),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=90) as r:
-            data = _json.loads(r.read().decode("utf-8"))
-        resp = _json.loads(data.get("response", "{}"))
+        if backend == "openai":
+            payload = _json.dumps({
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": "你是游戏本地化质检员，只回复 JSON。"},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0,
+            }).encode("utf-8")
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = "Bearer " + api_key
+            url = endpoint.rstrip("/")
+            if not url.endswith("/chat/completions"):
+                url += "/v1/chat/completions"
+            req = urllib.request.Request(url, data=payload, headers=headers)
+            with urllib.request.urlopen(req, timeout=90) as r:
+                data = _json.loads(r.read().decode("utf-8"))
+            content = data["choices"][0]["message"]["content"]
+        else:
+            req = urllib.request.Request(
+                endpoint.rstrip("/") + "/api/generate",
+                data=_json.dumps({"model": model, "prompt": prompt, "stream": False,
+                                  "format": "json"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                data = _json.loads(r.read().decode("utf-8"))
+            content = data.get("response", "{}")
+        resp = _json.loads(content or "{}")
         verdict = resp.get("verdict", "存疑")
         if verdict not in ("一致", "存疑", "不一致"):
             verdict = "存疑"
