@@ -529,6 +529,20 @@ def self_check_report(st, out_dirs=None):
             add("可更新", "是" if r.get("newer") else "否（已最新）")
     except Exception:
         pass
+
+    # LLM 判读（本地 ollama）
+    try:
+        import json as _json
+        import urllib.request
+        req = urllib.request.Request("http://localhost:11434/api/tags",
+                                     headers={"User-Agent": "LQA-Studio"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            tags = _json.loads(r.read().decode("utf-8"))
+        models = [m.get("name", "") for m in tags.get("models", [])]
+        add("LLM 判读", "ollama 可用（%s）" % ", ".join(models[:3])
+            if models else "ollama 可用（无模型）")
+    except Exception:
+        add("LLM 判读", "ollama 未运行（LLM 判读不可用，可在设置页改用公司网关）")
     return lines
 
 
