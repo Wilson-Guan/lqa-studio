@@ -389,7 +389,10 @@ class Studio:
         tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(pady=(2, 10))
         self.meter = LevelMeter(mid, width=210, height=8, bg=T.surface)
-        self.meter.pack(pady=(0, 12))
+        self.meter.pack(pady=(0, 6))
+        self.wave = tk.Canvas(mid, width=210, height=40, bg=T.surface, highlightthickness=0)
+        self.wave.pack(pady=(0, 12))
+        self._wave = [0.0] * 105
         self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
@@ -542,6 +545,15 @@ class Studio:
     def _rec_hover(self, v):
         self._rec_hovered = v
         self._draw_rec_button(bool(self.cap and self.cap.capturing))
+
+    def _draw_wave(self):
+        h = 40
+        self.wave.delete("all")
+        data = self._wave[-105:]
+        for i, v in enumerate(data):
+            x = i * 2
+            yh = max(1.0, v * 3.2 * h)
+            self.wave.create_line(x, h // 2 - yh, x, h // 2 + yh, fill=T.accent)
 
     def _draw_rec_button(self, recording):
         cv = self.btn_rec
@@ -1924,6 +1936,13 @@ class Studio:
         val = item[1] if len(item) == 2 else item[1:]
         if kind == "level":
             self.meter.set(val)
+            try:
+                self._wave.append(val)
+                if len(self._wave) > 105:
+                    self._wave = self._wave[-105:]
+                self._draw_wave()
+            except Exception:
+                pass
         elif kind == "atime":
             self.lb_atimer.configure(text="%02d:%02d" % (val // 60, val % 60))
         elif kind == "vtime":
