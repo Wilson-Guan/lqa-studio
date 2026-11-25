@@ -334,6 +334,7 @@ class Studio:
         Button(self.ocr_bar, "导出匹配 CSV", "ghost", self._export_match_csv, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_diff"), "ghost", self._do_diff, width=76, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
                                font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
@@ -2281,6 +2282,28 @@ class Studio:
             return
         self._auto_match_after_ocr = True
         self._do_ocr()
+
+    def _do_diff(self):
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show("先点一张截图", "warn")
+            return
+        other = filedialog.askopenfilename(filetypes=[("图片", "*.png *.jpg *.jpeg")],
+                                            title="选另一张截图对比")
+        if not other:
+            return
+        try:
+            import annotate
+            from PIL import Image
+            out = annotate.diff_images(Image.open(path), Image.open(other))
+            out_path = path.replace(os.path.splitext(path)[1], "_diff.png")
+            out.save(out_path)
+            history.add("shot", out_path)
+            self._load_gallery()
+            self._show_gal(out_path)
+            self.toast.show("差异图已生成：%s" % os.path.basename(out_path), "ok")
+        except Exception as e:
+            self.toast.show("对比失败：%s" % e, "err")
 
     def _annotate_worker(self, path):
         try:

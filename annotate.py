@@ -80,3 +80,18 @@ def annotate_suspicious(img, path, terms, langs="eng+chi_sim"):
             details.append((txt, sus))
     img = highlight_boxes(img, boxes) if boxes else img.convert("RGB")
     return img, len(boxes), details
+
+
+def diff_images(img1, img2, threshold=30):
+    """两张截图差异高亮：灰度差分 + 阈值，差异处标红（改版前后/粗略布局对比）。"""
+    from PIL import Image, ImageChops, ImageOps
+    a = img1.convert("RGB")
+    b = img2.convert("RGB")
+    if a.size != b.size:
+        b = b.resize(a.size)
+    ga = ImageOps.grayscale(a)
+    gb = ImageOps.grayscale(b)
+    diff = ImageChops.difference(ga, gb)
+    mask = diff.point(lambda p: 255 if p > threshold else 0)
+    red = Image.new("RGB", a.size, (255, 60, 60))
+    return Image.composite(red, a, mask)
