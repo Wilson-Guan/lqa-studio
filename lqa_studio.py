@@ -1334,7 +1334,10 @@ class Studio:
         if not path:
             return "break" if e is not None else None
         if os.path.exists(path):
-            open_path(path)
+            if path.lower().endswith((".png", ".jpg", ".jpeg")):
+                self._preview_hist()
+            else:
+                open_path(path)
         else:
             self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
         return "break" if e is not None else None
