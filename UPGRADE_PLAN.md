@@ -29,6 +29,7 @@
 - 全量升级（2026-11-24）：CI 加 pytest job、单测 11→16、转写导出 idx+建议 CSV、术语导出飞书格式、四档评分（0-100 致命/需修/可接受/可入库）、Mac 自动更新 update.sh、截图差异对比、说话人分离框架（pyannote，需 HF token）；B4 Mac 签名公证需 Apple 开发者账号未做
 - 进化批（2026-11-25）：LLM 辅助判读（本地 ollama qwen3.5:4b，语义判读）、监听目录自动化（图片→OCR/音频→转写）、判读统计台账（judgments 表+高频问题统计）、Windows 安装器（Inno Setup，CI 自动编译 Setup.exe 挂 release）；v1.8.24 双资产（Setup.exe 76MB + zip 115MB）
 - 打磨批（2026-11-25）：按钮硬编码中文补 i18n（4 处）、删死代码 META、清理未使用 import（pyflakes 清零）、高频 toast 走 i18n（22 处）、关于页功能清单更新
+- 持续批（2026-11-26 凌晨）：LLM 双后端（ollama+OpenAI 兼容网关）、判读 top-3 候选、连拍间隔可调、历史日期范围筛选、自检 LLM 检测、录音实时波形、OCR 存 txt、历史双击预览、点击高亮时长可调；调度改每 10 分钟推进到早 8 点
 
 ## 已完成（34 个功能/界面主题 + 2 个 bug 修复）
 
