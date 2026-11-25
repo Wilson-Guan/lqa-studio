@@ -27,6 +27,7 @@
 - 继续：格式校验长度异常、自定义分辨率持久化、v1.8.20 release
 - Mac 三块（2026-11-24）：全局热键 pynput（注册 5/5 验证）、录音 loopback（soundcard 不支持 Mac loopback，改 BlackHole 当输入设备录，麦克风录音验证通过）、打包 build_mac.py（LQA Studio.app 142MB 生成）；Mac 环境装齐 numpy/soundcard/pynput/faster-whisper/pyinstaller；CI/CD 打通（workflow scope 授权 + build.py print 编码修复，v1.8.22 全绿自动发版）
 - 全量升级（2026-11-24）：CI 加 pytest job、单测 11→16、转写导出 idx+建议 CSV、术语导出飞书格式、四档评分（0-100 致命/需修/可接受/可入库）、Mac 自动更新 update.sh、截图差异对比、说话人分离框架（pyannote，需 HF token）；B4 Mac 签名公证需 Apple 开发者账号未做
+- 进化批（2026-11-25）：LLM 辅助判读（本地 ollama qwen3.5:4b，语义判读）、监听目录自动化（图片→OCR/音频→转写）、判读统计台账（judgments 表+高频问题统计）、Windows 安装器（Inno Setup，CI 自动编译 Setup.exe 挂 release）；v1.8.24 双资产（Setup.exe 76MB + zip 115MB）
 
 ## 已完成（34 个功能/界面主题 + 2 个 bug 修复）
 
