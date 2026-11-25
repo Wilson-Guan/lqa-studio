@@ -2530,6 +2530,13 @@ class Studio:
             else:
                 self.q.put(("ocr", text))
                 history.update_text(path, text)
+                try:
+                    txt_path = os.path.splitext(path)[0] + ".txt"
+                    with open(txt_path, "w", encoding="utf-8") as fh:
+                        fh.write(text + "\n")
+                    self.q.put(("txt_path", txt_path))
+                except Exception:
+                    pass
                 if getattr(self, "_auto_match_after_ocr", False):
                     self._auto_match_after_ocr = False
                     db = self.st.get("langpack_db", "")
