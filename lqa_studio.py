@@ -2547,11 +2547,9 @@ class Studio:
                     out.append("%s  =>  （无匹配）" % line)
                     results.append((line, "", "", 0.0, []))
                     continue
-                best = None
-                for idx, en, n in pool:
-                    sc = score_quotes(nl, n)
-                    if best is None or sc > best[0]:
-                        best = (sc, idx, en)
+                ranked = sorted(((score_quotes(nl, n), idx, en) for idx, en, n in pool),
+                                reverse=True)[:3]
+                best = ranked[0] if ranked else None
                 if best and best[0] >= 0.3:
                     term_bad = []
                     for w, st, zh in terminology.check_terms(best[2], terms):
@@ -2569,7 +2567,11 @@ class Studio:
                                        self.st.get("llm_api_key", ""))
                         if jr:
                             llm_suffix = "\n        LLM: %s（%s）" % (jr[0], jr[1])
-                    out.append("%s  =>  [%d分·%s] %s | %s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix))
+                    alt = ""
+                    if len(ranked) > 1 and ranked[1][0] >= 0.25:
+                        alt = "\n        备选: %s" % "、".join(
+                            "%s(%.2f)" % (idx, sc) for sc, idx, en in ranked[1:])
+                    out.append("%s  =>  [%d分·%s] %s | %s%s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix, alt))
                     results.append((line, best[1], best[2], best[0], term_bad))
                 else:
                     out.append("%s  =>  （无匹配）" % line)
