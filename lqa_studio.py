@@ -522,9 +522,9 @@ class Studio:
             os.remove(path)
             history.delete_by_path(path)
             self._load_audio_list()
-            self.toast.show("已删除", "ok")
+            self.toast.show(t("msg_deleted"), "ok")
         except Exception as ex:
-            self.toast.show("删除失败：%s" % ex, "err")
+            self.toast.show(t("msg_delete_fail") % ex, "err")
 
     def _retranscribe_selected(self):
         sel = self.audio_list.curselection()
@@ -945,9 +945,9 @@ class Studio:
                 w.writerow(["中文", "English"])
                 for zh, en in local.items():
                     w.writerow([zh, en])
-            self.toast.show("已导出：%s" % path, "ok")
+            self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show("导出失败：%s" % e, "err")
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _ph_worker(self, db):
         try:
@@ -1030,9 +1030,9 @@ class Studio:
                 for idx, en, sus in results:
                     for word, zh in sus:
                         w.writerow([idx, en, word, zh])
-            self.toast.show("已导出：%s" % path, "ok")
+            self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show("导出失败：%s" % e, "err")
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _export_match_csv(self):
         results = getattr(self, "_match_results", None)
@@ -1047,9 +1047,9 @@ class Studio:
                 w.writerow(["OCR文本", "idx", "en", "得分", "术语可疑"])
                 for line, idx, en, sc, term_bad in results:
                     w.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
-            self.toast.show("已导出：%s" % path, "ok")
+            self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show("导出失败：%s" % e, "err")
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _export_lang_update_csv(self):
         """把匹配结果导出成「语言包更新建议」CSV（idx + 建议 en），供外部工具导入。"""
@@ -1069,9 +1069,9 @@ class Studio:
                 w.writerow(["idx", "语言包 en", "OCR/转写建议"])
                 for idx, en, line in rows:
                     w.writerow([idx, en, line])
-            self.toast.show("已导出：%s" % path, "ok")
+            self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show("导出失败：%s" % e, "err")
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _scan_worker(self):
         try:
@@ -1351,9 +1351,9 @@ class Studio:
                 for kind, p, name, size, text, created in rows:
                     w.writerow([kind, p, name, size or 0, (text or "")[:200],
                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
-            self.toast.show("已导出：%s" % path, "ok")
+            self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show("导出失败：%s" % e, "err")
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _preview_hist(self):
         path = self._hist_selected_path(quiet=True)
@@ -2154,9 +2154,9 @@ class Studio:
             os.remove(path)
             history.delete_by_path(path)
             self._load_gallery()
-            self.toast.show("已删除", "ok")
+            self.toast.show(t("msg_deleted"), "ok")
         except Exception as ex:
-            self.toast.show("删除失败：%s" % ex, "err")
+            self.toast.show(t("msg_delete_fail") % ex, "err")
 
     def _show_gal(self, path):
         if getattr(self, "_gal_cur", None) != path:
@@ -2188,7 +2188,7 @@ class Studio:
             return
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
-            self.toast.show("先点一张截图", "warn")
+            self.toast.show(t("msg_pick_shot"), "warn")
             return
         tok = self.st.get("feishu_token", "")
         sheet = self.st.get("feishu_sheet", "")
@@ -2275,7 +2275,7 @@ class Studio:
         if path and copy_text(path):
             self.toast.show("已复制路径", "ok")
         else:
-            self.toast.show("先点一张截图", "warn")
+            self.toast.show(t("msg_pick_shot"), "warn")
 
     def _copy_shot_report(self):
         """把当前截图拼成一段能直接贴进 bug 单的 Markdown。"""
@@ -2312,7 +2312,7 @@ class Studio:
     def _do_annotate(self):
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
-            self.toast.show("先点一张截图", "warn")
+            self.toast.show(t("msg_pick_shot"), "warn")
             return
         self.status("判读圈注中…")
         threading.Thread(target=self._annotate_worker, args=(path,), daemon=True).start()
@@ -2320,7 +2320,7 @@ class Studio:
     def _do_full_check(self):
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
-            self.toast.show("先点一张截图", "warn")
+            self.toast.show(t("msg_pick_shot"), "warn")
             return
         self._auto_match_after_ocr = True
         self._do_ocr()
@@ -2328,7 +2328,7 @@ class Studio:
     def _do_diff(self):
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
-            self.toast.show("先点一张截图", "warn")
+            self.toast.show(t("msg_pick_shot"), "warn")
             return
         other = filedialog.askopenfilename(filetypes=[("图片", "*.png *.jpg *.jpeg")],
                                             title="选另一张截图对比")
@@ -2460,7 +2460,7 @@ class Studio:
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
-            self.toast.show("先点一张截图", "warn")
+            self.toast.show(t("msg_pick_shot"), "warn")
             return
         self.status(t("msg_ocr_running"))
         threading.Thread(target=self._ocr_worker, args=(path,), daemon=True).start()
