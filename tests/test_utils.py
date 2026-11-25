@@ -4,7 +4,7 @@ import numpy as np
 
 from utils import (human_size, normalize_quotes, word_diff, score_quotes,
                    segment_quotes, check_placeholders, plan_windows, unique_path,
-                   clean_path, disk_free)
+                   clean_path, disk_free, grade_translation)
 
 
 def test_human_size():
@@ -79,3 +79,13 @@ def test_clean_path():
 def test_disk_free():
     v = disk_free(".")
     assert v is None or v > 0
+
+
+def test_grade_translation():
+    assert grade_translation(1.0) == (100, "可入库")
+    assert grade_translation(0.8) == (80, "可接受")
+    assert grade_translation(0.5) == (50, "需修")
+    assert grade_translation(0.1) == (10, "致命")
+    assert grade_translation(None) == (0, "致命")
+    # 术语可疑扣分：0.9 * 100 - 10 = 80
+    assert grade_translation(0.9, ["a→b"]) == (80, "可接受")

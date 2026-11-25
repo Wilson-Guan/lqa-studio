@@ -32,7 +32,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
-                   check_placeholders, self_check_report, quick_check,
+                   grade_translation, check_placeholders, self_check_report, quick_check,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -2473,10 +2473,11 @@ class Studio:
                     for w, st, zh in terminology.check_terms(best[2], terms):
                         if st == "可疑":
                             term_bad.append("%s→%s" % (w, zh))
+                    gs, gg = grade_translation(best[0], term_bad)
                     suffix = ""
                     if term_bad:
                         suffix = "\n        术语可疑: %s" % "、".join(term_bad[:5])
-                    out.append("%s  =>  [%.2f] %s | %s%s" % (line, best[0], best[1], best[2], suffix))
+                    out.append("%s  =>  [%d分·%s] %s | %s%s" % (line, gs, gg, best[1], best[2], suffix))
                     results.append((line, best[1], best[2], best[0], term_bad))
                 else:
                     out.append("%s  =>  （无匹配）" % line)

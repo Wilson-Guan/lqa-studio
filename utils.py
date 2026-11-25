@@ -629,6 +629,25 @@ def score_quotes(asr_norm, en_norm):
     return round(0.65 * f1 + 0.35 * sm.ratio(), 3)
 
 
+def grade_translation(match_score, term_bad=None):
+    """判读四档评分：返回 (分数 0-100, 档位)。
+    0-29 致命 / 30-59 需修 / 60-89 可接受 / 90-100 可入库。"""
+    if match_score is None:
+        return (0, "致命")
+    score = match_score * 100
+    if term_bad:
+        score = max(0, score - 10 * len(term_bad))
+    if score >= 90:
+        grade = "可入库"
+    elif score >= 60:
+        grade = "可接受"
+    elif score >= 30:
+        grade = "需修"
+    else:
+        grade = "致命"
+    return (int(score), grade)
+
+
 def word_diff(a, b):
     """词级差异：返回 -多出 / +缺失 / ~替换 的标注。"""
     aw, bw = a.split(), b.split()
