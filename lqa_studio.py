@@ -816,11 +816,11 @@ class Studio:
         self._placeholder(self.txt_lang, t("ph_lang"))
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
-        Button(foot, "复制结果", "ghost", lambda: self._copy_widget(self.txt_lang),
+        Button(foot, t("btn_copy_result"), "ghost", lambda: self._copy_widget(self.txt_lang),
                width=110, icon=I_COPY, height=32).pack(side="right")
-        Button(foot, "复制 idx", "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_copy_idx"), "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_stats"), "ghost", self._show_judgment_stats, width=76, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, "导出 CSV", "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_scan"), "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
