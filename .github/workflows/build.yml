@@ -52,8 +52,19 @@ jobs:
         run: |
           Compress-Archive -Path "dist/LQA Studio" -DestinationPath "LQA-Studio.zip" -Force
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: cmd
+        run: |
+          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: LQA-Studio.zip
+          files: |
+            LQA-Studio.zip
+            installer/LQA-Studio-Setup.exe
           generate_release_notes: true
