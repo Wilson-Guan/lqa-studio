@@ -714,6 +714,33 @@ def llm_judge(asr_text, ref_en, model="qwen2.5:7b", base_url="http://localhost:1
         return None
 
 
+def watch_directory(dir_path, on_new_file, interval=2.0):
+    """后台轮询目录，发现新文件回调 on_new_file(path)。返回 stop_event。"""
+    import threading as _th
+    stop = _th.Event()
+    seen = set()
+    if dir_path and os.path.isdir(dir_path):
+        for fn in os.listdir(dir_path):
+            seen.add(os.path.join(dir_path, fn))
+
+    def run():
+        while not stop.is_set():
+            try:
+                for fn in os.listdir(dir_path):
+                    p = os.path.join(dir_path, fn)
+                    if os.path.isfile(p) and p not in seen:
+                        seen.add(p)
+                        try:
+                            on_new_file(p)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            stop.wait(interval)
+    _th.Thread(target=run, daemon=True).start()
+    return stop
+
+
 def word_diff(a, b):
     """词级差异：返回 -多出 / +缺失 / ~替换 的标注。"""
     aw, bw = a.split(), b.split()

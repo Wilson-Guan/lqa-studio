@@ -33,7 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
-                   diarize_audio, llm_judge,
+                   diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -222,6 +222,7 @@ class Studio:
         self._page_history()
         self._page_settings()
         self._page_about()
+        self._start_watch()
 
     # ---------- 页面切换 ----------
     META = {
@@ -1500,6 +1501,15 @@ class Studio:
                icon=I_FOLDER).pack(side="left")
         Button(box, t("btn_open_dir"), "ghost", lambda: open_path(self.st["out_root"]),
                width=112, height=30).pack(side="left", padx=8)
+        r_watch = tk.Frame(c2.inner, bg=T.surface)
+        r_watch.pack(fill="x", pady=(8, 0))
+        self.sw_watch = Switch(r_watch, self.st.get("watch_enabled", False), bg=T.surface)
+        self.sw_watch.pack(side="left")
+        tk.Label(r_watch, text=t("label_watch"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+        self.lb_watch = tk.Label(r_watch, text=shorten(self.st.get("watch_dir", ""), 40),
+                                 bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+        self.lb_watch.pack(side="left", padx=8)
+        Button(r_watch, t("btn_pick_watch"), "ghost", self.pick_watch, width=76, height=26).pack(side="right")
         r_db = tk.Frame(c2.inner, bg=T.surface)
         r_db.pack(fill="x", pady=(8, 0))
         tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
@@ -3430,6 +3440,42 @@ class Studio:
             self.st["langpack_db"] = f
             self.lb_langdb.configure(text=shorten(f, 50))
 
+    def pick_watch(self):
+        d = filedialog.askdirectory(title="选择监听目录（拖文件进去自动处理）")
+        if d:
+            self.st["watch_dir"] = d
+            self.lb_watch.configure(text=shorten(d, 40))
+
+    def _start_watch(self):
+        if not self.st.get("watch_enabled", False):
+            return
+        d = self.st.get("watch_dir", "")
+        if not d or not os.path.isdir(d):
+            return
+        self._watch_stop = watch_directory(d, self._on_watch_file)
+
+    def _on_watch_file(self, path):
+        ext = os.path.splitext(path)[1].lower()
+        if ext in (".png", ".jpg", ".jpeg"):
+            self.q.put(("log_lang", "监听：新图片 %s → OCR" % os.path.basename(path)))
+            threading.Thread(target=self._watch_ocr, args=(path,), daemon=True).start()
+        elif ext in (".wav", ".mp3", ".m4a", ".flac"):
+            self.q.put(("log_t", "监听：新音频 %s → 转写" % os.path.basename(path)))
+            threading.Thread(target=self._watch_transcribe, args=(path,), daemon=True).start()
+
+    def _watch_ocr(self, path):
+        try:
+            r = subprocess.run(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+                               capture_output=True, text=True, encoding="utf-8", timeout=180)
+            text = (r.stdout or "").strip()
+            history.add("shot", path, text)
+            self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
+        except Exception as e:
+            self.q.put(("log_lang", "OCR 失败 %s：%s" % (os.path.basename(path), e)))
+
+    def _watch_transcribe(self, path):
+        self._transcribe(path, "log_t")
+
     def _task_busy(self):
         """正在录屏/录音/转写时不能重建界面：会丢掉按钮状态和进行中的提示。"""
         return bool(self.video or (self.cap and self.cap.capturing) or self._trans_busy)
@@ -3533,6 +3579,7 @@ class Studio:
         self.st["hf_token"] = self.var_hf_token.get().strip()
         self.st["llm_judge"] = self.sw_llm.get()
         self.st["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
+        self.st["watch_enabled"] = self.sw_watch.get()
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
         old_lang = self.st.get("ui_lang", "zh")
