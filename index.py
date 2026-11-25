@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind);
 CREATE INDEX IF NOT EXISTS idx_items_created ON items(created);
+CREATE TABLE IF NOT EXISTS judgments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idx TEXT,
+    issue_type TEXT,
+    detail TEXT DEFAULT '',
+    created REAL
+);
+CREATE INDEX IF NOT EXISTS idx_judgments_type ON judgments(issue_type);
 """
 
 
@@ -144,3 +152,31 @@ def delete_by_path(path):
         con.close()
     except Exception:
         pass
+
+
+def add_judgment(idx, issue_type, detail=""):
+    """记录一条判读发现的问题（台账）。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        con.execute("INSERT INTO judgments (idx, issue_type, detail, created) VALUES (?,?,?,?)",
+                    (idx, issue_type, detail, time.time()))
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+
+
+def judgment_stats(limit=20):
+    """统计高频问题：返回 [(问题类型+细节, 次数)]。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        rows = con.execute(
+            "SELECT issue_type, detail, COUNT(*) c FROM judgments "
+            "GROUP BY issue_type, detail ORDER BY c DESC LIMIT ?", (limit,)).fetchall()
+        total = con.execute("SELECT COUNT(*) FROM judgments").fetchone()[0]
+        con.close()
+        return rows, total
+    except Exception:
+        return [], 0

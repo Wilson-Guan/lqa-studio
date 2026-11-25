@@ -819,6 +819,7 @@ class Studio:
         Button(foot, "复制结果", "ghost", lambda: self._copy_widget(self.txt_lang),
                width=110, icon=I_COPY, height=32).pack(side="right")
         Button(foot, "复制 idx", "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_stats"), "ghost", self._show_judgment_stats, width=76, height=32).pack(side="right", padx=(0, 8))
         Button(foot, "导出 CSV", "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
 
     def _do_lang_search(self):
@@ -980,13 +981,19 @@ class Studio:
             for idx, zh, en, z, e, zn, en_, zs, es, lr in bad:
                 parts = []
                 if z or e:
-                    parts.append("zh缺:%s en缺:%s" % ("、".join(e), "、".join(z)))
+                    detail = "zh缺:%s en缺:%s" % ("、".join(e), "、".join(z))
+                    parts.append(detail)
+                    history.add_judgment(idx, "占位符", detail)
                 if zn != en_:
-                    parts.append("换行 zh%d/en%d" % (zn, en_))
+                    detail = "zh%d/en%d" % (zn, en_)
+                    parts.append("换行 " + detail)
+                    history.add_judgment(idx, "换行", detail)
                 if zs or es:
                     parts.append("首尾空格 zh%s/en%s" % ("有" if zs else "无", "有" if es else "无"))
                 if lr > 10 or lr < 0.2:
-                    parts.append("长度比 %.1f" % lr)
+                    detail = "%.1f" % lr
+                    parts.append("长度比 " + detail)
+                    history.add_judgment(idx, "长度", detail)
                 lines.append("%s | %s | %s" % (idx, "；".join(parts), en[:36]))
             self.q.put(("log_lang", "\n".join(lines) or "(格式全部一致)"))
             self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
@@ -1010,6 +1017,16 @@ class Studio:
             return
         self.toast.show("已复制 %d 个 idx" % len(idxs),
                         "ok" if copy_text(",".join(idxs)) else "err")
+
+    def _show_judgment_stats(self):
+        rows, total = history.judgment_stats(20)
+        if not rows:
+            self.toast.show("还没有判读记录，先跑一次校验/扫描", "warn")
+            return
+        lines = ["判读台账：共 %d 条问题" % total]
+        for issue_type, detail, count in rows:
+            lines.append("%-6s · %-24s · %d 次" % (issue_type, detail, count))
+        self.q.put(("log_lang", "\n".join(lines)))
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)
@@ -1085,6 +1102,8 @@ class Studio:
             for idx, en, sus in results:
                 s = "、".join("%s→%s" % (w, z) for w, z in sus)
                 lines.append("%s | %s | 可疑: %s" % (idx, en[:70], s))
+                for w, z in sus:
+                    history.add_judgment(idx, "术语", "%s→%s" % (w, z))
             self.q.put(("log_lang", "\n".join(lines) or "(无可疑条目)"))
             self.q.put(("scan_done", results))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
