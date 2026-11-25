@@ -2,7 +2,9 @@
 """核心纯函数单元测试。"""
 import numpy as np
 
-from utils import human_size, normalize_quotes, word_diff, score_quotes, segment_quotes, check_placeholders
+from utils import (human_size, normalize_quotes, word_diff, score_quotes,
+                   segment_quotes, check_placeholders, plan_windows, unique_path,
+                   clean_path, disk_free)
 
 
 def test_human_size():
@@ -47,3 +49,33 @@ def test_check_placeholders():
     assert check_placeholders("第{0}章", "Chapter {1}") == (['{0}'], ['{1}'])
     assert check_placeholders("<color=red>红", "Red") == (['<color=red>'], [])
     assert check_placeholders("欢迎", "Welcome @Player") == ([], ['@Player'])
+
+
+def test_plan_windows():
+    sr = 16000
+    short = np.zeros(sr * 10, dtype="float32")
+    assert plan_windows(short) == [(0, sr * 10)]
+    long_ = np.zeros(sr * 60, dtype="float32")
+    wins = plan_windows(long_)
+    assert len(wins) >= 2
+    assert wins[0][0] == 0
+    assert wins[-1][1] == sr * 60
+    for (a, b), (c, d) in zip(wins, wins[1:]):
+        assert b == c  # 首尾相接，无缝隙
+
+
+def test_unique_path(tmp_path):
+    p = str(tmp_path / "a.png")
+    open(p, "w").write("x")
+    assert unique_path(p) == str(tmp_path / "a-1.png")
+    assert unique_path(str(tmp_path / "not_exist.png")) == str(tmp_path / "not_exist.png")
+
+
+def test_clean_path():
+    assert clean_path('"C:\\foo\\bar.png"') == "C:\\foo\\bar.png"
+    assert clean_path("") == ""
+
+
+def test_disk_free():
+    v = disk_free(".")
+    assert v is None or v > 0
