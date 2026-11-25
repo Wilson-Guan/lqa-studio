@@ -1,9 +1,10 @@
 {
-  "version": 7,
+  "version": 10,
   "files": {
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
-    "AGENTS.md": "f47d9fa823d461e32cc723d5fb23057c4a036deb3a9a437f32fee283533069f2",
+    "AGENTS.md": "c46b95c3f04d1f01bcc23b7a342a9b551ea13cbad28d6a983ef25ab2296068bb",
+    ".cindy/settings/README.md": "4ca62182d066f83fbec302e518d15ff79acf718ee4e01ada2902cdf404e0a29d",
     ".cindy/memory/README.md": "06621a1dc68fda0dfea7c3c2b6f743b382bf04bdda0086652f21ac51a06d63a2",
-    ".agents/skills/hand-off/SKILL.md": "f781e7e00ed32c50c0ec8c7f8e4b9bd2bdc7a0552ec651dd375716de0c514d11"
+    ".agents/skills/hand-off/SKILL.md": "ae72e6e9ad9059ca7d3597a9b26d3fc3ee297ba0c2c82862782c09916a1a8aa8"
   }
 }

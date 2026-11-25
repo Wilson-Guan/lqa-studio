@@ -29,3 +29,25 @@ pg_wal/
 terminology_cache.json
 local_terms.json
 .claude/
+
+# Cindy: keep credentials, environments, worktrees and memory caches out of versions
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+token.json
+credentials.json
+client_secret*.json
+*.pem
+*.p12
+*.pfx
+.venv/
+venv/
+__pycache__/
+.cindy-worktrees/
+.xdt-worktrees/
+.cindy/memory/*
+!.cindy/memory/*.md
+!.cindy/memory/.cindy-memory-migration-v1.json
+.cindy/memory/MEMORY.md

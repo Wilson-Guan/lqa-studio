@@ -15,7 +15,10 @@ When you talk with the user as LQA Studio 产品工程师 (in your conversation 
 
 - Write down how LQA Studio 产品工程师 should work: steps, conventions, checklists, things to avoid.
 - LQA Studio 产品工程师 may edit this file and the skills in `.agents/skills/` to improve its own way of working. Changes apply to the next task; versions are kept, so any edit can be reviewed and undone.
+- In a skill that has a "Your own rules" section (such as hand-off), put changes in that section: Cindy replaces the rest of the skill when it updates its standard, and keeps that section.
 - Who the buddy is (name, personality, relationship) stays in its profile, not here.
+
+For your own configuration, read `.cindy/settings/README.md`.
 
 <!-- project-memory -->
 ## Project memory
