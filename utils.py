@@ -671,6 +671,21 @@ def grade_translation(match_score, term_bad=None):
     return (int(score), grade)
 
 
+def diarize_audio(path, token=None):
+    """说话人分离：返回 [(start, end, speaker)]，失败（无 token/无模型/太慢）返回 None。"""
+    try:
+        from pyannote.audio import Pipeline
+        pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1",
+                                            use_auth_token=token or None)
+        dia = pipeline(path)
+        out = []
+        for turn, _t, speaker in dia.itertracks(yield_label=True):
+            out.append((round(turn.start, 2), round(turn.end, 2), speaker))
+        return out
+    except Exception:
+        return None
+
+
 def word_diff(a, b):
     """词级差异：返回 -多出 / +缺失 / ~替换 的标注。"""
     aw, bw = a.split(), b.split()

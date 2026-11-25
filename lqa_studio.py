@@ -33,6 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
+                   diarize_audio,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
 
@@ -1426,6 +1427,18 @@ class Studio:
         tk.Label(r5, text=t("hint_seg_sens"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
+        r6 = tk.Frame(c1.inner, bg=T.surface)
+        r6.pack(fill="x", pady=3)
+        self.sw_diarize = Switch(r6, self.st.get("diarize", False), bg=T.surface)
+        self.sw_diarize.pack(side="left")
+        tk.Label(r6, text=t("label_diarize"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+        self.var_hf_token = tk.StringVar(value=self.st.get("hf_token", ""))
+        tk.Entry(r6, textvariable=self.var_hf_token, width=30, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
+        tk.Label(r6, text=t("hint_diarize"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
@@ -2737,6 +2750,14 @@ class Studio:
             self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
             if sink == "log_t":
                 self.q.put(("edit_t", True))
+            if self.st.get("diarize", False):
+                self.q.put((sink, "说话人分离中…"))
+                seg = diarize_audio(path, self.st.get("hf_token") or None)
+                if seg:
+                    self.q.put((sink, "说话人：%s" % "、".join(
+                        "%s %.1f-%.1fs" % (sp, s, e) for s, e, sp in seg)))
+                else:
+                    self.q.put((sink, "说话人分离失败（需 HF token + 接受 pyannote 模型条款）"))
             return True
         except Exception as e:
             self.q.put((sink, t("msg_transcribe_fail") % e))
@@ -3491,6 +3512,8 @@ class Studio:
         self.st["beam_size"] = int(self.cb_beam.get())
         self.st["vad_filter"] = self.sw_vad.get()
         self.st["seg_sens"] = self.cb_seg.get()
+        self.st["diarize"] = self.sw_diarize.get()
+        self.st["hf_token"] = self.var_hf_token.get().strip()
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")
         old_lang = self.st.get("ui_lang", "zh")
