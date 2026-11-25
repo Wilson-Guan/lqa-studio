@@ -62,40 +62,51 @@ def update_text(path, text):
         pass
 
 
-def search(query, limit=100, kind=None):
+def search(query, limit=100, kind=None, date_from=None, date_to=None):
     try:
         init()
         con = sqlite3.connect(DB_PATH)
         like = "%" + (query or "") + "%"
+        conds = ["(name LIKE ? OR text LIKE ?)"]
+        args = [like, like]
         if kind:
-            rows = con.execute(
-                "SELECT kind, path, name, size, text, created FROM items "
-                "WHERE (name LIKE ? OR text LIKE ?) AND kind=? ORDER BY created DESC LIMIT ?",
-                (like, like, kind, limit)).fetchall()
-        else:
-            rows = con.execute(
-                "SELECT kind, path, name, size, text, created FROM items "
-                "WHERE name LIKE ? OR text LIKE ? ORDER BY created DESC LIMIT ?",
-                (like, like, limit)).fetchall()
+            conds.append("kind=?")
+            args.append(kind)
+        if date_from:
+            conds.append("created>=?")
+            args.append(date_from)
+        if date_to:
+            conds.append("created<=?")
+            args.append(date_to)
+        sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
+               + " AND ".join(conds) + " ORDER BY created DESC LIMIT ?")
+        args.append(limit)
+        rows = con.execute(sql, args).fetchall()
         con.close()
         return rows
     except Exception:
         return []
 
 
-def count_matches(query, kind=None):
+def count_matches(query, kind=None, date_from=None, date_to=None):
     """当前条件下总共有多少条（用来区分「只显示了前 N 条」）。"""
     try:
         init()
         con = sqlite3.connect(DB_PATH)
         like = "%" + (query or "") + "%"
+        conds = ["(name LIKE ? OR text LIKE ?)"]
+        args = [like, like]
         if kind:
-            n = con.execute(
-                "SELECT COUNT(*) FROM items WHERE (name LIKE ? OR text LIKE ?) AND kind=?",
-                (like, like, kind)).fetchone()[0]
-        else:
-            n = con.execute("SELECT COUNT(*) FROM items WHERE name LIKE ? OR text LIKE ?",
-                            (like, like)).fetchone()[0]
+            conds.append("kind=?")
+            args.append(kind)
+        if date_from:
+            conds.append("created>=?")
+            args.append(date_from)
+        if date_to:
+            conds.append("created<=?")
+            args.append(date_to)
+        n = con.execute("SELECT COUNT(*) FROM items WHERE " + " AND ".join(conds),
+                        args).fetchone()[0]
         con.close()
         return n
     except Exception:

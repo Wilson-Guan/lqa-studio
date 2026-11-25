@@ -1187,6 +1187,16 @@ class Studio:
         self.cb_hist_kind.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
                icon=I_SEARCH).pack(side="left")
+        self.var_hist_from = tk.StringVar()
+        tk.Entry(row, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=(8, 2), ipady=3)
+        tk.Label(row, text="~", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.var_hist_to = tk.StringVar()
+        tk.Entry(row, textvariable=self.var_hist_to, width=10, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=(2, 0), ipady=3)
+        tk.Label(row, text=t("label_date_fmt"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
         self.lb_hist_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
                                      font=(T.f_ui, 8))
         self.lb_hist_info.pack(anchor="w", pady=(8, 0))
@@ -1278,8 +1288,16 @@ class Studio:
             if sel == lbl:
                 kind = k
                 break
-        rows = history.search(q, 200, kind)
-        total = history.count_matches(q, kind)
+        date_from = date_to = None
+        try:
+            if self.var_hist_from.get().strip():
+                date_from = time.mktime(time.strptime(self.var_hist_from.get().strip(), "%Y-%m-%d"))
+            if self.var_hist_to.get().strip():
+                date_to = time.mktime(time.strptime(self.var_hist_to.get().strip(), "%Y-%m-%d")) + 86399
+        except Exception:
+            pass
+        rows = history.search(q, 200, kind, date_from, date_to)
+        total = history.count_matches(q, kind, date_from, date_to)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         self._hist_texts = []
