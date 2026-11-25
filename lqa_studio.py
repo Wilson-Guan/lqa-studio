@@ -332,6 +332,7 @@ class Studio:
                                    self._toggle_annotate_mode, width=96, height=30)
         self.btn_ann_mode.pack(side="left", padx=8)
         Button(self.ocr_bar, "导出匹配 CSV", "ghost", self._export_match_csv, width=104, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
 
         self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
@@ -723,6 +724,8 @@ class Studio:
                width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_match"), "ghost", self._export_match_csv,
                width=104, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_update"), "ghost", self._export_lang_update_csv,
+               width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
@@ -1017,6 +1020,28 @@ class Studio:
                 w.writerow(["OCR文本", "idx", "en", "得分", "术语可疑"])
                 for line, idx, en, sc, term_bad in results:
                     w.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
+            self.toast.show("已导出：%s" % path, "ok")
+        except Exception as e:
+            self.toast.show("导出失败：%s" % e, "err")
+
+    def _export_lang_update_csv(self):
+        """把匹配结果导出成「语言包更新建议」CSV（idx + 建议 en），供外部工具导入。"""
+        results = getattr(self, "_match_results", None)
+        if not results:
+            self.toast.show("先跑一次「匹配语言包」", "warn")
+            return
+        rows = [(idx, en, line) for line, idx, en, sc, _tb in results if idx]
+        if not rows:
+            self.toast.show("没有匹配成功的条目", "warn")
+            return
+        path = os.path.join(HERE, "lang_update_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["idx", "语言包 en", "OCR/转写建议"])
+                for idx, en, line in rows:
+                    w.writerow([idx, en, line])
             self.toast.show("已导出：%s" % path, "ok")
         except Exception as e:
             self.toast.show("导出失败：%s" % e, "err")
