@@ -62,7 +62,7 @@ def update_text(path, text):
         pass
 
 
-def search(query, limit=100, kind=None, date_from=None, date_to=None):
+def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created"):
     try:
         init()
         con = sqlite3.connect(DB_PATH)
@@ -78,8 +78,9 @@ def search(query, limit=100, kind=None, date_from=None, date_to=None):
         if date_to:
             conds.append("created<=?")
             args.append(date_to)
+        order_sql = "size" if order == "size" else "created"
         sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
-               + " AND ".join(conds) + " ORDER BY created DESC LIMIT ?")
+               + " AND ".join(conds) + " ORDER BY %s DESC LIMIT ?" % order_sql)
         args.append(limit)
         rows = con.execute(sql, args).fetchall()
         con.close()

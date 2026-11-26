@@ -1248,6 +1248,11 @@ class Studio:
         self.cb_hist_kind.set(t("label_all"))
         self.cb_hist_kind.pack(side="left", padx=(0, 8))
         self.cb_hist_kind.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
+        self.cb_hist_order = ttk.Combobox(row, values=[t("label_sort_time"), t("label_sort_size")],
+                                          state="readonly", width=8)
+        self.cb_hist_order.set(t("label_sort_time"))
+        self.cb_hist_order.pack(side="left", padx=(8, 0))
+        self.cb_hist_order.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
                icon=I_SEARCH).pack(side="left")
         self.var_hist_from = tk.StringVar()
@@ -1369,7 +1374,8 @@ class Studio:
                 date_to = time.mktime(time.strptime(self.var_hist_to.get().strip(), "%Y-%m-%d")) + 86399
         except Exception:
             pass
-        rows = history.search(q, 200, kind, date_from, date_to)
+        order = "size" if self.cb_hist_order.get() == t("label_sort_size") else "created"
+        rows = history.search(q, 200, kind, date_from, date_to, order)
         total = history.count_matches(q, kind, date_from, date_to)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
