@@ -1693,6 +1693,15 @@ class Studio:
         Button(c3.inner, t("btn_export_cfg"), "ghost", self.export_settings, width=110).pack(side="left", padx=8)
         Button(c3.inner, t("btn_import_cfg"), "ghost", self.import_settings, width=110).pack(side="left", padx=8)
         Button(c3.inner, t("btn_check_update"), "ghost", self._do_update, width=110).pack(side="left", padx=8)
+
+        cshort = Card(p, t("card_shortcuts"))
+        cshort.pack(fill="x", pady=10)
+        for key, label in self.SHORTCUT_ROWS:
+            r = tk.Frame(cshort.inner, bg=T.surface)
+            r.pack(fill="x", pady=1)
+            tk.Label(r, text=key, width=14, anchor="w", bg=T.surface, fg=T.accent,
+                     font=(T.f_num, 9)).pack(side="left")
+            tk.Label(r, text=t(label), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     # ---------- 关于页 ----------
