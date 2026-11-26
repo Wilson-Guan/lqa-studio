@@ -1257,6 +1257,8 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
                height=30).pack(side="right", padx=(8, 0))
+        Button(arow, t("btn_clear_all"), "ghost", self._clear_all_hist, width=96,
+               height=30).pack(side="right", padx=(8, 0))
 
         self._hist_paths = []
         self._refresh_hist_stats()
@@ -1275,6 +1277,14 @@ class Studio:
 
     def _clean_missing(self):
         n = history.delete_missing()
+        self.toast.show(t("msg_clean_done") % n, "ok")
+        self._refresh_hist_stats()
+        self._do_history_search()
+
+    def _clear_all_hist(self):
+        if not messagebox.askyesno(APP_NAME, t("msg_clear_all_confirm")):
+            return
+        n = history.delete_all()
         self.toast.show(t("msg_clean_done") % n, "ok")
         self._refresh_hist_stats()
         self._do_history_search()

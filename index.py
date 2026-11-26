@@ -165,6 +165,20 @@ def delete_by_path(path):
         pass
 
 
+def delete_all():
+    """清空所有记录（不删文件本身）。返回删除数。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        n = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+        con.execute("DELETE FROM items")
+        con.commit()
+        con.close()
+        return n
+    except Exception:
+        return 0
+
+
 def add_judgment(idx, issue_type, detail=""):
     """记录一条判读发现的问题（台账）。"""
     try:
