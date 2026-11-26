@@ -1359,7 +1359,15 @@ class Studio:
             self.lb_hist_sel.configure(text="")
             return
         mark = "" if os.path.exists(path) else "  " + t("hist_missing")
-        self.lb_hist_sel.configure(text=shorten(path, 72) + mark)
+        preview = ""
+        sel = self.lb_hist.curselection()
+        if sel:
+            texts = getattr(self, "_hist_texts", [])
+            idx = sel[0]
+            if idx < len(texts) and texts[idx]:
+                one = texts[idx].replace("\n", " ").strip()
+                preview = "  |  " + (one[:60] + "…" if len(one) > 60 else one)
+        self.lb_hist_sel.configure(text=shorten(path, 72) + mark + preview)
 
     def _do_history_search(self):
         q = self.var_hist.get().strip()
