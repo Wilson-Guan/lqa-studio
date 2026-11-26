@@ -388,8 +388,11 @@ class Studio:
         self.lb_atimer.pack()
         tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(pady=(2, 10))
-        self.meter = LevelMeter(mid, width=210, height=8, bg=T.surface)
-        self.meter.pack(pady=(0, 6))
+        self.meter = LevelMeter(mid, width=170, height=8, bg=T.surface)
+        self.meter.pack(side="left", pady=(0, 6))
+        self.lb_level = tk.Label(mid, text="0%", bg=T.surface, fg=T.dim,
+                                 font=(T.f_num, 8))
+        self.lb_level.pack(side="left", padx=(8, 0), pady=(0, 6))
         self.wave = tk.Canvas(mid, width=210, height=40, bg=T.surface, highlightthickness=0)
         self.wave.pack(pady=(0, 12))
         self._wave = [0.0] * 105
@@ -2051,6 +2054,10 @@ class Studio:
         val = item[1] if len(item) == 2 else item[1:]
         if kind == "level":
             self.meter.set(val)
+            try:
+                self.lb_level.configure(text="%d%%" % min(100, int(val * 100)))
+            except Exception:
+                pass
             try:
                 self._wave.append(val)
                 if len(self._wave) > 105:
