@@ -2235,7 +2235,9 @@ class Studio:
         except Exception:
             pass
         files.sort(reverse=True)
-        files = files[:12]
+        self._gal_all = [p for _, p in files]
+        limit = getattr(self, "_gal_limit", 12)
+        files = files[:limit]
         for w in self.gal_frame.winfo_children():
             w.destroy()
         self._gal_thumbs = []
@@ -2255,8 +2257,15 @@ class Studio:
                 lb.bind("<Button-3>", lambda e, path=p: self._gal_menu(e, path))
             except Exception:
                 continue
+        if len(self._gal_all) > limit:
+            Button(self.gal_frame, t("btn_more"), "ghost", self._more_gallery,
+                   width=40, height=40).pack(side="left", padx=3)
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
+
+    def _more_gallery(self):
+        self._gal_limit = getattr(self, "_gal_limit", 12) + 12
+        self._load_gallery()
 
     def _gal_menu(self, e, path):
         menu = tk.Menu(self.root, tearoff=0)
