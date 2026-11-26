@@ -464,6 +464,8 @@ class Studio:
                     label = "%s  （%.1fs）" % (fn, w.getnframes() / (w.getframerate() or 1))
             except Exception:
                 pass
+            if os.path.exists(os.path.splitext(p)[0] + ".txt"):
+                label += "  ✓已转写"
             self.audio_list.insert("end", label)
         if files:
             self.audio_list.selection_set(0)
