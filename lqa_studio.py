@@ -29,7 +29,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
                    download_release, apply_update, overlay_clicks,
-                   normalize_quotes, segment_quotes, score_quotes, plan_windows,
+                   normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
                    diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
@@ -2625,7 +2625,11 @@ class Studio:
                     if len(ranked) > 1 and ranked[1][0] >= 0.25:
                         alt = "\n        备选: %s" % "、".join(
                             "%s(%.2f)" % (idx, sc) for sc, idx, en in ranked[1:])
-                    out.append("%s  =>  [%d分·%s] %s | %s%s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix, alt))
+                    diff_suffix = ""
+                    d = word_diff(normalize_quotes(line), normalize_quotes(best[2]))
+                    if d:
+                        diff_suffix = "\n        diff: %s" % d
+                    out.append("%s  =>  [%d分·%s] %s | %s%s%s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix, alt, diff_suffix))
                     results.append((line, best[1], best[2], best[0], term_bad))
                 else:
                     out.append("%s  =>  （无匹配）" % line)
