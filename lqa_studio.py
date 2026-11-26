@@ -612,6 +612,11 @@ class Studio:
         self.cb_hl_color = ttk.Combobox(row, values=["red", "yellow", "green"], state="readonly", width=7)
         self.cb_hl_color.set(self.st.get("click_hl_color", "red"))
         self.cb_hl_color.pack(side="left", padx=6)
+        self.sw_open_dir = Switch(row, self.st.get("video_open_dir", False),
+                                  command=lambda v: self.st.__setitem__("video_open_dir", v), bg=T.surface)
+        self.sw_open_dir.pack(side="left", padx=(14, 6))
+        tk.Label(row, text=t("label_open_dir"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
 
         encrow = tk.Frame(c1.inner, bg=T.surface)
         encrow.pack(fill="x", pady=(8, 0))
@@ -3484,6 +3489,11 @@ class Studio:
         self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
         self.toast.show("录屏已保存：%s" % os.path.basename(self.video_path), "ok")
         history.add("video", self.video_path)
+        if self.st.get("video_open_dir", False):
+            try:
+                open_path(self.out_screen)
+            except Exception:
+                pass
         if getattr(self, "_click_stop", None):
             self._click_stop.set()
             clicks = getattr(self, "_clicks", [])
