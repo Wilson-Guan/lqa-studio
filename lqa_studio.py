@@ -2231,12 +2231,24 @@ class Studio:
         menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
         menu.add_command(label=t("btn_copy_path"), command=lambda: copy_text(path))
         menu.add_command(label=t("btn_open_dir"), command=lambda: reveal_in_folder(path))
+        menu.add_command(label=t("btn_file_info"), command=lambda: self._gal_info(path))
         menu.add_separator()
         menu.add_command(label=t("btn_del_file"), command=lambda: self._del_gal(path))
         try:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
             menu.grab_release()
+
+    def _gal_info(self, path):
+        try:
+            size = human_size(os.path.getsize(path))
+            from PIL import Image
+            with Image.open(path) as im:
+                dim = "%dx%d" % im.size
+            when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(path)))
+            self.toast.show("%s · %s · %s" % (dim, size, when), "ok")
+        except Exception as ex:
+            self.toast.show("读取信息失败：%s" % ex, "err")
 
     def _del_gal(self, path):
         try:
