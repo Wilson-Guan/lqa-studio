@@ -439,6 +439,9 @@ class Studio:
         self.sw_auto_copy = Switch(foot, False, bg=T.surface)
         self.sw_auto_copy.pack(side="right", padx=(0, 6))
         tk.Label(foot, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
+        self.sw_auto_open = Switch(foot, False, bg=T.surface)
+        self.sw_auto_open.pack(side="right", padx=(0, 6))
+        tk.Label(foot, text=t("label_auto_open"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
         self.cb_hist_txt = ttk.Combobox(foot, values=[], state="readonly", width=24)
         self.cb_hist_txt.pack(side="left")
         self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
@@ -1992,6 +1995,8 @@ class Studio:
             if text and not getattr(self.txt_a, "_ph", False):
                 if copy_text(text):
                     self.toast.show("已自动复制转写结果", "ok")
+        elif kind == "auto_open_txt":
+            self._open_last_txt()
         elif kind == "log_v":
             self._append(self.txt_v, val)
         elif kind == "log_t":
@@ -3209,6 +3214,8 @@ class Studio:
             history.add("audio", path)
             if self.sw_auto_copy.get():
                 self.q.put(("auto_copy_a", None))
+            if self.sw_auto_open.get():
+                self.q.put(("auto_open_txt", None))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))
