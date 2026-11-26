@@ -351,6 +351,25 @@ def shorten(path, maxlen=58):
     return path[:head] + "..." + path[-tail:]
 
 
+def dir_size(path, max_files=5000):
+    """计算目录总大小（限制文件数避免卡）。返回字节。"""
+    total = 0
+    n = 0
+    try:
+        for root, _dirs, files in os.walk(path):
+            for fn in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, fn))
+                    n += 1
+                    if n >= max_files:
+                        return total
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return total
+
+
 def disk_free(path):
     """path 所在磁盘的剩余字节；目录还不存在时向上找第一个存在的祖先；取不到返 None。"""
     p = os.path.abspath(path or ".")

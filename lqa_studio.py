@@ -27,7 +27,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
-                   clean_path, shorten, human_size, disk_free, unique_path, make_icon, check_update,
+                   clean_path, shorten, human_size, disk_free, dir_size, unique_path, make_icon, check_update,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
@@ -221,6 +221,7 @@ class Studio:
         self._page_settings()
         self._page_about()
         self._start_watch()
+        self._update_root_size()
 
     # ---------- 页面切换 ----------
     def select(self, key):
@@ -1655,6 +1656,8 @@ class Studio:
         self.lb_root = tk.Label(r3, text=shorten(self.st["out_root"], 62), bg=T.surface,
                                 fg=T.text, font=(T.f_ui, 9), anchor="w")
         self.lb_root.pack(side="left", padx=8)
+        self.lb_root_size = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_root_size.pack(side="left")
         box = tk.Frame(c2.inner, bg=T.surface)
         box.pack(fill="x", pady=(8, 0))
         Button(box, t("btn_pick_root"), "ghost", self.pick_root, width=112, height=30,
@@ -2095,6 +2098,11 @@ class Studio:
             self._quote_results = val
         elif kind == "term_done":
             self._term_results = val
+        elif kind == "root_size":
+            try:
+                self.lb_root_size.configure(text="占 %s" % val)
+            except Exception:
+                pass
         elif kind == "status":
             self.status(val)
         elif kind == "hotkey":
@@ -3676,6 +3684,22 @@ class Studio:
             self.st["out_root"] = d
             self.lb_root.configure(text=shorten(d, 62))
             self.lb_out.configure(text="输出  " + shorten(d, 46))
+            self._update_root_size()
+
+    def _update_root_size(self):
+        try:
+            self.lb_root_size.configure(text="计算中…")
+        except Exception:
+            pass
+        threading.Thread(target=self._root_size_worker, daemon=True).start()
+
+    def _root_size_worker(self):
+        try:
+            d = self.st.get("out_root", "")
+            sz = dir_size(d) if d else 0
+            self.q.put(("root_size", human_size(sz)))
+        except Exception:
+            pass
 
     def pick_langdb(self):
         f = filedialog.askopenfilename(title="选择语言包数据库",
