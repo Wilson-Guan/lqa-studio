@@ -790,6 +790,7 @@ class Studio:
         self.cb_q_lang.pack(side="left", padx=(8, 0))
         Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
+        Button(r, t("btn_export_scan"), "ghost", self._export_quotes_csv, width=76).pack(side="left", padx=(8, 0))
 
         c1c = Card(p, t("card_term_check"), t("hint_term_check"))
         c1c.pack(fill="x", pady=(10, 0))
@@ -1155,6 +1156,23 @@ class Studio:
         self.lb_lang_info.configure(text="语录体检中…")
         threading.Thread(target=self._quotes_worker, args=(path, prefix, db, lang), daemon=True).start()
 
+    def _export_quotes_csv(self):
+        results = getattr(self, "_quote_results", None)
+        if not results:
+            self.toast.show("先跑一次语录体检", "warn")
+            return
+        path = os.path.join(HERE, "quotes_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["开始", "结束", "判定", "得分", "idx", "转写文本"])
+                for s, e, verdict, sc, idx, text in results:
+                    w.writerow(["%.2f" % s, "%.2f" % e, verdict, "%.2f" % sc, idx, text])
+            self.toast.show(t("msg_exported_path") % path, "ok")
+        except Exception as ex:
+            self.toast.show(t("msg_export_fail") % ex, "err")
+
     def _quotes_worker(self, path, prefix, db, lang):
         try:
             audio = decode_16k(path)
@@ -1177,6 +1195,7 @@ class Studio:
             m = WhisperModel(self.st["model"], device="cpu", compute_type="int8")
             self.q.put(("log_lang", "模型加载中…"))
             hit = 0
+            results = []
             for k, (s, e) in enumerate(segs, 1):
                 clip = audio[int(s * 16000):int(e * 16000)]
                 if len(clip) < int(0.2 * 16000):
@@ -1194,8 +1213,10 @@ class Studio:
                            ("部分" if best[0] >= 0.3 else ("存疑" if text else "无匹配")))
                 if verdict == "一致":
                     hit += 1
+                results.append((s, e, verdict, best[0], best[1] or "", text))
                 self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %-6s %.2f %s | %s" %
                             (k, s, e, verdict, best[0], best[1] or "-", text[:80])))
+            self.q.put(("quotes_done", results))
             self.q.put(("log_lang", t("msg_quotes_done") % (hit, len(segs))))
             self.q.put(("toast", ("语录体检完成", "ok")))
         except Exception as e:
@@ -2007,6 +2028,8 @@ class Studio:
             self._scan_results = val
         elif kind == "match_done":
             self._match_results = val
+        elif kind == "quotes_done":
+            self._quote_results = val
         elif kind == "status":
             self.status(val)
         elif kind == "hotkey":
