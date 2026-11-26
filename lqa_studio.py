@@ -792,11 +792,9 @@ class Studio:
         c1c.pack(fill="x", pady=(10, 0))
         r2 = tk.Frame(c1c.inner, bg=T.surface)
         r2.pack(fill="x")
-        self.var_term = tk.StringVar()
-        tk.Entry(r2, textvariable=self.var_term, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border).pack(side="left",
-                 fill="x", expand=True, ipady=4)
+        self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                                font=(T.f_ui, 9), height=3, padx=6, pady=4)
+        self.txt_term.pack(side="left", fill="x", expand=True)
         Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
@@ -876,7 +874,7 @@ class Studio:
         self.lb_lang_info.configure(text=t("msg_match_count") % len(rows))
 
     def _do_term_check(self):
-        text = self.var_term.get().strip()
+        text = self.txt_term.get("1.0", "end").strip()
         if not text:
             self.toast.show(t("msg_term_empty"), "warn")
             return
@@ -887,13 +885,16 @@ class Studio:
         try:
             import terminology
             terms = terminology.load_terms()
-            res = terminology.check_terms(text, terms)
             mark = {"一致": "✓", "可疑": "?", "非术语": "·"}
-            lines = []
-            for w, st, zh in res:
-                lines.append("%s [%s] %s%s" % (mark.get(st, st), st, w,
-                                               ("  ← " + zh) if zh else ""))
-            self.q.put(("log_lang", "\n".join(lines) or "(无匹配)"))
+            src_lines = [l.strip() for l in text.splitlines() if l.strip()]
+            out_lines = []
+            for line in src_lines:
+                if len(src_lines) > 1:
+                    out_lines.append("── %s ──" % line[:40])
+                for w, st, zh in terminology.check_terms(line, terms):
+                    out_lines.append("%s [%s] %s%s" % (mark.get(st, st), st, w,
+                                                       ("  ← " + zh) if zh else ""))
+            self.q.put(("log_lang", "\n".join(out_lines) or "(无匹配)"))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_lang", "术语比对失败：%s" % e))
