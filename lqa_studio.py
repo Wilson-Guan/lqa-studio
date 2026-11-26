@@ -523,6 +523,8 @@ class Studio:
         path = self._audio_paths[sel[0]]
         menu = tk.Menu(self.root, tearoff=0)
         menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
+        menu.add_command(label=t("btn_retranscribe"), command=self._retranscribe_selected)
+        menu.add_separator()
         menu.add_command(label=t("btn_del_file"), command=lambda: self._del_audio(path))
         try:
             menu.tk_popup(e.x_root, e.y_root)
