@@ -868,7 +868,14 @@ class Studio:
         if not rows:
             self.txt_lang.insert("end", "没有匹配「%s」的条目" % q)
         else:
-            lines = ["%s | %s | %s | %s" % (idx, key, zh or "", en or "") for idx, key, zh, en in rows]
+            pat = re.compile("(" + re.escape(q) + ")", re.IGNORECASE)
+            lines = []
+            for idx, key, zh, en in rows:
+                def hl(s):
+                    if not s:
+                        return ""
+                    return pat.sub(r"【\1】", s)
+                lines.append("%s | %s | %s | %s" % (idx, hl(key), hl(zh or ""), hl(en or "")))
             self.txt_lang.insert("end", "\n".join(lines))
         self.txt_lang.configure(state="disabled", fg=T.text)
         self.lb_lang_info.configure(text=t("msg_match_count") % len(rows))
