@@ -619,10 +619,14 @@ class Studio:
         self.cb_hl_dur = ttk.Combobox(row, values=["0.3", "0.5", "1.0"], state="readonly", width=5)
         self.cb_hl_dur.set(self.st.get("click_hl_duration", "0.5"))
         self.cb_hl_dur.pack(side="left", padx=6)
+        self.cb_hl_dur.bind("<<ComboboxSelected>>",
+                            lambda e: self.st.__setitem__("click_hl_duration", self.cb_hl_dur.get()))
         tk.Label(row, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left")
         self.cb_hl_color = ttk.Combobox(row, values=["red", "yellow", "green"], state="readonly", width=7)
         self.cb_hl_color.set(self.st.get("click_hl_color", "red"))
         self.cb_hl_color.pack(side="left", padx=6)
+        self.cb_hl_color.bind("<<ComboboxSelected>>",
+                              lambda e: self.st.__setitem__("click_hl_color", self.cb_hl_color.get()))
         self.sw_open_dir = Switch(row, self.st.get("video_open_dir", False),
                                   command=lambda v: self.st.__setitem__("video_open_dir", v), bg=T.surface)
         self.sw_open_dir.pack(side="left", padx=(14, 6))
