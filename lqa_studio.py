@@ -1073,7 +1073,7 @@ class Studio:
             self.toast.show(t("msg_export_fail") % e, "err")
 
     def _export_lang_update_csv(self):
-        """把匹配结果导出成「语言包更新建议」CSV（idx + 建议 en），供外部工具导入。"""
+        """把匹配结果导出成「语言包更新建议」CSV（idx + 建议 en + 差异），供外部工具导入。"""
         results = getattr(self, "_match_results", None)
         if not results:
             self.toast.show("先跑一次「匹配语言包」", "warn")
@@ -1087,9 +1087,10 @@ class Studio:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
                 w = _csv.writer(fh)
-                w.writerow(["idx", "语言包 en", "OCR/转写建议"])
+                w.writerow(["idx", "语言包 en", "OCR/转写建议", "差异"])
                 for idx, en, line in rows:
-                    w.writerow([idx, en, line])
+                    d = word_diff(normalize_quotes(line), normalize_quotes(en))
+                    w.writerow([idx, en, line, d])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(t("msg_export_fail") % e, "err")
