@@ -511,6 +511,17 @@ def self_check_report(st, out_dirs=None):
     except Exception:
         cli = None
     add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"))
+    if cli:
+        try:
+            r = subprocess.run([cli, "auth", "status"], capture_output=True, text=True,
+                               encoding="utf-8", timeout=20)
+            out = (r.stdout or "") + (r.stderr or "")
+            authed = ("ok" in out.lower() and "true" in out.lower()) or "已登录" in out or "logged in" in out.lower()
+            add("飞书登录", "已登录" if authed else "未登录")
+        except Exception:
+            add("飞书登录", "检测失败")
+    else:
+        add("飞书登录", "（lark-cli 未安装，跳过）")
 
     # 其它组件
     for mod, name in (("soundcard", "soundcard"), ("PIL", "Pillow"),
