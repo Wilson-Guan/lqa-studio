@@ -808,6 +808,7 @@ class Studio:
         Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="left", padx=(8, 0))
+        Button(r2, t("btn_export_scan"), "ghost", self._export_term_csv, width=70).pack(side="left", padx=(8, 0))
 
         r3 = tk.Frame(c1c.inner, bg=T.surface)
         r3.pack(fill="x", pady=(8, 0))
@@ -907,16 +908,36 @@ class Studio:
             mark = {"一致": "✓", "可疑": "?", "非术语": "·"}
             src_lines = [l.strip() for l in text.splitlines() if l.strip()]
             out_lines = []
+            collect = []
             for line in src_lines:
                 if len(src_lines) > 1:
                     out_lines.append("── %s ──" % line[:40])
                 for w, st, zh in terminology.check_terms(line, terms):
                     out_lines.append("%s [%s] %s%s" % (mark.get(st, st), st, w,
                                                        ("  ← " + zh) if zh else ""))
+                    collect.append((line[:40], st, w, zh))
             self.q.put(("log_lang", "\n".join(out_lines) or "(无匹配)"))
+            self.q.put(("term_done", collect))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_lang", "术语比对失败：%s" % e))
+
+    def _export_term_csv(self):
+        results = getattr(self, "_term_results", None)
+        if not results:
+            self.toast.show("先跑一次术语比对", "warn")
+            return
+        path = os.path.join(HERE, "term_check_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["原文", "状态", "词", "对应中文"])
+                for src, st, word, zh in results:
+                    w.writerow([src, st, word, zh])
+            self.toast.show(t("msg_exported_path") % path, "ok")
+        except Exception as e:
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _refresh_terms(self):
         self.lb_lang_info.configure(text=t("msg_term_loading"))
@@ -2064,6 +2085,8 @@ class Studio:
             self._match_results = val
         elif kind == "quotes_done":
             self._quote_results = val
+        elif kind == "term_done":
+            self._term_results = val
         elif kind == "status":
             self.status(val)
         elif kind == "hotkey":
