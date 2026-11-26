@@ -3052,7 +3052,7 @@ class Studio:
                     done += 1
                     continue
                 self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
-                self.q.put(("status", t("msg_transcribe_progress") % (i, total)))
+                self.q.put(("status", t("msg_transcribe_progress") % (i, total) + " · 已完成 %d" % done))
                 if not self._transcribe(f, "log_t"):
                     break
                 done += 1
