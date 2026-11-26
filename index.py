@@ -139,6 +139,19 @@ def stats():
         return {}, (0, 0)
 
 
+def today_count():
+    """今天的记录数。"""
+    try:
+        import datetime
+        con = sqlite3.connect(DB_PATH)
+        t0 = time.mktime(datetime.date.today().timetuple())
+        n = con.execute("SELECT COUNT(*) FROM items WHERE created >= ?", (t0,)).fetchone()[0]
+        con.close()
+        return n
+    except Exception:
+        return 0
+
+
 def delete_missing():
     """删除指向已不存在文件的记录。返回删除数。"""
     try:

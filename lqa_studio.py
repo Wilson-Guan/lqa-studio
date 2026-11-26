@@ -1348,7 +1348,8 @@ class Studio:
                      "screen": t("nav_screen"), "video": t("nav_screen")}
             parts = ["%s %d" % (names.get(k, k), n) for k, (n, _sz) in sorted(d.items())]
             self.lb_hist_stats.configure(
-                text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—"))
+                text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—")
+                + "  ·  今日 %d" % history.today_count())
         except Exception:
             pass
 
