@@ -841,6 +841,10 @@ class Studio:
         Button(foot, t("btn_copy_idx"), "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_stats"), "ghost", self._show_judgment_stats, width=76, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_scan"), "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
+        self.prog_lang = Progress(foot, width=140)
+        self.prog_lang.pack(side="left", padx=8)
+        self.lb_prog_lang = tk.Label(foot, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
+        self.lb_prog_lang.pack(side="left")
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
@@ -1127,7 +1131,7 @@ class Studio:
             self.q.put(("log_lang", "全量扫描中（%d 条术语）…" % len(terms)))
 
             def prog(a, b):
-                self.q.put(("status", t("msg_scan_progress") % (a, b)))
+                self.q.put(("progress", "log_lang", int(a * 100 / max(1, b))))
             results = terminology.scan_all_terms(terms, db, progress=prog)
             lines = []
             for idx, en, sus in results:
@@ -1904,6 +1908,9 @@ class Studio:
         elif sink == "log_a":
             self.prog_a.set(pct)
             self.lb_prog_a.configure(text=text)
+        elif sink == "log_lang":
+            self.prog_lang.set(pct)
+            self.lb_prog_lang.configure(text="%d%%" % pct)
 
     def _fmt_secs(self, s):
         s = int(s)
