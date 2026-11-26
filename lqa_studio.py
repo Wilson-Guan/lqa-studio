@@ -607,6 +607,9 @@ class Studio:
         self.cb_hl_dur.set(self.st.get("click_hl_duration", "0.5"))
         self.cb_hl_dur.pack(side="left", padx=6)
         tk.Label(row, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left")
+        self.cb_hl_color = ttk.Combobox(row, values=["red", "yellow", "green"], state="readonly", width=7)
+        self.cb_hl_color.set(self.st.get("click_hl_color", "red"))
+        self.cb_hl_color.pack(side="left", padx=6)
 
         encrow = tk.Frame(c1.inner, bg=T.surface)
         encrow.pack(fill="x", pady=(8, 0))
@@ -3434,7 +3437,8 @@ class Studio:
             dur = float(self.st.get("click_hl_duration", "0.5"))
         except Exception:
             dur = 0.5
-        res = overlay_clicks(video, clicks, out, duration=dur)
+        color = self.st.get("click_hl_color", "red")
+        res = overlay_clicks(video, clicks, out, duration=dur, color=color)
         if res != video:
             self.q.put(("log_v", "点击高亮已生成：%s" % os.path.basename(res)))
         else:
