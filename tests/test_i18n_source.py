@@ -37,13 +37,30 @@ def test_no_raw_chinese_in_toast_or_status():
     assert not bad, "这些提示没走 i18n：%r" % bad[:5]
 
 
+def test_no_raw_chinese_in_widget_text():
+    """Label/Button 的 text= 与输入框占位符也不许裸中文。"""
+    bad = []
+    for lineno, line in enumerate(_src().splitlines(), 1):
+        for m in re.finditer(r'text="([^"]*)"', line):
+            if CJK.search(m.group(1)):
+                bad.append((lineno, m.group(1)))
+        for m in re.finditer(r'_placeholder\([^,]+,\s*"([^"]*)"', line):
+            if CJK.search(m.group(1)):
+                bad.append((lineno, m.group(1)))
+    assert not bad, "这些界面文案没走 i18n：%r" % bad[:5]
+
+
 def test_every_tr_source_has_translation():
     missing = sorted({m for m in TR_CALL.findall(_src()) if m not in i18n.EN_BY_ZH})
     assert not missing, "缺少英文译文（英文界面会露中文）：%r" % missing[:5]
 
 
 def test_translations_are_not_chinese():
-    bad = [zh for zh, en in i18n.EN_BY_ZH.items() if CJK.search(en)]
+    # 语言名列表本身就该带 中文/日本語/한국어，属于正常内容
+    def ok(zh, en):
+        return "English" in zh and "English" in en
+
+    bad = [zh for zh, en in i18n.EN_BY_ZH.items() if CJK.search(en) and not ok(zh, en)]
     assert not bad, "译文里还有中文：%r" % bad[:5]
 
 

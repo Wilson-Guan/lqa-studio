@@ -230,7 +230,7 @@ class Studio:
         self.lb_status.pack(side="left", padx=4)
         self.lb_out = tk.Label(bar, text="", bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_out.pack(side="right", padx=4)
-        self.lb_out.configure(text="输出  " + shorten(self.st.get("out_root"), 46))
+        self.lb_out.configure(text=tr("输出  ") + shorten(self.st.get("out_root"), 46))
 
         self.toast = Toast(self.root)
 
@@ -402,7 +402,7 @@ class Studio:
                                           state="readonly", width=6)
         self.cb_a_autostop.set("0")
         self.cb_a_autostop.pack(side="left", padx=6)
-        tk.Label(auto_row, text="秒（0=不限）", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
+        tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         mid = tk.Frame(left.inner, bg=T.surface)
         mid.pack(expand=True)
@@ -709,7 +709,7 @@ class Studio:
         self.cb_win_vid = ttk.Combobox(wrow, values=[], state="readonly", width=30)
         self.cb_win_vid.pack(side="left", padx=8)
         Button(wrow, t("btn_refresh"), "ghost", self._refresh_win_vid, width=64, height=28).pack(side="left", padx=8)
-        tk.Label(wrow, text="选窗口则优先录窗口，不选则按上方区域", bg=T.surface, fg=T.dim2,
+        tk.Label(wrow, text=tr("选窗口则优先录窗口，不选则按上方区域"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_record"))
@@ -722,14 +722,14 @@ class Studio:
         self.lb_vtimer = tk.Label(row2, text="00:00", bg=T.surface, fg=T.text,
                                   font=(T.f_num, 16, "bold"))
         self.lb_vtimer.pack(side="left", padx=16)
-        self.lb_vpath = tk.Label(row2, text="待机", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_vpath = tk.Label(row2, text=tr("待机"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_vpath.pack(side="left")
         tk.Label(row2, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(20, 4))
         self.cb_autostop = ttk.Combobox(row2, values=["0", "10", "30", "60", "120", "300"],
                                         state="readonly", width=5)
         self.cb_autostop.set("0")
         self.cb_autostop.pack(side="left")
-        tk.Label(row2, text="秒（0=不限）", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
+        tk.Label(row2, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
@@ -771,7 +771,7 @@ class Studio:
         Button(row, t("btn_stop_transcribe"), "ghost", self.stop_transcribe, width=76).pack(side="left", padx=(8, 0))
 
         self.lb_hint = tk.Label(c1.inner,
-                                text="把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。",
+                                text=tr("把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。"),
                                 bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_hint.pack(anchor="w", pady=(8, 0))
         self.lb_file = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim,
@@ -924,7 +924,7 @@ class Studio:
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
-            self.lb_lang_info.configure(text="数据库不存在：%s" % db)
+            self.lb_lang_info.configure(text=tr("数据库不存在：%s") % db)
             return
         try:
             import sqlite3
@@ -1023,7 +1023,7 @@ class Studio:
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             return
-        self.lb_lang_info.configure(text="格式校验中…")
+        self.lb_lang_info.configure(text=tr("格式校验中…"))
         threading.Thread(target=self._ph_worker, args=(db,), daemon=True).start()
 
     def _add_local_term(self):
@@ -1046,7 +1046,7 @@ class Studio:
         try:
             import terminology
             n = len(terminology.load_local_terms())
-            self.lb_local_terms.configure(text="本地术语 %d 条" % n)
+            self.lb_local_terms.configure(text=tr("本地术语 %d 条") % n)
         except Exception:
             pass
 
@@ -1264,7 +1264,7 @@ class Studio:
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             return
-        self.lb_lang_info.configure(text="语录体检中…")
+        self.lb_lang_info.configure(text=tr("语录体检中…"))
         threading.Thread(target=self._quotes_worker, args=(path, prefix, db, lang), daemon=True).start()
 
     def _export_quotes_csv(self):
@@ -1428,7 +1428,7 @@ class Studio:
             parts = ["%s %d" % (names.get(k, k), n) for k, (n, _sz) in sorted(d.items())]
             self.lb_hist_stats.configure(
                 text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—")
-                + "  ·  今日 %d" % history.today_count())
+                + "  ·  " + tr("今日 %d") % history.today_count())
         except Exception:
             pass
 
@@ -1616,7 +1616,7 @@ class Studio:
                                      state="readonly", width=14)
         self.cb_model.set(self.st["model"])
         self.cb_model.pack(side="left", padx=8)
-        tk.Label(r1, text="small≈460MB / medium≈1.5GB / large-v3≈3GB，首次使用会下载",
+        tk.Label(r1, text=tr("small≈460MB / medium≈1.5GB / large-v3≈3GB，首次使用会下载"),
                  bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=10)
 
         r2 = tk.Frame(c1.inner, bg=T.surface)
@@ -1634,11 +1634,11 @@ class Studio:
         self.cb_beam = ttk.Combobox(r4, values=["1", "5", "8"], state="readonly", width=8)
         self.cb_beam.set(str(self.st.get("beam_size", 5)))
         self.cb_beam.pack(side="left", padx=8)
-        tk.Label(r4, text="越小越快，越大越准", bg=T.surface, fg=T.dim2,
+        tk.Label(r4, text=tr("越小越快，越大越准"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
         self.sw_vad = Switch(r4, self.st.get("vad_filter", True), bg=T.surface)
         self.sw_vad.pack(side="left", padx=(16, 6))
-        tk.Label(r4, text="VAD 滤静音", bg=T.surface, fg=T.dim,
+        tk.Label(r4, text=tr("VAD 滤静音"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
         r5 = tk.Frame(c1.inner, bg=T.surface)
@@ -1700,29 +1700,29 @@ class Studio:
         self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
         self.cb_ui_lang.pack(side="left", padx=8)
-        tk.Label(r_ui, text="中文 / English / 日本語 / 한국어（立即生效）", bg=T.surface, fg=T.dim2,
+        tk.Label(r_ui, text=tr("中文 / English / 日本語 / 한국어（立即生效）"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         r_theme = tk.Frame(c_ui.inner, bg=T.surface)
         r_theme.pack(fill="x", pady=3)
-        tk.Label(r_theme, text="主题", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_theme, text=tr("主题"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
         self.cb_theme.set(self.st.get("theme", "dark"))
         self.cb_theme.pack(side="left", padx=8)
-        tk.Label(r_theme, text="深色 / 浅色（立即生效）", bg=T.surface, fg=T.dim2,
+        tk.Label(r_theme, text=tr("深色 / 浅色（立即生效）"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         r_scale = tk.Frame(c_ui.inner, bg=T.surface)
         r_scale.pack(fill="x", pady=3)
-        tk.Label(r_scale, text="界面缩放", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_scale, text=tr("界面缩放"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
         self.cb_scale = ttk.Combobox(r_scale, values=list(SCALE_LABELS.values()),
                                      state="readonly", width=14)
         self.cb_scale.set(SCALE_LABELS.get(self.st.get("ui_scale", "auto"),
                                            SCALE_LABELS["auto"]))
         self.cb_scale.pack(side="left", padx=8)
-        tk.Label(r_scale, text="高分屏字太小就调大，立即生效", bg=T.surface, fg=T.dim2,
+        tk.Label(r_scale, text=tr("高分屏字太小就调大，立即生效"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
@@ -1755,7 +1755,7 @@ class Studio:
         r_txt_out.pack(fill="x", pady=(8, 0))
         tk.Label(r_txt_out, text=t("label_txt_out"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
-        self.lb_txt_out = tk.Label(r_txt_out, text=shorten(self.st.get("txt_out_dir", ""), 40) or "（和媒体同目录）",
+        self.lb_txt_out = tk.Label(r_txt_out, text=shorten(self.st.get("txt_out_dir", ""), 40) or tr("（和媒体同目录）"),
                                    bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
         self.lb_txt_out.pack(side="left", padx=8)
         Button(r_txt_out, t("btn_pick_watch"), "ghost", self.pick_txt_out, width=76, height=26).pack(side="right")
@@ -1809,7 +1809,7 @@ class Studio:
         tk.Entry(r3, textvariable=self.var_feishu_col, width=8, bg=T.surface2, fg=T.text,
                  relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
                  highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
-        tk.Label(r3, text="默认截图列 I", bg=T.surface, fg=T.dim2,
+        tk.Label(r3, text=tr("默认截图列 I"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c3 = Card(p, t("card_save"))
@@ -2246,7 +2246,7 @@ class Studio:
             self._term_results = val
         elif kind == "root_size":
             try:
-                self.lb_root_size.configure(text="占 %s" % val)
+                self.lb_root_size.configure(text=tr("占 %s") % val)
             except Exception:
                 pass
         elif kind == "status":
@@ -2550,7 +2550,7 @@ class Studio:
             self.lb_shot.configure(text="%s · %dx%d" % (os.path.basename(path), orig_w, orig_h))
         except Exception as e:
             self.shot_prev.delete("all")
-            self.shot_prev.create_text(20, 20, anchor="nw", text="无法预览：%s" % e, fill=T.dim2)
+            self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
             self.lb_shot.configure(text=os.path.basename(path))
 
     def _push_to_feishu(self):
@@ -3052,7 +3052,7 @@ class Studio:
         top.configure(bg="black")
         cv = tk.Canvas(top, bg="black", highlightthickness=0, cursor="cross")
         cv.pack(fill="both", expand=True)
-        cv.create_text(vw // 2, 44, text="拖拽选区域 · Shift 正方形 · Esc 取消", fill="#E9EDF4",
+        cv.create_text(vw // 2, 44, text=tr("拖拽选区域 · Shift 正方形 · Esc 取消"), fill="#E9EDF4",
                        font=(T.f_ui, 16))
         st = {"x": 0, "y": 0, "rect": None, "size_text": None}
 
@@ -3443,7 +3443,7 @@ class Studio:
         path = self.cap_path
         self._draw_rec_button(False)
         self.status(tr("已停止"))
-        self.lb_adev.configure(text="处理中…")
+        self.lb_adev.configure(text=tr("处理中…"))
         self._load_audio_list()
         # 开关必须在主线程读：后台线程里 self.sw_xxx.get() 会抛
         # "main thread is not in main loop"，整段收尾逻辑就断了
@@ -3866,12 +3866,12 @@ class Studio:
         if d:
             self.st["out_root"] = d
             self.lb_root.configure(text=shorten(d, 62))
-            self.lb_out.configure(text="输出  " + shorten(d, 46))
+            self.lb_out.configure(text=tr("输出  ") + shorten(d, 46))
             self._update_root_size()
 
     def _update_root_size(self):
         try:
-            self.lb_root_size.configure(text="计算中…")
+            self.lb_root_size.configure(text=tr("计算中…"))
         except Exception:
             pass
         threading.Thread(target=self._root_size_worker, daemon=True).start()
@@ -3898,7 +3898,7 @@ class Studio:
             self.lb_watch.configure(text=shorten(d, 40))
 
     def pick_txt_out(self):
-        d = filedialog.askdirectory(title="选择转写输出目录（留空=和媒体同目录）")
+        d = filedialog.askdirectory(title=tr("选择转写输出目录（留空=和媒体同目录）"))
         if d:
             self.st["txt_out_dir"] = d
             self.lb_txt_out.configure(text=shorten(d, 40))
