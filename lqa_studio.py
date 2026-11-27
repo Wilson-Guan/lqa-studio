@@ -816,7 +816,7 @@ class Studio:
                  highlightthickness=1, highlightbackground=T.border).pack(side="left",
                  fill="x", expand=True, ipady=4)
         tk.Label(r, text=t("label_prefix"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(8, 4))
-        self.var_qprefix = tk.StringVar()
+        self.var_qprefix = tk.StringVar(value=self.st.get("q_prefix", ""))
         tk.Entry(r, textvariable=self.var_qprefix, width=10, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", ipady=4)
@@ -1225,6 +1225,8 @@ class Studio:
         if not path or not prefix:
             self.toast.show("填录音路径和前缀", "warn")
             return
+        self.st["q_prefix"] = prefix
+        save_settings(self.st)
         if not os.path.exists(path):
             self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
             return
