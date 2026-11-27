@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""端到端：截图 → OCR → 语言包匹配（核心链路）。
+
+这条链路是工具的主要价值所在，但此前只被拆成单测覆盖（normalize/score/…），
+没有一处验证「从一张图到一行匹配结果」真的跑得通。用合成的英文图 + 只有几行的
+临时 sqlite 当语言包，全程离线，不碰真实表格。
+"""
+import os
+import sqlite3
+import subprocess
+import time
+
+import pytest
+
+
+def _have_tesseract():
+    try:
+        r = subprocess.run(["tesseract", "--version"], capture_output=True, timeout=10)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _make_pack(path):
+    con = sqlite3.connect(path)
+    con.executescript("CREATE TABLE lp (idx TEXT, en TEXT);")
+    con.executemany("INSERT INTO lp (idx, en) VALUES (?, ?)", [
+        ("9001", "Once upon a time, there was a detective"),
+        ("9002", "Press any key to continue"),
+        ("9003", "Inventory is full"),
+    ])
+    con.commit()
+    con.close()
+
+
+def _make_shot(path):
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (900, 110), (18, 18, 22))
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("arial.ttf", 34)
+    except Exception:
+        font = ImageFont.load_default()
+    draw.text((20, 36), "Once upon a time, there was a detective",
+              fill=(240, 240, 240), font=font)
+    img.save(path)
+
+
+def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path):
+    if not _have_tesseract():
+        pytest.skip("没有 tesseract")
+    import tkinter as tk
+
+    import lqa_studio as L
+    import utils
+
+    db = str(tmp_path / "pack.db")
+    shot = str(tmp_path / "shot.png")
+    _make_pack(db)
+    _make_shot(shot)
+
+    monkeypatch.setattr(L, "load_settings",
+                        lambda: dict(utils.default_settings(), langpack_db=db))
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    app._gal_cur = shot
+    app._do_full_check()          # OCR → 匹配
+    deadline = time.time() + 90
+    text = ""
+    while time.time() < deadline:
+        root.update()
+        time.sleep(0.03)
+        text = app.txt_ocr.get("1.0", "end")
+        if "=>" in text:
+            break
+
+    assert "9001" in text, "应当匹配到语言包里那句：%r" % text[:300]
+    assert "=>" in text and "分" in text, "结果格式不对：%r" % text[:300]
+    assert "once upon a time" in text.lower()
+    root.destroy()

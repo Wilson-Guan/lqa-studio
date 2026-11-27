@@ -365,7 +365,8 @@ class Studio:
         self.btn_ann_mode = Button(self.ocr_bar, t("btn_annotate_mode"), "ghost",
                                    self._toggle_annotate_mode, width=96, height=30)
         self.btn_ann_mode.pack(side="left", padx=8)
-        Button(self.ocr_bar, "导出匹配 CSV", "ghost", self._export_match_csv, width=104, height=30).pack(side="left", padx=8)
+        Button(self.ocr_bar, t("btn_export_match"), "ghost", self._export_match_csv,
+               width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_diff"), "ghost", self._do_diff, width=76, height=30).pack(side="left", padx=8)

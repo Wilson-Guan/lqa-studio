@@ -96,7 +96,14 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 02:50）
+## 最近一次升级（2026-11-28 03:00）
+- 主题：给核心链路补一条端到端测试 + 修一个 i18n 漏网按钮。
+  - 新增 `tests/test_end_to_end.py`：合成一张英文截图（arial 34pt）+ 只有 3 行的临时 sqlite 当语言包，走真实的 `_do_full_check()`（OCR → 匹配），断言输出里出现正确 idx 与分数。此前这条链路只有零件级单测（normalize/score/plan_windows…），没有一处验证「一张图进去、一行匹配出来」。实测 **2.7s** 出结果（本机真实语言包 56k 行时同样是这个量级），测试本身 6.3s 跑完，没 tesseract 时自动 skip。
+  - 修：截图页「导出匹配 CSV」按钮写死了中文（`Button(self.ocr_bar, "导出匹配 CSV", …)`），英文/日文界面下会突然冒出中文；改用已有的 `t("btn_export_match")`。
+  - 补静态检查：`test_i18n_source` 新增一例，扫 `Button(父, "中文", …)` 这种位置参数写法——原来的检查只看 `text=` 和占位符，正好漏掉这一类。用旧源码回放验证：准确命中 `L368 '导出匹配 CSV'`。
+- 验证：**103 passed**（157.9s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.72。
+
+## 上一批升级（2026-11-28 02:50）
 - 主题：修「判读圈注」在后台线程碰控件。`_annotate_worker` 跑在线程里，却在结尾直接调 `self._load_gallery()` / `self._show_gal(out_path)` —— 这两个方法内部操作画廊控件，于是每次圈注都会抛 `main thread is not in main loop`：图确实存出来了，界面却不刷新、也不切到结果图，用户看到的是「圈注失败」或毫无反应。改为投递 `("gallery_reload")` / `("show_gal", path)` 交给主线程的 `_handle` 执行。
 - 顺带补强静态测试：`test_thread_safety` 原来只查线程里直接调 `self.<控件>.<方法>`，看不到「调了一个内部会碰控件的方法」这一层。新增 `test_thread_targets_do_not_call_widget_touching_helpers`：先算出所有「体内直接碰控件」的方法集合，再看线程目标有没有调用它们。用旧版本源码回放验证过——它准确命中了 `_annotate_worker` 的 `L2937 self._load_gallery()` / `L2938 self._show_gal()`。
 - 验证：新增 1 个 GUI 测试（线程跑完后队列里有 `gallery_reload` 与 `show_gal`、`_load_gallery` 未被直接调用、结果图已落盘）；**101 passed**（152.0s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.71。

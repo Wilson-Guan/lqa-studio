@@ -50,6 +50,20 @@ def test_no_raw_chinese_in_widget_text():
     assert not bad, "这些界面文案没走 i18n：%r" % bad[:5]
 
 
+def test_no_raw_chinese_as_button_label():
+    """Button(父, "中文", …) 这种位置参数写法之前漏掉了。
+
+    截图页的「导出匹配 CSV」就是这种写法：中文界面看不出问题，
+    英文/日文界面下会突然冒出一串中文。
+    """
+    bad = []
+    for lineno, line in enumerate(_src().splitlines(), 1):
+        for m in re.finditer(r'Button\(\s*[^,\n]+,\s*"([^"]*)"', line):
+            if CJK.search(m.group(1)):
+                bad.append((lineno, m.group(1)))
+    assert not bad, "按钮文案没走 i18n：%r" % bad[:5]
+
+
 def test_every_tr_source_has_translation():
     missing = sorted({m for m in TR_CALL.findall(_src()) if m not in i18n.EN_BY_ZH})
     assert not missing, "缺少英文译文（英文界面会露中文）：%r" % missing[:5]
