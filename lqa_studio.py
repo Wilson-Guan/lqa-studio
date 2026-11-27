@@ -3910,8 +3910,14 @@ class Studio:
             return
         self.q.put(("log_v", "合流中…"))
         out = vid.replace(".mp4", "_av.mp4")
-        r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
-                            "-c:a", "aac", "-b:a", "160k", "-shortest", out], capture_output=True)
+        try:
+            r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
+                                "-c:a", "aac", "-b:a", "160k", "-shortest", out],
+                               capture_output=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            self.q.put(("log_v", tr("合流超时（15 分钟），已保留原始视频与音频")))
+            self.q.put(("toast", (tr("合流超时"), "err")))
+            return
         if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
             removed = []
             if not self.st.get("keep_raw_video", False):

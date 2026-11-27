@@ -205,3 +205,24 @@ def test_overlay_clicks_chunks_long_filter(monkeypatch, tmp_path):
     # 中间产物必须清理干净
     leftovers = [p for p in os.listdir(tmp_path) if p.startswith("_ovl_")]
     assert not leftovers, leftovers
+
+
+def test_decode_16k_timeout_returns_empty(monkeypatch, tmp_path):
+    """解码超时不能抛异常/卡死：调用方在转写锁里，必须优雅返回空。"""
+    def boom(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 0))
+
+    monkeypatch.setattr(utils.subprocess, "run", boom)
+    data = utils.decode_16k(str(tmp_path / "whatever.wav"))
+    assert len(data) == 0
+
+
+def test_decode_16k_normal(monkeypatch):
+    payload = np.zeros(16000, dtype="float32").tobytes()
+
+    class R:
+        stdout = payload
+
+    monkeypatch.setattr(utils.subprocess, "run", lambda cmd, **kw: R())
+    data = utils.decode_16k("x.wav")
+    assert len(data) == 16000

@@ -23,13 +23,14 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.45"
+APP_VER = "1.8.46"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 FFMPEG = "ffmpeg"
 SR = 48000
 SR16 = 16000          # decode_16k 的采样率；别拿 SR 换算 16k 音频的时间
+DECODE_TIMEOUT = 600  # 单个文件解码超时（秒）：损坏/超大文件不能无限挂着
 TK_SCALING_BASE = 1.2  # 本工具在 96 DPI 下的字体基准
 
 
@@ -186,8 +187,13 @@ def decode_16k(path, cancel=None):
     有 cancel 时先写临时文件再读，避免 stdout 管道写满把 ffmpeg 卡死。
     """
     if cancel is None:
-        raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
-                              "-f", "f32le", "-"], capture_output=True).stdout
+        try:
+            raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
+                                  "-f", "f32le", "-"], capture_output=True,
+                                 timeout=DECODE_TIMEOUT).stdout
+        except subprocess.TimeoutExpired:
+            # 损坏/异常大的文件会让 ffmpeg 一直卡着；调用方在转写锁里，不能拖死全局
+            return np.zeros(0, dtype="float32")
         return np.frombuffer(raw, dtype="float32")
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".f32", prefix="lqa_dec_")
@@ -196,8 +202,9 @@ def decode_16k(path, cancel=None):
         p = subprocess.Popen([FFMPEG, "-v", "error", "-y", "-i", path, "-ac", "1",
                               "-ar", "16000", "-f", "f32le", tmp],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + DECODE_TIMEOUT
         while p.poll() is None:
-            if cancel.is_set():
+            if cancel.is_set() or time.time() > deadline:
                 try:
                     p.kill()
                 except Exception:

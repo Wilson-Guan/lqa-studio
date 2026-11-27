@@ -1523,6 +1523,8 @@ EN_BY_ZH = {
     '选择监听目录（拖文件进去自动处理）': 'Choose the watch folder (drop files in to process them)',
     '录屏期间没有采集到声音（端点静音），已保留无声视频': 'No audio captured during screen recording (endpoint silent); kept the silent video',
     '录屏已保存（无声）': 'Recording saved (no audio)',
+    '合流超时（15 分钟），已保留原始视频与音频': 'Mux timed out after 15 minutes; raw video and audio kept',
+    '合流超时': 'Mux timed out',
 }
 
 
