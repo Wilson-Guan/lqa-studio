@@ -756,3 +756,85 @@ def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):
         time.sleep(0.02)
     assert calls == [1]
     root.destroy()
+
+
+def test_shot_copy_switch_is_respected(monkeypatch, tmp_path):
+    """「存完自动复制」原来是个死开关：关掉也照copy。现在必须真的生效且异步执行。"""
+    import tkinter as tk
+    from PIL import Image
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    copied = []
+    monkeypatch.setattr(L, "copy_image", lambda img: (copied.append(1), True)[1])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.out_shot = str(tmp_path)
+    img = Image.new("RGB", (60, 40), (7, 7, 7))
+
+    app.sw_after.set(False)
+    app._save_shot(img)
+    for _ in range(15):
+        root.update()
+        time.sleep(0.02)
+    assert copied == [], "开关关掉时不该写剪贴板"
+
+    app.sw_after.set(True)
+    app._save_shot(img)
+    deadline = time.time() + 2
+    while time.time() < deadline and not copied:
+        root.update()
+        time.sleep(0.02)
+    assert copied == [1], "开关打开时应写一次剪贴板"
+    root.destroy()
+
+
+def test_gallery_orders_same_second_shots(monkeypatch, tmp_path):
+    """同一秒连拍（a.png 与 a-1.png）时最新那张要排第一。"""
+    import os
+    import tkinter as tk
+    from PIL import Image
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    base = tmp_path / "shot_a.png"
+    second = tmp_path / "shot_a-1.png"
+    Image.new("RGB", (50, 40), (1, 1, 1)).save(base)
+    Image.new("RGB", (50, 40), (2, 2, 2)).save(second)
+    stamp = base.stat().st_mtime
+    os.utime(second, (stamp, stamp))          # 同一秒，mtime 相同
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.out_shot = str(tmp_path)
+    app._thumb_cache = {}
+    app._load_gallery()
+    names = [os.path.basename(p) for p in app._gal_all]
+    assert names[0] == "shot_a-1.png", names
+    root.destroy()

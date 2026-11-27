@@ -288,7 +288,10 @@ class Studio:
         self.cb_delay.set("3")
         self.cb_delay.pack(side="left")
         Button(row, t("btn_burst"), "ghost", self._do_burst, width=80).pack(side="left", padx=(12, 0))
-        self.sw_after = Switch(row, True, bg=T.surface)
+        self.sw_after = Switch(
+            row, bool(self.st.get("shot_copy_after", True)),
+            command=lambda v: (self.st.__setitem__("shot_copy_after", v), save_settings(self.st)),
+            bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
@@ -2515,13 +2518,27 @@ class Studio:
         except Exception:
             self._last_shot_win = ""
         history.add("shot", path)
-        ok = copy_image(img)
-        # 画廊刷新要重建缩略图（约 0.2s），别压在截图动作上；但先指好当前截图，
-        # 否则「存完自动 OCR」会去读上一张
+        # 画廊刷新要重建缩略图（约 0.2s）、写剪贴板约 0.13s，都别压在截图动作上；
+        # 但先指好当前截图，否则「存完自动 OCR」会去读上一张
         self._gal_cur = path
         self.root.after(150, self._load_gallery)
-        self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
-                                                     " · 已复制" if ok else ""))
+        base_text = "%s · %dx%d" % (os.path.basename(path), img.size[0], img.size[1])
+        self.lb_shot.configure(text=base_text)
+        try:
+            want_copy = bool(self.sw_after.get())
+        except Exception:
+            want_copy = True
+        if want_copy:
+            def _copy():
+                if not copy_image(img):
+                    return
+                # 记下来：150ms 后的画廊刷新会重设这行文字，得让它知道这张已复制
+                self._shot_copied_path = path
+                try:
+                    self.lb_shot.configure(text=base_text + " · 已复制")
+                except Exception:
+                    pass
+            self.root.after(80, _copy)
         self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
         if self.sw_ocr_after.get():
             # 截图页开关：存完自动做一次 OCR，省掉再点一次按钮
@@ -2542,7 +2559,14 @@ class Studio:
                     files.append((os.path.getmtime(p), p))
         except Exception:
             pass
-        files.sort(reverse=True)
+        # 同一秒连拍时 mtime 相同，得再按 -1/-2 后缀排，否则最新那张会排到后面
+        def _order(item):
+            mtime, path = item
+            stem = os.path.splitext(os.path.basename(path))[0]
+            m = re.search(r"-(\d+)$", stem)
+            return (mtime, stem[:m.start()] if m else stem, int(m.group(1)) if m else 0)
+
+        files.sort(key=_order, reverse=True)
         self._gal_all = [p for _, p in files]
         limit = getattr(self, "_gal_limit", 12)
         files = files[:limit]
@@ -2638,7 +2662,9 @@ class Studio:
             self._gal_orig = (orig_w, orig_h)
             self.shot_prev.delete("all")
             self.shot_prev.create_image(0, 0, anchor="nw", image=self._gal_big)
-            self.lb_shot.configure(text="%s · %dx%d" % (os.path.basename(path), orig_w, orig_h))
+            note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
+            self.lb_shot.configure(
+                text="%s · %dx%d%s" % (os.path.basename(path), orig_w, orig_h, note))
         except Exception as e:
             self.shot_prev.delete("all")
             self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
