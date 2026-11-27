@@ -320,3 +320,36 @@ def test_map_clicks_to_frame_offsets_and_clips():
     # 没有录制区域信息时原样返回，空输入返回空
     assert map_clicks_to_frame(clicks, None) == clicks
     assert map_clicks_to_frame([], (0, 0, 10, 10)) == []
+
+
+def test_sanitize_keeps_unknown_keys():
+    """未知键不能被丢掉：否则以后新增的设置保存了也会在下次启动消失。"""
+    raw = {"theme": "dark", "future_flag": True, "future_list": [1, 2]}
+    clean, _fixed = utils.sanitize_settings(raw)
+    assert clean["future_flag"] is True
+    assert clean["future_list"] == [1, 2]
+
+
+def test_all_saved_settings_survive_roundtrip(tmp_path, monkeypatch):
+    """auto_ocr / watch_* / llm_* / seg_sens / custom_res* 这些以前会被静默丢弃。"""
+    import json
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    wanted = {
+        "auto_ocr": True, "watch_enabled": True, "watch_dir": "D:/watch",
+        "llm_judge": True, "llm_backend": "openai", "llm_endpoint": "http://gw:8080",
+        "llm_api_key": "sk-x", "seg_sens": "low", "diarize": True,
+        "txt_out_dir": "D:/txt", "q_prefix": "chap1", "custom_res": "1600x900",
+        "custom_res_list": ["1600x900", "1280x720"], "lang_search_history": ["a"],
+        "shot_format": "jpg", "shot_copy_after": False, "click_highlight": True,
+    }
+    path.write_text(json.dumps(wanted), encoding="utf-8")
+    st = utils.load_settings()
+    # 第一次读：缺的键用默认值补齐，但显式写过的值必须原样保留
+    for key, val in wanted.items():
+        assert st[key] == val, key
+    # 再存再读一次也要稳定
+    utils.save_settings(st)
+    st2 = utils.load_settings()
+    for key, val in wanted.items():
+        assert st2[key] == val, key

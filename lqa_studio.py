@@ -4247,6 +4247,11 @@ class Studio:
         self.st["hf_token"] = self.var_hf_token.get().strip()
         self.st["llm_judge"] = self.sw_llm.get()
         self.st["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
+        # 这三项原来根本没写回设置：选了后端、改了端点、填了 key 都会被丢掉
+        self.st["llm_backend"] = self.cb_llm_backend.get() or "ollama"
+        self.st["llm_endpoint"] = (self.var_llm_ep.get().strip()
+                                   or "http://localhost:11434")
+        self.st["llm_api_key"] = self.var_llm_key.get().strip()
         self.st["watch_enabled"] = self.sw_watch.get()
         self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
             self.cb_quality.get(), "medium")

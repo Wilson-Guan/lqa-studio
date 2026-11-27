@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 00:40）
+## 最近一次升级（2026-11-28 00:50）
+- 主题：**修我自己引入的回归**——设置项重启后丢失。07:20 那次加 `sanitize_settings()` 时，它只按 `default_settings()` 的键重建字典，于是**任何没在 defaults 里声明的键都会被丢掉**。实测有 13 个键中招：`auto_ocr`、`watch_enabled`、`watch_dir`、`txt_out_dir`、`q_prefix`、`seg_sens`、`diarize`、`hf_token`、`llm_judge`、`llm_model`、`custom_res`、`custom_res_list`、`lang_search_history` —— 也就是说这几小时里，自动 OCR、监听目录、语料前缀、LLM 判读等在重启后都会悄悄失效。修法：把这些键补进 `default_settings()`（含列表类型）、`sanitize_settings` 支持列表并**原样保留未知键**；顺带补上被漏掉的 `llm_backend/llm_endpoint/llm_api_key` 三项——它们此前既没进 defaults 也没写回 save_st，等于设置页的 LLM 配置区是装饰品。
+- 验证：写入 22 个自定义键（含未知键 `my_custom_key`）→ 读回 **零丢失**，二次保存再读仍一致；`llm_backend/seg_sens/click_hl_color` 非法值回落默认、`custom_res_list` 类型错误回落空列表；GUI 测 `save_st` 真的写入 `llm_backend=openai / endpoint / api key`；新增 3 个测试；**84 个 pytest 全绿**（103.6s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.59。
+- 教训：给设置层加校验时，默认键表就是「合法键全集」——扩展校验必须同时扩展键表，否则等价于静默删配置。以后改 `default_settings()`/`sanitize_settings()` 必须成对检查（测试 `test_all_saved_settings_survive_roundtrip` 已钉住）。
+
+## 上一批升级（2026-11-28 00:40）
 - 主题：修好「存完自动复制」这个死开关，并把截图再提速。截图页那个开关原先**根本没被读取**（`sw_after` 只被创建、没有读取点，也不持久化）——关掉照样复制。现在读开关、切换即写设置（`shot_copy_after`），并把写剪贴板（约 0.13s）挪到 `after(80)`；「已复制」提示通过 `_shot_copied_path` 记住，画廊刷新后再接上（否则 150ms 后的刷新会把它抹掉）。顺带修画廊排序：同一秒连拍（`a.png` 与 `a-1.png` mtime 相同）时原先按文件名倒序把**旧的那张**排第一，现在按 `(mtime, 基名, 后缀序号)` 排，最新的在前。
 - 验证：开关关 → `copy_image` 调用 0 次、标签无「已复制」；开关开 → 调用 1 次且画廊刷新后仍显示「已复制」；单张截图动作 **0.41s → 0.059s**；同秒两张时画廊首项为 `shot_…-1.png`；新增 2 个 GUI 测试；**81 个 pytest 全绿**（106.7s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.58。
 - 被否掉的思路：想过把 OCR 图缩小再识别以提速（2K 全图 14.2s）。实测缩小到 0.75× 文本从 3510 字降到 1573 字、0.5× 只剩 288 字——小字号 UI 文本直接丢失，**不可接受**，维持原尺寸。

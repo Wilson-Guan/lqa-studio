@@ -838,3 +838,38 @@ def test_gallery_orders_same_second_shots(monkeypatch, tmp_path):
     names = [os.path.basename(p) for p in app._gal_all]
     assert names[0] == "shot_a-1.png", names
     root.destroy()
+
+
+def test_save_st_persists_llm_settings(monkeypatch):
+    """LLM 判读的后端 / 端点 / API key 以前根本不写回设置，选了也没用。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    saved = {}
+    monkeypatch.setattr(L, "save_settings", lambda st: saved.update(st))
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.select("settings")
+
+    app.cb_llm_backend.set("openai")
+    app.var_llm_ep.set("http://gw.local:9000")
+    app.var_llm_key.set("sk-test")
+    app.save_st()
+
+    assert saved["llm_backend"] == "openai"
+    assert saved["llm_endpoint"] == "http://gw.local:9000"
+    assert saved["llm_api_key"] == "sk-test"
+    root.destroy()

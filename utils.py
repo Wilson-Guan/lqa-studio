@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.58"
+APP_VER = "1.8.59"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -68,6 +68,33 @@ def default_settings():
         "theme": "dark",
         "ui_scale": "auto",
         "video_quality": "medium",
+        # 下面这些原来没声明，sanitize 只按 defaults 建表，于是保存了也会在
+        # 下次启动时被丢掉（自动 OCR、监听目录、语料前缀、LLM 判读…都中招）
+        "auto_ocr": False,
+        "shot_copy_after": True,
+        "shot_format": "png",
+        "shot_watermark": True,
+        "shot_module": "",
+        "diarize": False,
+        "hf_token": secrets.get("hf_token", ""),
+        "llm_judge": False,
+        "llm_model": "qwen3.5:4b",
+        "llm_backend": "ollama",
+        "llm_endpoint": "http://localhost:11434",
+        "llm_api_key": "",
+        "seg_sens": "mid",
+        "watch_enabled": False,
+        "watch_dir": "",
+        "txt_out_dir": "",
+        "q_prefix": "",
+        "click_highlight": False,
+        "click_hl_duration": "0.5",
+        "click_hl_color": "red",
+        "video_open_dir": False,
+        "video_copy_path": False,
+        "lang_search_history": [],
+        "custom_res": "",
+        "custom_res_list": [],
     }
 
 
@@ -133,6 +160,11 @@ def sanitize_settings(raw):
                 out = _as_int(v, dv, 600, 8000)
             else:
                 out = _as_int(v, dv, 0, 1 << 20)
+        elif isinstance(dv, list):
+            if isinstance(v, list):
+                out = [str(x) for x in v][:20]
+            else:
+                out = list(dv)
         else:
             allowed = None
             if key == "theme":
@@ -147,10 +179,21 @@ def sanitize_settings(raw):
                 allowed = ("auto", "1.0", "1.25", "1.5", "0.9", "2.0")
             elif key == "shot_format":
                 allowed = ("png", "jpg")
+            elif key == "llm_backend":
+                allowed = ("ollama", "openai")
+            elif key == "seg_sens":
+                allowed = ("high", "mid", "low")
+            elif key == "click_hl_color":
+                allowed = ("red", "yellow", "green")
             out = _as_str(v, dv, allowed)
         clean[key] = out
         if out != v:
             fixed.append(key)
+    # 未知键（比如以后新增、或用户自己加的）不能被丢掉
+    if isinstance(raw, dict):
+        for key, v in raw.items():
+            if key not in clean:
+                clean[key] = v
     return clean, fixed
 
 
