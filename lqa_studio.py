@@ -3292,21 +3292,31 @@ class Studio:
             return
         self._burst_n = n
         self._burst_i = 0
+        self._burst_fail = []
         self._burst_interval = iv * 1000
         self.root.withdraw()
         self.root.after(300, self._burst_next)
 
     def _burst_next(self):
+        fails = getattr(self, "_burst_fail", None)
+        if fails is None:
+            fails = self._burst_fail = []
         if self._burst_i >= self._burst_n:
             self.root.deiconify()
-            self.toast.show(t("msg_burst_done") % self._burst_n, "ok")
+            if fails:
+                # 原来这里 except: pass —— 磁盘满/目录不可写时连拍 10 张只坏了 7 张，
+                # 结束时照样说「完成 10 张」
+                self.q.put(("toast", (t("msg_burst_partial") % (
+                    self._burst_n - len(fails), len(fails), fails[0]), "err")))
+            else:
+                self.toast.show(t("msg_burst_done") % self._burst_n, "ok")
             self.status(t("msg_ready"))
             return
         self._burst_i += 1
         try:
             self._save_shot(grab_all(), "_burst")
-        except Exception:
-            pass
+        except Exception as e:
+            fails.append(str(e)[:120] or e.__class__.__name__)
         self.root.after(self._burst_interval, self._burst_next)
 
     def shot_region(self):

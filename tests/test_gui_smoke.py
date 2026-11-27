@@ -1352,3 +1352,41 @@ def test_shot_once_quits_after_saving(monkeypatch):
     assert "quit_app" not in kinds
     assert shown == ["deiconify"]
     root.destroy()
+
+
+def test_burst_reports_failed_shots(monkeypatch):
+    """连拍里某几张存失败不能照样报「完成 N 张」。"""
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+    from PIL import Image
+
+    monkeypatch.setattr(L, "grab_all", lambda: Image.new("RGB", (40, 30)))
+    calls = {"n": 0}
+
+    def save(img, tag=""):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("磁盘空间不足")
+        return "/tmp/x.png"
+
+    monkeypatch.setattr(app, "_save_shot", save)
+    # 让 after 立刻执行，好同步跑完整个连拍
+    monkeypatch.setattr(root, "after", lambda ms, fn=None: fn() if fn else None)
+    monkeypatch.setattr(root, "deiconify", lambda: None)
+
+    app._burst_n = 3
+    app._burst_i = 0
+    app._burst_fail = []
+    app._burst_interval = 0
+    app._burst_next()
+
+    toasts = []
+    while not app.q.empty():
+        kind, val = app.q.get()
+        if kind == "toast":
+            toasts.append(val)
+    assert toasts, "应当有结束提示"
+    msg, level = toasts[-1]
+    assert level == "err", (msg, level)
+    assert "2" in msg and "1" in msg and "磁盘空间不足" in msg, msg
+    root.destroy()
