@@ -1570,7 +1570,9 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
 
     class Rec(_th.Thread):
         def __init__(self, *a, **k):
-            spawned.append(k.get("target"))
+            # 只记 Studio 自己的线程：lark-cli/ffmpeg 的 Popen 也会开线程
+            if getattr(k.get("target"), "__self__", None) is app:
+                spawned.append(k.get("target"))
             super().__init__(*a, **k)
 
     monkeypatch.setattr(_th, "Thread", Rec)
@@ -1595,7 +1597,8 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     # 格式检查：需要语言包库，用临时库
     import sqlite3
     import tempfile
-    tmp_db = os.path.join(tempfile.mkdtemp(), "lp.db")
+    tmp_dir = tempfile.mkdtemp()
+    tmp_db = os.path.join(tmp_dir, "lp.db")
     con = sqlite3.connect(tmp_db)
     con.executescript("CREATE TABLE lp (idx TEXT, zh TEXT, en TEXT);")
     con.commit()
@@ -1605,4 +1608,19 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     app._do_ph_check()
     assert len(spawned) == 4, spawned
     app._finish_job("ph")
+
+    # 刷新术语表（网络）与判读圈注（tesseract 排队）同样只认一次
+    app._refresh_terms()
+    app._refresh_terms()
+    assert len(spawned) == 5, spawned
+    app._finish_job("terms")
+
+    from PIL import Image
+    shot = os.path.join(str(tmp_dir), "s.png")
+    Image.new("RGB", (30, 20)).save(shot)
+    app._gal_cur = shot
+    app._do_annotate()
+    app._do_annotate()
+    assert len(spawned) == 6, spawned
+    app._finish_job("annotate")
     root.destroy()

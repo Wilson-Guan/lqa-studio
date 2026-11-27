@@ -1042,6 +1042,8 @@ class Studio:
             self.toast.show(t("msg_export_fail") % e, "err")
 
     def _refresh_terms(self):
+        if not self._claim_job("terms", t("btn_term_refresh")):
+            return
         self.lb_lang_info.configure(text=t("msg_term_loading"))
         threading.Thread(target=self._term_refresh_worker, daemon=True).start()
 
@@ -1057,6 +1059,8 @@ class Studio:
                 self.q.put(("toast", ("术语表已刷新：%d 条" % n, "ok")))
         except Exception as e:
             self.q.put(("toast", ("刷新失败：%s" % e, "err")))
+        finally:
+            self._finish_job("terms")
 
     def _do_scan_all(self):
         if not self._claim_job("scan", t("btn_scan_all")):
@@ -1355,6 +1359,8 @@ class Studio:
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             return
+        if not self._claim_job("quotes", t("btn_quotes_check")):
+            return
         self.lb_lang_info.configure(text=tr("语录体检中…"))
         threading.Thread(target=self._quotes_worker, args=(path, prefix, db, lang), daemon=True).start()
 
@@ -1433,6 +1439,8 @@ class Studio:
         except Exception as e:
             self.q.put(("log_lang", t("msg_quotes_fail") % e))
             self.q.put(("toast", (t("msg_quotes_fail") % e, "err")))
+        finally:
+            self._finish_job("quotes")
 
     # ---------- 历史页 ----------
     def _page_history(self):
@@ -2979,6 +2987,8 @@ class Studio:
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
             return
+        if not self._claim_job("annotate", t("btn_annotate")):
+            return
         self.status(tr("判读圈注中…"))
         threading.Thread(target=self._annotate_worker, args=(path,), daemon=True).start()
 
@@ -3039,6 +3049,8 @@ class Studio:
         except Exception as e:
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
             self.q.put(("status", t("msg_ready")))
+        finally:
+            self._finish_job("annotate")
 
     def _toggle_annotate_mode(self):
         self._annotate_mode = not getattr(self, "_annotate_mode", False)
