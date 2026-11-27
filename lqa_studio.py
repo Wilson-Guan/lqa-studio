@@ -1719,6 +1719,14 @@ class Studio:
                                  bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
         self.lb_watch.pack(side="left", padx=8)
         Button(r_watch, t("btn_pick_watch"), "ghost", self.pick_watch, width=76, height=26).pack(side="right")
+        r_txt_out = tk.Frame(c2.inner, bg=T.surface)
+        r_txt_out.pack(fill="x", pady=(8, 0))
+        tk.Label(r_txt_out, text=t("label_txt_out"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.lb_txt_out = tk.Label(r_txt_out, text=shorten(self.st.get("txt_out_dir", ""), 40) or "（和媒体同目录）",
+                                   bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+        self.lb_txt_out.pack(side="left", padx=8)
+        Button(r_txt_out, t("btn_pick_watch"), "ghost", self.pick_txt_out, width=76, height=26).pack(side="right")
         r_db = tk.Frame(c2.inner, bg=T.surface)
         r_db.pack(fill="x", pady=(8, 0))
         tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
@@ -3045,6 +3053,9 @@ class Studio:
             if not lines:
                 self.q.put((sink, "(没识别出语音)"))
             out_txt = os.path.splitext(path)[0] + ".txt"
+            out_dir = self.st.get("txt_out_dir", "")
+            if out_dir and os.path.isdir(out_dir):
+                out_txt = os.path.join(out_dir, os.path.basename(out_txt))
             try:
                 with open(out_txt, "w", encoding="utf-8") as fh:
                     fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
@@ -3765,6 +3776,12 @@ class Studio:
         if d:
             self.st["watch_dir"] = d
             self.lb_watch.configure(text=shorten(d, 40))
+
+    def pick_txt_out(self):
+        d = filedialog.askdirectory(title="选择转写输出目录（留空=和媒体同目录）")
+        if d:
+            self.st["txt_out_dir"] = d
+            self.lb_txt_out.configure(text=shorten(d, 40))
 
     def _start_watch(self):
         if not self.st.get("watch_enabled", False):
