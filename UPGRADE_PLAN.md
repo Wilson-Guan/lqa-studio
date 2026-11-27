@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 22:40）
+## 最近一次升级（2026-11-27 23:00）
+- 主题：子进程不再闪黑框。打包版是 `--windowed`（无控制台），而代码里所有 ffmpeg / tesseract / lark-cli 调用都没带 `CREATE_NO_WINDOW` —— 在 exe 里每截一次图（OCR）、每解码一次、每合流一次，都会**闪过一个黑色控制台窗口**。新增 `osutil.run_hidden()` / `popen_hidden()`（Windows 注入 `CREATE_NO_WINDOW`，其它平台原样），`utils.py` 全部子进程调用与 `lqa_studio.py` 的 OCR、录屏 gdigrab、合流、编码器探测、ffplay、飞书 lark-cli 都改走它们；更新脚本那两处 `cmd /c update.bat` 故意保留可见。
+- 验证：`NO_WINDOW = 134217728`，桩测确认 `creationflags` 被注入且不覆盖调用方自带值；真实回归——`tool_version('ffmpeg -version')` 正常返回、1 秒音频解码仍得 16000 采样；新增 2 个单测；**62 个 pytest 全绿**（89.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.48。
+
+## 上一批升级（2026-11-27 22:40）
 - 主题：录音列表右键补齐「打开目录 / 复制路径」。原来只有「打开文件 / 重新转写 / 删除」，而历史页早就有定位与复制路径——回填 bug 单时要拿录音路径得先去资源管理器翻。现在菜单项抽成 `_audio_menu_items(path)`（便于测试），四项对齐历史页。
 - 验证：菜单标签实测为「打开文件 / 打开目录 / 复制路径 / 重新转写 / ─ / 删除」，前三项触发后分别调用 `open_path`、`reveal_in_folder`、`copy_text` 且传的就是该录音路径；新增 GUI 测试 `test_audio_context_menu_items`；**60 个 pytest 全绿**（86.0s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.47。
 - 测试注意：不能顺手点「删除」——会弹确认框把自动化挂住。

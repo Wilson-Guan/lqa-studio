@@ -13,7 +13,7 @@ import time
 import numpy as np
 
 from osutil import (open_path, reveal_in_folder, claim_single_instance, activate_window,
-                    foreground_window_title,
+                    foreground_window_title, run_hidden, popen_hidden,
                     message_box, virtual_screen, enum_windows, enum_monitors,
                     grab_all, copy_image, copy_text, get_clipboard_text,
                     dark_titlebar, run_global_hotkeys, run_click_recorder, HOTKEY_BINDINGS)
@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.47"
+APP_VER = "1.8.48"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -188,7 +188,7 @@ def decode_16k(path, cancel=None):
     """
     if cancel is None:
         try:
-            raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
+            raw = run_hidden([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
                                   "-f", "f32le", "-"], capture_output=True,
                                  timeout=DECODE_TIMEOUT).stdout
         except subprocess.TimeoutExpired:
@@ -199,7 +199,7 @@ def decode_16k(path, cancel=None):
     fd, tmp = tempfile.mkstemp(suffix=".f32", prefix="lqa_dec_")
     os.close(fd)
     try:
-        p = subprocess.Popen([FFMPEG, "-v", "error", "-y", "-i", path, "-ac", "1",
+        p = popen_hidden([FFMPEG, "-v", "error", "-y", "-i", path, "-ac", "1",
                               "-ar", "16000", "-f", "f32le", tmp],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.time() + DECODE_TIMEOUT
@@ -409,7 +409,7 @@ def overlay_clicks(video, clicks, out, duration=0.5, color="red", budget=12000):
             dst = out if last else os.path.join(base_dir, "_ovl_%d_%s.mp4" % (i, stem))
             cmd = [FFMPEG, "-v", "error", "-y", "-i", src, "-vf", ",".join(batch),
                    "-c:a", "copy", dst]
-            r = subprocess.run(cmd, capture_output=True, timeout=600)
+            r = run_hidden(cmd, capture_output=True, timeout=600)
             if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
                 return video
             if not last:
@@ -542,7 +542,7 @@ def tool_version(cmd, timeout=10):
         return _TOOL_VER_CACHE[key]
     text = ""
     try:
-        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout)
+        r = run_hidden(list(cmd), capture_output=True, text=True, timeout=timeout)
         lines = (r.stdout or "").strip().splitlines()
         if lines:
             text = lines[0].strip()
@@ -600,14 +600,14 @@ def self_check_report(st, out_dirs=None):
 
     # ffmpeg + 编码器
     try:
-        r = subprocess.run([FFMPEG, "-hide_banner", "-version"], capture_output=True,
+        r = run_hidden([FFMPEG, "-hide_banner", "-version"], capture_output=True,
                            text=True, timeout=10)
         head = (r.stdout or "").strip().splitlines()
         add("ffmpeg", (head[0].replace("ffmpeg version ", "")[:56] if head else "?"))
     except Exception:
         add("ffmpeg", "未找到（录屏/录音/解码全部不可用）")
     try:
-        r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, timeout=15)
+        r = run_hidden([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, timeout=15)
         enc = [n for n in ("h264_nvenc", "libx264") if n.encode() in (r.stdout or b"")]
         add("视频编码", ", ".join(enc) or "无 H.264 编码器（录屏不可用）")
     except Exception:
@@ -615,10 +615,10 @@ def self_check_report(st, out_dirs=None):
 
     # tesseract
     try:
-        r = subprocess.run(["tesseract", "--version"], capture_output=True, text=True, timeout=10)
+        r = run_hidden(["tesseract", "--version"], capture_output=True, text=True, timeout=10)
         head = (r.stdout or "").strip().splitlines()
         add("tesseract", head[0][:56] if head else "?")
-        r2 = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
+        r2 = run_hidden(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
         langs = [l.strip() for l in (r2.stdout or "").splitlines()[1:] if l.strip()]
         have = [l for l in ("eng", "chi_sim") if l in langs]
         add("OCR 语言包", ", ".join(have) or "缺 eng / chi_sim（OCR 判读不可用）")
@@ -691,7 +691,7 @@ def self_check_report(st, out_dirs=None):
     add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"))
     if cli:
         try:
-            r = subprocess.run([cli, "auth", "status"], capture_output=True, text=True,
+            r = run_hidden([cli, "auth", "status"], capture_output=True, text=True,
                                encoding="utf-8", timeout=20)
             out = (r.stdout or "") + (r.stderr or "")
             authed = ("ok" in out.lower() and "true" in out.lower()) or "已登录" in out or "logged in" in out.lower()

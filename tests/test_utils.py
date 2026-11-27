@@ -226,3 +226,45 @@ def test_decode_16k_normal(monkeypatch):
     monkeypatch.setattr(utils.subprocess, "run", lambda cmd, **kw: R())
     data = utils.decode_16k("x.wav")
     assert len(data) == 16000
+
+
+def test_run_hidden_sets_no_window(monkeypatch):
+    """打包成 --windowed 的 exe 后，子进程会闪黑框；run_hidden 必须带上
+    CREATE_NO_WINDOW。"""
+    import osutil
+
+    seen = {}
+
+    class R:
+        returncode = 0
+        stdout = ""
+
+    def fake(cmd, **kw):
+        seen.update(kw)
+        return R()
+
+    monkeypatch.setattr(osutil.subprocess, "run", fake)
+    osutil.run_hidden(["ffmpeg", "-version"])
+    if osutil.IS_WIN:
+        assert seen.get("creationflags") == osutil.NO_WINDOW
+    else:
+        assert "creationflags" not in seen
+
+
+def test_run_hidden_keeps_caller_flags(monkeypatch):
+    import osutil
+
+    seen = {}
+
+    class R:
+        returncode = 0
+        stdout = ""
+
+    def fake(cmd, **kw):
+        seen.update(kw)
+        return R()
+
+    monkeypatch.setattr(osutil.subprocess, "run", fake)
+    osutil.run_hidden(["x"], creationflags=0x1234, timeout=5)
+    assert seen["creationflags"] == 0x1234
+    assert seen["timeout"] == 5

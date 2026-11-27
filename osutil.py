@@ -14,6 +14,27 @@ IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
 
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WIN else 0
+
+
+def _hidden_kw(kw):
+    """打包成 --windowed 的 exe 后，每次起 ffmpeg/tesseract 都会闪一下黑框。"""
+    if IS_WIN and NO_WINDOW and "creationflags" not in kw:
+        kw = dict(kw)
+        kw["creationflags"] = NO_WINDOW
+    return kw
+
+
+def run_hidden(cmd, **kw):
+    """subprocess.run 的静默版本（Windows 下不弹控制台窗口）。"""
+    return subprocess.run(cmd, **_hidden_kw(kw))
+
+
+def popen_hidden(cmd, **kw):
+    """subprocess.Popen 的静默版本。"""
+    return subprocess.Popen(cmd, **_hidden_kw(kw))
+
+
 def open_path(path):
     """用系统默认程序打开文件/目录。"""
     try:

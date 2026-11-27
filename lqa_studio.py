@@ -36,7 +36,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box,
-                   foreground_window_title)
+                   foreground_window_title, run_hidden, popen_hidden)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
                    I_FOLDER, I_PLAY, I_STOP, I_SEARCH, I_HISTORY)
@@ -2415,7 +2415,7 @@ class Studio:
             self.toast.show(t("msg_no_media"), "warn")
             return
         try:
-            subprocess.Popen(["ffplay", "-nodisp", "-autoexit", p])
+            popen_hidden(["ffplay", "-nodisp", "-autoexit", p])
         except Exception as e:
             self.toast.show(t("msg_play_fail") % e, "err")
 
@@ -2440,8 +2440,8 @@ class Studio:
             p = getattr(self, "_cur_media", None)
             if not p or not os.path.exists(p):
                 return
-            subprocess.Popen(["ffplay", "-nodisp", "-autoexit",
-                              "-ss", m.group(1), p])
+            popen_hidden(["ffplay", "-nodisp", "-autoexit",
+                          "-ss", m.group(1), p])
         except Exception:
             pass
 
@@ -2627,7 +2627,7 @@ class Studio:
                '--sheet-id %s --range %s%s --image "./%s"' % (tok, sheet, col, row, fn))
         self.status(tr("插图到飞书 %s%s…") % (col, row))
         try:
-            r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True,
+            r = run_hidden(cmd, shell=True, cwd=d, capture_output=True,
                                text=True, encoding="utf-8", timeout=90)
         except Exception as e:
             self.toast.show(t("msg_push_fail") % e, "err")
@@ -2685,7 +2685,7 @@ class Studio:
             cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
                    '--sheet-id %s --range %s%d --image "./%s"' % (tok, sheet, col, row, fn))
             try:
-                r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True,
+                r = run_hidden(cmd, shell=True, cwd=d, capture_output=True,
                                    text=True, encoding="utf-8", timeout=90)
                 if json.loads(r.stdout or "{}").get("ok"):
                     ok += 1
@@ -2902,8 +2902,8 @@ class Studio:
 
     def _ocr_worker(self, path, langs="eng+chi_sim"):
         try:
-            r = subprocess.run(["tesseract", path, "stdout", "-l", langs],
-                               capture_output=True, text=True, encoding="utf-8", timeout=180)
+            r = run_hidden(["tesseract", path, "stdout", "-l", langs],
+                           capture_output=True, text=True, encoding="utf-8", timeout=180)
             text = (r.stdout or "").strip()
             if r.returncode != 0 or not text:
                 self.q.put(("ocr", t("msg_ocr_fail") % (r.stderr or "")[:200]))
@@ -3669,8 +3669,8 @@ class Studio:
             return self._video_enc
         enc = "libx264"
         try:
-            r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"],
-                               capture_output=True, timeout=15)
+            r = run_hidden([FFMPEG, "-hide_banner", "-encoders"],
+                           capture_output=True, timeout=15)
             if IS_MAC:
                 if b"h264_videotoolbox" in r.stdout:
                     enc = "h264_videotoolbox"
@@ -3774,7 +3774,7 @@ class Studio:
                 ["-pix_fmt", "yuv420p", "-y", self.video_path]
             area_label = self.cb_res.get()
         try:
-            self.video = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+            self.video = popen_hidden(cmd, stdin=subprocess.PIPE)
         except Exception as e:
             self.toast.show(t("msg_rec_start_fail") % e, "err")
             self.video = None
@@ -3927,7 +3927,7 @@ class Studio:
         self.q.put(("log_v", "合流中…"))
         out = vid.replace(".mp4", "_av.mp4")
         try:
-            r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
+            r = run_hidden([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
                                 "-c:a", "aac", "-b:a", "160k", "-shortest", out],
                                capture_output=True, timeout=900)
         except subprocess.TimeoutExpired:
@@ -4033,8 +4033,8 @@ class Studio:
 
     def _watch_ocr(self, path):
         try:
-            r = subprocess.run(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
-                               capture_output=True, text=True, encoding="utf-8", timeout=180)
+            r = run_hidden(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=180)
             text = (r.stdout or "").strip()
             history.add("shot", path, text)
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
