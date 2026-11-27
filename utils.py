@@ -22,7 +22,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.27"
+APP_VER = "1.8.28"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -477,9 +477,12 @@ def self_check_report(st, out_dirs=None):
         add("faster-whisper", "未安装（转写不可用）")
     try:
         hub = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
-        got = [n for n in ("tiny", "base", "small", "medium", "large-v3")
-               if os.path.isdir(os.path.join(hub, "models--Systran--faster-whisper-%s" % n))]
-        add("已下载模型", ", ".join(got) or "无（首次转写会下载）")
+        sizes = []
+        for n in ("tiny", "base", "small", "medium", "large-v3"):
+            p = os.path.join(hub, "models--Systran--faster-whisper-%s" % n)
+            if os.path.isdir(p):
+                sizes.append("%s:%s" % (n, human_size(dir_size(p, 2000))))
+        add("已下载模型", ", ".join(sizes) or "无（首次转写会下载）")
     except Exception:
         add("已下载模型", "无法读取缓存目录")
 
