@@ -2639,7 +2639,8 @@ class Studio:
         self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
         if self.sw_ocr_after.get():
             # 截图页开关：存完自动做一次 OCR，省掉再点一次按钮
-            self.root.after(60, self._do_ocr)
+            # 60ms 内用户可能已经点了别的画廊图片：把这张钉死在闭包里
+            self.root.after(60, lambda p=path: self._do_ocr(p))
         return path
 
     def _load_gallery(self):
@@ -3115,8 +3116,8 @@ class Studio:
         with self._ocr_lock:
             self._ocr_inflight.discard(path)
 
-    def _do_ocr(self):
-        path = getattr(self, "_gal_cur", None)
+    def _do_ocr(self, path=None):
+        path = path or getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
             return
@@ -3780,7 +3781,7 @@ class Studio:
         self.lb_adev.configure(text=dev)
         self.status(tr("录音中"))
         # WASAPI loopback 在端点没声音时会一直阻塞，用户只看到「录音中」却在存空文件
-        self.root.after(3000, self._check_audio_flow)
+        self.root.after(3000, lambda c=self.cap: self._check_audio_flow(c))
         self.toast.show(tr("开始录音"), "ok")
         try:
             auto = int(self.cb_a_autostop.get())
@@ -3794,9 +3795,11 @@ class Studio:
             self.q.put(("log_a", "定时到，自动停止录音"))
             self.stop_audio()
 
-    def _check_audio_flow(self):
-        cap = getattr(self, "cap", None)
-        if not cap or not cap.capturing:
+    def _check_audio_flow(self, cap=None):
+        cap = cap or getattr(self, "cap", None)
+        if cap is not getattr(self, "cap", None):
+            return                  # 已经换了一次录音，这条提示过期了
+        if not cap or not getattr(cap, "capturing", False):
             return
         if getattr(cap, "frames", 0) > 0:
             return

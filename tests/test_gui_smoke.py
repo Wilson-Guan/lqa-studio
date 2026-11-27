@@ -1446,3 +1446,42 @@ def test_mux_uses_captured_paths_not_live_ones(monkeypatch, tmp_path):
     assert app.video_path == str(new_vid)
     assert app.cap_path == str(new_wav)
     root.destroy()
+
+
+def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path):
+    """after() 里不能读「现在是什么」：60ms/3s 内用户可能已经换了图或换了录音。"""
+    app, root = _batch_app(monkeypatch)
+    from PIL import Image
+
+    a = tmp_path / "a.png"
+    b = tmp_path / "b.png"
+    Image.new("RGB", (20, 20)).save(a)
+    Image.new("RGB", (20, 20)).save(b)
+
+    seen = []
+    monkeypatch.setattr(app, "_ocr_worker", lambda path, langs="eng": seen.append(path))
+    monkeypatch.setattr(app, "_ocr_claim", lambda path: True)
+    monkeypatch.setattr(app, "_ocr_release", lambda path: None)
+    app._gal_cur = str(b)
+    app._do_ocr(str(a))              # 模拟「存完 A 后 60ms 才轮到」
+    assert seen == [str(a)], "自动 OCR 应当认准存下来那张，而不是当前选中的"
+
+    # 录音：旧的那次检查不能对着新录音发警告
+    class Cap:
+        def __init__(self, capturing=True, frames=0):
+            self.capturing = capturing
+            self.frames = frames
+
+    old_cap = Cap(capturing=False, frames=0)
+    app.cap = Cap(capturing=True, frames=16000)
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append(msg))
+    app._check_audio_flow(old_cap)
+    assert toasts == [], "换了录音之后，上一次的延时检查应当直接作废"
+
+    # 同一次录音仍然会提醒
+    same = Cap(capturing=True, frames=0)
+    app.cap = same
+    app._check_audio_flow(same)
+    assert toasts and "还没采集到音频" in toasts[-1]
+    root.destroy()
