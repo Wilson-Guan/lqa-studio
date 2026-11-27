@@ -271,7 +271,7 @@ class Studio:
         mrow = tk.Frame(c1.inner, bg=T.surface)
         mrow.pack(fill="x", pady=(8, 0))
         tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
-        self.en_module = tk.Entry(mrow, width=22, bg=T.surface2, fg=T.fg, insertbackground=T.fg,
+        self.en_module = tk.Entry(mrow, width=22, bg=T.surface2, fg=T.text, insertbackground=T.text,
                                   relief="flat", font=(T.f_ui, 10))
         self.en_module.pack(side="left", padx=8, ipady=3)
         self.en_module.insert(0, self.st.get("shot_module", ""))
@@ -401,7 +401,7 @@ class Studio:
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
 
-        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.fg, bd=0, relief="flat",
+        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                      highlightthickness=0, selectbackground=T.accent,
                                      selectforeground="#FFFFFF", font=(T.f_ui, 9), height=7,
                                      activestyle="none")
@@ -532,13 +532,29 @@ class Studio:
             menu.grab_release()
 
     def _del_audio(self, path):
-        try:
-            os.remove(path)
-            history.delete_by_path(path)
+        """删除录音：先确认，再把同名派生物（转写 txt、切段 wav）一起清掉。"""
+        stem = os.path.splitext(path)[0]
+        targets = [p for p in (path, stem + ".txt", stem + "_seg.wav") if os.path.exists(p)]
+        if not targets:
+            self.toast.show(t("msg_delete_fail") % t("msg_file_missing_short"), "err")
             self._load_audio_list()
-            self.toast.show(t("msg_deleted"), "ok")
-        except Exception as ex:
-            self.toast.show(t("msg_delete_fail") % ex, "err")
+            return
+        if not messagebox.askyesno(
+                APP_NAME, t("msg_del_confirm") % (os.path.basename(path), len(targets) - 1)):
+            return
+        gone = 0
+        for p in targets:
+            try:
+                os.remove(p)
+                history.delete_by_path(p)
+                gone += 1
+            except Exception as ex:
+                self.toast.show(t("msg_delete_fail") % ex, "err")
+                break
+        self._load_audio_list()
+        if gone:
+            self.toast.show(t("msg_deleted") if gone == 1
+                            else t("msg_deleted_more") % gone, "ok")
 
     def _retranscribe_selected(self):
         sel = self.audio_list.curselection()
@@ -857,6 +873,7 @@ class Studio:
         Button(foot, t("btn_copy_idx"), "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_stats"), "ghost", self._show_judgment_stats, width=76, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_scan"), "ghost", self._export_scan_csv, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_result"), "ghost", self._export_lang_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         self.prog_lang = Progress(foot, width=140)
         self.prog_lang.pack(side="left", padx=8)
         self.lb_prog_lang = tk.Label(foot, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
@@ -887,6 +904,7 @@ class Studio:
                 "select idx, key, zh, en from lp where key like ? or zh like ? "
                 "or en like ? order by idx limit 200", (like, like, like)).fetchall()
             con.close()
+            self._lang_rows = rows
         except Exception as e:
             self.toast.show(t("msg_query_fail") % e, "err")
             return
@@ -1097,6 +1115,23 @@ class Studio:
         for issue_type, detail, count in rows:
             lines.append("%-6s · %-24s · %d 次" % (issue_type, detail, count))
         self.q.put(("log_lang", "\n".join(lines)))
+
+    def _export_lang_csv(self):
+        rows = getattr(self, "_lang_rows", None)
+        if not rows:
+            self.toast.show("先搜索", "warn")
+            return
+        path = os.path.join(HERE, "lang_search_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            import csv as _csv
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = _csv.writer(fh)
+                w.writerow(["idx", "key", "zh", "en"])
+                for idx, key, zh, en in rows:
+                    w.writerow([idx, key, zh or "", en or ""])
+            self.toast.show(t("msg_exported_path") % path, "ok")
+        except Exception as e:
+            self.toast.show(t("msg_export_fail") % e, "err")
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)
