@@ -179,6 +179,8 @@ STRINGS = {
         "msg_term_loading": "加载术语表中…",
         "msg_scan_progress": "扫描 %d/%d…",
         "msg_scan_done": "全量扫描完成：%d 个可疑条目",
+        "msg_scan_summary": "扫描完成：可疑 %d 条 · 记录 %d 项 · 术语 %d 条",
+        "msg_scan_truncated": "（只列出前 %d 条，共 %d 条；完整结果请点「导出」）",
         # 关于页：功能清单与快捷键表（与实现保持一致，改功能时一起改）
         "feat_shot": "全屏 / 区域 / 延时 / 按窗口截图，历史画廊，OCR 判读并匹配语言包，一键插到飞书",
         "feat_audio": "loopback 端点可选，停止后自动切段并转写，导出 CSV",
@@ -552,6 +554,8 @@ STRINGS = {
         "msg_term_loading": "Loading glossary…",
         "msg_scan_progress": "Scanning %d/%d…",
         "msg_scan_done": "Scan done: %d suspicious entries",
+        "msg_scan_summary": "Scan done: %d suspicious, %d recorded, %d terms",
+        "msg_scan_truncated": "(showing first %d of %d — export the CSV for the rest)",
         "feat_shot": "Full/region/delay/burst/window capture, gallery with zoom, OCR judge (4-grade + LLM), annotate, push to Feishu",
         "feat_audio": "Loopback device, auto split + transcribe, auto-stop + auto-copy + transcript history",
         "feat_screen": "Multi-monitor/window recording, encoder fallback, auto-stop, click highlight + timestamps",

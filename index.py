@@ -280,6 +280,31 @@ def add_judgment(idx, issue_type, detail=""):
         pass
 
 
+def add_judgments(rows):
+    """批量记录判读问题：rows=[(idx, issue_type, detail)]。返回写入条数。
+
+    单条 add_judgment 每次都要 init()（executescript 一遍建表语句）+ connect +
+    commit，实测 300 条要 2.95s；全量扫描一次能出上千条，串着写就是几十秒白等。
+    """
+    rows = list(rows)
+    if not rows:
+        return 0
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        now = time.time()
+        try:
+            con.executemany(
+                "INSERT INTO judgments (idx, issue_type, detail, created) VALUES (?,?,?,?)",
+                [(idx, kind, detail, now) for idx, kind, detail in rows])
+            con.commit()
+        finally:
+            con.close()
+        return len(rows)
+    except Exception:
+        return 0
+
+
 def judgment_stats(limit=20):
     """统计高频问题：返回 [(问题类型+细节, 次数)]。"""
     try:

@@ -148,3 +148,15 @@ def test_corrupt_db_is_backed_up_and_rebuilt(tmp_path, monkeypatch):
     assert index.take_repair()
     assert index.take_repair() == ""
     assert index.health() == ""
+
+
+def test_add_judgments_batch(tmp_path, monkeypatch):
+    """批量写判读问题：逐条要 10ms/条，全量扫描上千条就白等几十秒。"""
+    import index
+
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "h.db"))
+    rows = [("1001", "术语", "A→B"), ("1002", "术语", "C→D")]
+    assert index.add_judgments(rows) == 2
+    stats, total = index.judgment_stats()
+    assert total == 2
+    assert index.add_judgments([]) == 0

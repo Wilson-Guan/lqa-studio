@@ -1305,13 +1305,19 @@ class Studio:
             def prog(a, b):
                 self.q.put(("progress", "log_lang", int(a * 100 / max(1, b))))
             results = terminology.scan_all_terms(terms, db, progress=prog)
-            lines = []
+            lines, rows = [], []
             for idx, en, sus in results:
                 s = "、".join("%s→%s" % (w, z) for w, z in sus)
                 lines.append("%s | %s | 可疑: %s" % (idx, en[:70], s))
                 for w, z in sus:
-                    history.add_judgment(idx, "术语", "%s→%s" % (w, z))
-            self.q.put(("log_lang", "\n".join(lines) or "(无可疑条目)"))
+                    rows.append((idx, "术语", "%s→%s" % (w, z)))
+            # 一次事务写完：逐条写要 10ms/条，上千条就是几十秒白等
+            written = history.add_judgments(rows)
+            shown = lines[:300]
+            head = t("msg_scan_summary") % (len(results), written, len(terms))
+            if len(lines) > len(shown):
+                head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
+            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or "(无可疑条目)")))
             self.q.put(("scan_done", results))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
             self.q.put(("status", t("msg_ready")))
