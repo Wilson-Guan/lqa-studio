@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 23:30）
+## 最近一次升级（2026-11-27 23:40）
+- 主题：打包前先跑单测。`build.py` / `build_mac.py` 原来一上来就 `rmtree(build/dist)` 然后直接 PyInstaller —— 单测挂了照样能打出 exe 发出去。现在 `main()` 先跑 `python -m pytest -q`，不通过就打印「测试未通过，已中止打包（确认无误可加 --skip-tests）」并返回 1，**连 build/dist 都不动**；确实要跳过时用 `--skip-tests`。
+- 验证：桩测三条路径——测试失败 → 返回 1、`rmtree` 调用为 0、只跑过 pytest；`--skip-tests` → 不跑 pytest、第一条命令就是 PyInstaller；测试通过 → pytest 后接 PyInstaller。新增 `tests/test_build.py`（3 个）；**70 个 pytest 全绿**（92.6s）；深浅两套冒烟 `SMOKE_OK`；现有 `dist/LQA Studio` 与 spec 文件未被改动；版本 1.8.52。
+
+## 上一批升级（2026-11-27 23:30）
 - 主题：术语比对降噪（原来一半命中是假阳性）。三处：① 判定条件从「共享 ≥2 词」改成「共享 ≥2 词 + 短语不比术语长 2 词以上 + 术语至少一半词在场」——原来 `Royal Families and United Mining Industry` 会被配成术语 `United Mining Industry`（两个不同实体，正常行文）；② `TERM_RE` 不再用 and/or 连接大写词，`Royal Families and UMI` 现在正确拆成 `Royal Families`（一致）+ `UMI`；③ 单词语分支从子串匹配改成按词边界（`damage` 不再命中 `critical damage`），并把 though/yet/but/so/well/um 等句首虚词加进停用词。
 - 验证：真机语言包 2000 行子集——可疑条目 **62 → 53**，假阳性样例消失（`Royal Families and UMI` 现为「一致」），剩余命中均为可人工复核的合理候选（如 `Her Majesty's` 对比标准译法 `Her Majesty's Protégé`）；`scan_all_terms` 耗时 0.5s/2000 行（全量 57k 约 15s）；新增 2 个单测（and/or 不粘连、overlap 判定）；**67 个 pytest 全绿**（93.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.51。
 - 过程记录：中途用脚本改这段时误把函数插到了文件开头（出现两份定义、编码声明被挤到第二行），已清理并把 `# -*- coding: utf-8 -*-` 复位；教训是这类结构性改动要用精确文本替换，别用 `index()` 切片。

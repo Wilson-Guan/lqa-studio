@@ -11,7 +11,17 @@ import subprocess
 import sys
 
 
-def main():
+def run_tests():
+    """打包前先跑单测：失败就别产出 exe，省得把坏版本发出去。"""
+    print("== 运行单元测试 ==")
+    return subprocess.run([sys.executable, "-m", "pytest", "-q"]).returncode
+
+
+def main(skip_tests=False):
+    if not skip_tests:
+        if run_tests() != 0:
+            print("测试未通过，已中止打包（确认无误可加 --skip-tests）")
+            return 1
     for d in ("build", "dist"):
         shutil.rmtree(d, ignore_errors=True)
     for f in ("LQA Studio.spec",):
@@ -41,4 +51,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main("--skip-tests" in sys.argv[1:]))
