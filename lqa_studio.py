@@ -1059,6 +1059,8 @@ class Studio:
             self.q.put(("toast", ("刷新失败：%s" % e, "err")))
 
     def _do_scan_all(self):
+        if not self._claim_job("scan", t("btn_scan_all")):
+            return
         self.lb_lang_info.configure(text=t("msg_term_loading"))
         threading.Thread(target=self._scan_worker, daemon=True).start()
 
@@ -1066,6 +1068,8 @@ class Studio:
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
+            return
+        if not self._claim_job("ph", tr("格式校验")):
             return
         self.lb_lang_info.configure(text=tr("格式校验中…"))
         threading.Thread(target=self._ph_worker, args=(db,), daemon=True).start()
@@ -1176,6 +1180,8 @@ class Studio:
         except Exception as e:
             self.q.put(("log_lang", t("msg_ph_fail") % e))
             self.q.put(("status", t("msg_ready")))
+        finally:
+            self._finish_job("ph")
 
     def _copy_lang_idx(self):
         text = self.txt_lang.get("1.0", "end").strip()
@@ -1330,6 +1336,8 @@ class Studio:
         except Exception as e:
             self.q.put(("log_lang", "全量扫描失败：%s" % e))
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
+        finally:
+            self._finish_job("scan")
 
     def _do_quotes_check(self):
         path = self.var_qpath.get().strip()
@@ -2038,6 +2046,8 @@ class Studio:
             self.status(t("msg_no_crash_log"))
 
     def _run_self_check(self):
+        if not self._claim_job("selfcheck", t("btn_run_check")):
+            return
         self.txt_check.configure(state="normal")
         self.txt_check.delete("1.0", "end")
         self.txt_check._ph = False
@@ -2050,6 +2060,8 @@ class Studio:
             text = "\n".join(self_check_report(self.st))
         except Exception as e:
             text = t("msg_check_fail") % e
+        finally:
+            self._finish_job("selfcheck")
         self.q.put(("selfcheck", text))
 
     def _about_env_async(self):
@@ -4427,6 +4439,26 @@ class Studio:
                 self._transcribe(path, "log_t")
             except Exception as e:
                 self.q.put(("log_t", "监听转写失败 %s：%s" % (os.path.basename(path), e)))
+
+    def _claim_job(self, key, label=""):
+        """长任务防重入：同一个 key 在跑时返回 False 并提示一句。
+
+        全量扫描/格式检查/自检都是几十秒的 CPU 或子进程，连点两次就真的跑两遍，
+        而且两边的结果会互相盖掉对方写进文本框的内容。
+        """
+        running = getattr(self, "_jobs_running", None)
+        if running is None:
+            running = self._jobs_running = set()
+        if key in running:
+            self.toast.show(t("msg_job_running") % (label or key), "warn")
+            return False
+        running.add(key)
+        return True
+
+    def _finish_job(self, key):
+        running = getattr(self, "_jobs_running", None)
+        if running is not None:
+            running.discard(key)
 
     def _task_busy(self):
         """正在录屏/录音/转写时不能重建界面：会丢掉按钮状态和进行中的提示。"""

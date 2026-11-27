@@ -1558,3 +1558,51 @@ def test_update_flow_is_not_reentrant(monkeypatch):
     app._do_update()
     assert len(spawned) == 2
     root.destroy()
+
+
+def test_long_jobs_are_not_reentrant(monkeypatch):
+    """自检/全量扫描/格式检查都是几十秒的任务，连点不能再跑一遍。"""
+    import threading as _th
+    app, root = _batch_app(monkeypatch)
+
+    spawned = []
+    real_thread = _th.Thread
+
+    class Rec(_th.Thread):
+        def __init__(self, *a, **k):
+            spawned.append(k.get("target"))
+            super().__init__(*a, **k)
+
+    monkeypatch.setattr(_th, "Thread", Rec)
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
+
+    # 自检：第一次起线程，第二次被挡
+    app._run_self_check()
+    app._run_self_check()
+    assert len(spawned) == 1, spawned
+    assert toasts and toasts[-1][1] == "warn"
+    app._finish_job("selfcheck")
+    app._run_self_check()
+    assert len(spawned) == 2
+
+    # 全量扫描同理
+    app._do_scan_all()
+    app._do_scan_all()
+    assert len(spawned) == 3, spawned
+    app._finish_job("scan")
+
+    # 格式检查：需要语言包库，用临时库
+    import sqlite3
+    import tempfile
+    tmp_db = os.path.join(tempfile.mkdtemp(), "lp.db")
+    con = sqlite3.connect(tmp_db)
+    con.executescript("CREATE TABLE lp (idx TEXT, zh TEXT, en TEXT);")
+    con.commit()
+    con.close()
+    app.st["langpack_db"] = tmp_db
+    app._do_ph_check()
+    app._do_ph_check()
+    assert len(spawned) == 4, spawned
+    app._finish_job("ph")
+    root.destroy()
