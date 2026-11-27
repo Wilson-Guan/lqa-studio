@@ -1236,3 +1236,34 @@ def test_ocr_runs_serially(monkeypatch, tmp_path):
     assert app._ocr_claim(imgs[0]) is True
     app._ocr_release(imgs[0])
     root.destroy()
+
+
+def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path):
+    """单条消息处理失败不能弄死队列泵，也不能一声不响丢掉。"""
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+    real = app._handle
+
+    def boom(item):
+        if item and item[0] == "boom":
+            raise ValueError("handler broke")
+        return real(item)
+
+    monkeypatch.setattr(app, "_handle", boom)
+    app.q.put(("boom", None))
+    app.q.put(("status", "still alive"))
+    app._pump()
+
+    log = open(str(tmp_path / "logs" / "error.log"), encoding="utf-8").read()
+    assert "ui:boom" in log and "handler broke" in log
+    # 泵没死：后面的消息照常处理（状态栏已被 "still alive" 覆盖）
+
+    # 同一类错误只提示一次
+    before = log.count("ui:boom")
+    app.q.put(("boom", None))
+    app._pump()
+    log2 = open(str(tmp_path / "logs" / "error.log"), encoding="utf-8").read()
+    assert log2.count("ui:boom") == before + 1
+    root.destroy()

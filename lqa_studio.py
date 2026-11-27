@@ -2261,12 +2261,35 @@ class Studio:
                     break
                 try:
                     self._handle(item)
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 单条消息处理失败不弄死泵，但也不能一声不响丢掉
+                    self._log_ui_error(item[0] if item else "?", e)
         finally:
             try:                     # 窗口已在销毁时不要再排下一轮，否则会抛 TclError
                 if self.root.winfo_exists():
                     self.root.after(80, self._pump)
+            except Exception:
+                pass
+
+    def _log_ui_error(self, kind, exc):
+        """队列消息处理异常落盘（同类只记前 20 次），第一次同时提示用户。"""
+        seen = getattr(self, "_ui_err_seen", None)
+        if seen is None:
+            seen = self._ui_err_seen = {}
+        key = (str(kind), type(exc).__name__)
+        n = seen.get(key, 0)
+        seen[key] = n + 1
+        if n >= 20:
+            return
+        try:
+            _crash_log_write(os.path.join(HERE, "logs"), type(exc), exc,
+                             exc.__traceback__ if hasattr(exc, "__traceback__") else None,
+                             "ui:%s" % kind)
+        except Exception:
+            pass
+        if n == 0:
+            try:
+                self.q.put(("toast", (t("msg_ui_handler_fail") % kind, "err")))
             except Exception:
                 pass
 
@@ -4498,6 +4521,7 @@ def _crash_log_write(log_dir, exc_type, exc, tb, thread_name=""):
     """
     import traceback
     try:
+        os.makedirs(log_dir, exist_ok=True)   # 目录被删/没建过时也要能落盘
         path = os.path.join(log_dir, "error.log")
         with io.open(path, "a", encoding="utf-8") as fh:
             fh.write("\n==== %s ====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
