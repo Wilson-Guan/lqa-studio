@@ -67,10 +67,33 @@ def verify(row):
         return False
 
 
+def check_items(items):
+    """写入前的自检：返回 (致命问题, 提醒)。
+
+    这个脚本是往**真实表格**里写图，写错行很难擦。所以有问题就不动手：
+    - 致命：图片不存在、行号重复（后者会把同一格写两次，最终留下哪张说不准）
+    - 提醒：行号不是递增（不影响正确性，但多半是 mapping 生成错了）
+    """
+    fatal, notes = [], []
+    seen = {}
+    for row, img in items:
+        if row in seen:
+            fatal.append("行号重复：第 %d 行出现多次（%s / %s）"
+                         % (row, seen[row], img))
+        else:
+            seen[row] = img
+        if not os.path.exists(img):
+            fatal.append("图片不存在：%s" % img)
+    rows = [r for r, _ in items]
+    if rows != sorted(rows):
+        notes.append("行号不是递增顺序，前几个是 %s" % rows[:8])
+    return fatal, notes
+
+
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         print(__doc__)
-        return 1
+        return 0 if len(sys.argv) > 1 else 1
     path = sys.argv[1]
     dry = "--dry-run" in sys.argv
     do_verify = "--verify" in sys.argv
@@ -88,6 +111,15 @@ def main():
             items.append((int(parts[0].strip()), parts[1].strip()))
 
     print("共 %d 格" % len(items))
+    fatal, notes = check_items(items)
+    for n in notes:
+        print("提醒：%s" % n)
+    if fatal:
+        print("发现 %d 个问题，未写入任何单元格：" % len(fatal))
+        for f in fatal[:20]:
+            print("  - %s" % f)
+        return 3
+
     ok_rows, bad_rows = [], []
     for row, img in items:
         if dry:
