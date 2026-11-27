@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.44"
+APP_VER = "1.8.45"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -368,24 +368,55 @@ def apply_update(zip_path, app_dir):
         return False, str(e)
 
 
-def overlay_clicks(video, clicks, out, duration=0.5, color="red"):
-    """在视频的点击位置叠加短暂高亮圈。clicks=[(t, x, y)]。返回输出路径或原路径。"""
+def overlay_clicks(video, clicks, out, duration=0.5, color="red", budget=12000):
+    """在视频的点击位置叠加短暂高亮圈。clicks=[(t, x, y)]。返回输出路径或原路径。
+
+    一次长录像可能有几百次点击，全塞进一个 -vf 会超过 Windows 命令行 32767 字符
+    上限（实测 600 个就整条命令失败、功能静默失效）。所以按字符预算分批，多次
+    pass 串联。
+    """
     if not clicks:
         return video
-    filters = []
-    for t, x, y in clicks:
-        filters.append(
-            "drawbox=x=%d:y=%d:w=48:h=48:color=%s@0.8:t=fill:enable='between(t,%.2f,%.2f)'"
-            % (max(0, x - 24), max(0, y - 24), color, t, t + duration))
-    vf = ",".join(filters)
-    cmd = [FFMPEG, "-v", "error", "-y", "-i", video, "-vf", vf, "-c:a", "copy", out]
+
+    def box(t, x, y):
+        return ("drawbox=x=%d:y=%d:w=48:h=48:color=%s@0.8:t=fill:enable='between(t,%.2f,%.2f)'"
+                % (max(0, x - 24), max(0, y - 24), color, t, t + duration))
+
+    batches, cur, size = [], [], 0
+    for c in clicks:
+        one = box(*c)
+        if cur and size + len(one) + 1 > budget:
+            batches.append(cur)
+            cur, size = [], 0
+        cur.append(one)
+        size += len(one) + 1
+    if cur:
+        batches.append(cur)
+
+    base_dir = os.path.dirname(out) or "."
+    stem = os.path.splitext(os.path.basename(out))[0]
+    src, tmps = video, []
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=600)
-        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
-            return out
+        for i, batch in enumerate(batches):
+            last = i == len(batches) - 1
+            dst = out if last else os.path.join(base_dir, "_ovl_%d_%s.mp4" % (i, stem))
+            cmd = [FFMPEG, "-v", "error", "-y", "-i", src, "-vf", ",".join(batch),
+                   "-c:a", "copy", dst]
+            r = subprocess.run(cmd, capture_output=True, timeout=600)
+            if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
+                return video
+            if not last:
+                tmps.append(dst)
+                src = dst
+        return out
     except Exception:
-        pass
-    return video
+        return video
+    finally:
+        for t in tmps:
+            try:
+                os.remove(t)
+            except Exception:
+                pass
 
 
 def system_dpi():

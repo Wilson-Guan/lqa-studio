@@ -2,6 +2,7 @@
 """核心纯函数单元测试。"""
 import numpy as np
 
+import os
 import subprocess
 
 import utils
@@ -169,3 +170,38 @@ def test_load_settings_self_heals_file(tmp_path, monkeypatch):
     # 坏字段被改回合法值写回文件，下次启动不再修
     assert json.loads(path.read_text(encoding="utf-8"))["fps"] == st["fps"]
     assert "fps" in utils.LAST_REPAIRS
+
+
+def test_overlay_clicks_no_clicks_returns_input():
+    assert utils.overlay_clicks("v.mp4", [], "out.mp4") == "v.mp4"
+
+
+def test_overlay_clicks_chunks_long_filter(monkeypatch, tmp_path):
+    """点击太多时 -vf 会超过 Windows 32767 字符上限，必须分批多次 pass。"""
+    calls = []
+    outputs = []
+
+    class R:
+        returncode = 0
+        stderr = b""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        dst = cmd[-1]
+        outputs.append(dst)
+        with open(dst, "wb") as fh:
+            fh.write(b"x" * 10)
+        return R()
+
+    monkeypatch.setattr(utils.subprocess, "run", fake_run)
+    out = str(tmp_path / "final.mp4")
+    clicks = [(0.01 * i, 10 + i, 20 + i) for i in range(400)]
+    got = utils.overlay_clicks("in.mp4", clicks, out)
+    assert got == out
+    assert len(calls) > 1, "应该分批多次调用 ffmpeg"
+    for cmd in calls:
+        vf = cmd[cmd.index("-vf") + 1]
+        assert len(vf) < 20000, "单次滤镜串过长"
+    # 中间产物必须清理干净
+    leftovers = [p for p in os.listdir(tmp_path) if p.startswith("_ovl_")]
+    assert not leftovers, leftovers
