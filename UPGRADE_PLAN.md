@@ -96,7 +96,13 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 02:40）
+## 最近一次升级（2026-11-28 02:50）
+- 主题：修「判读圈注」在后台线程碰控件。`_annotate_worker` 跑在线程里，却在结尾直接调 `self._load_gallery()` / `self._show_gal(out_path)` —— 这两个方法内部操作画廊控件，于是每次圈注都会抛 `main thread is not in main loop`：图确实存出来了，界面却不刷新、也不切到结果图，用户看到的是「圈注失败」或毫无反应。改为投递 `("gallery_reload")` / `("show_gal", path)` 交给主线程的 `_handle` 执行。
+- 顺带补强静态测试：`test_thread_safety` 原来只查线程里直接调 `self.<控件>.<方法>`，看不到「调了一个内部会碰控件的方法」这一层。新增 `test_thread_targets_do_not_call_widget_touching_helpers`：先算出所有「体内直接碰控件」的方法集合，再看线程目标有没有调用它们。用旧版本源码回放验证过——它准确命中了 `_annotate_worker` 的 `L2937 self._load_gallery()` / `L2938 self._show_gal()`。
+- 验证：新增 1 个 GUI 测试（线程跑完后队列里有 `gallery_reload` 与 `show_gal`、`_load_gallery` 未被直接调用、结果图已落盘）；**101 passed**（152.0s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.71。
+- 备注（未改动）：`_save_annotation`（鼠标框选后保存）也在主线程做 `Image.open/save`，2K 图约 0.1–0.3s，可接受；真要挪线程得把 `_gal_cur` 等状态一起带过去，暂不动。
+
+## 上一批升级（2026-11-28 02:40）
 - 主题：界面队列里处理失败的消息不再无声消失。`_pump()` 里 `self._handle(item)` 的异常一直是 `except: pass`——泵不会死（好），但那条消息彻底没了：比如 `txt_path` 处理出错，界面上就没有「结果保存在…」，用户以为没保存。现在改为 `_log_ui_error(kind, exc)`：写 `logs/error.log` 并标注 `ui:<消息类型>`，同类最多记 20 条，第一次同时弹一条红条提示「界面处理「x」时出错，已记日志」。
 - 顺带：`_crash_log_write()` 现在自己 `makedirs(logs)`——原来依赖启动时建目录，运行中目录被删（或测试环境没建过）就静默写不进去。
 - 验证：往队列塞一条必然抛异常的消息 → 日志含 `ui:boom` 与 `handler broke`、后面的消息照常处理、同类第二次仍记录但不重复提示；新增 1 个测试；**99 passed**（146.4s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.70。

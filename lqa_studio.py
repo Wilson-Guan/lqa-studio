@@ -2393,6 +2393,10 @@ class Studio:
                 self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(val, 70))
             except Exception:
                 pass
+        elif kind == "gallery_reload":
+            self._load_gallery()
+        elif kind == "show_gal":
+            self._show_gal(val)
         elif kind == "video_stop":
             self._auto_stop_video(val)
         elif kind == "quit_app":
@@ -2934,8 +2938,10 @@ class Studio:
             out_path = sibling_with_suffix(path, "annotated")
             out.save(out_path)
             history.add("shot", out_path)
-            self._load_gallery()
-            self._show_gal(out_path)
+            # 线程里不能直接刷新画廊/切图：会抛 main thread is not in main loop，
+            # 结果图存出来了、界面却没反应
+            self.q.put(("gallery_reload", None))
+            self.q.put(("show_gal", out_path))
             lines = ["%s  |  可疑: %s" % (txt[:60], "、".join("%s→%s" % (w, z) for w, z in sus))
                      for txt, sus in details[:20]]
             self.q.put(("ocr", "\n".join(lines)))

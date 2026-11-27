@@ -1267,3 +1267,37 @@ def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path):
     log2 = open(str(tmp_path / "logs" / "error.log"), encoding="utf-8").read()
     assert log2.count("ui:boom") == before + 1
     root.destroy()
+
+
+def test_annotate_worker_hands_work_to_main_thread(monkeypatch, tmp_path):
+    """圈注线程不许直接刷新画廊/切图（会抛 main thread is not in main loop）。"""
+    from PIL import Image
+    import annotate
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    shot = tmp_path / "shot_1.png"
+    Image.new("RGB", (80, 60), (20, 20, 24)).save(shot)
+    out = tmp_path / "shot_1_annotated.png"
+
+    monkeypatch.setattr(annotate, "annotate_suspicious",
+                        lambda img, path, terms: (img, 1, [("Play", [("Start", "开始")])]))
+    monkeypatch.setattr(L, "sibling_with_suffix", lambda p, suf: str(out))
+    import terminology as term_mod
+    monkeypatch.setattr(term_mod, "load_terms", lambda: {})
+
+    direct = []
+    monkeypatch.setattr(app, "_load_gallery", lambda: direct.append("gallery"))
+    monkeypatch.setattr(app, "_show_gal", lambda p: direct.append("show"))
+
+    app._annotate_worker(str(shot))
+
+    kinds = []
+    while not app.q.empty():
+        kind, val = app.q.get()
+        kinds.append((kind, val))
+    names = [k for k, _ in kinds]
+    assert "gallery_reload" in names and "show_gal" in names, names
+    assert direct == [], "线程里直接调用了会碰控件的方法：%r" % direct
+    assert out.exists(), "结果图应已落盘"
+    root.destroy()
