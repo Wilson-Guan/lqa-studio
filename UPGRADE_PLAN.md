@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 22:00）
+## 最近一次升级（2026-11-27 22:10）
+- 主题：录屏时端点静音不再报「合流失败」。开着「同时抓声音」但端点没声音时，`AudioCapture` 采到 0 帧、wav 只有文件头，`_mux` 硬跑 ffmpeg 必然失败，用户看到的是「合流失败」这种让人以为录屏坏了的提示。现在 `_mux` 先看 `cap.frames == 0`：直接写日志「录屏期间没有采集到声音（端点静音），已保留无声视频」、提示「录屏已保存（无声）」、删掉空 wav、保留视频并保持 `video_path` 指向它。
+- 验证：桩掉 ffmpeg，`frames=0` → **没有调用 ffmpeg**、空 wav 被删、视频保留、`video_path` 正确、提示文案正确；`frames=48000` → 仍正常走合流；新增 GUI 测试 `test_mux_skipped_when_no_audio`；**55 个 pytest 全绿**（91.9s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.44。
+
+## 上一批升级（2026-11-27 22:00）
 - 主题：截图报告带上「窗口」。新增 `osutil.foreground_window_title()`（Windows 走 `GetForegroundWindow` + `GetWindowText`，Mac 用 osascript 取前台应用名）；`_save_shot` 存盘时记下当时的前台窗口，`_copy_shot_report` 多输出一行「窗口：xxx」。写 bug 单时不用再自己回忆"在哪一屏/哪个窗口出的问题"。
 - 验证：本机 `foreground_window_title()` 返回 `JianyingPro`（真实前台窗口）；桩掉窗口标题与剪贴板后，存一张图 → `_last_shot_win` 为 `Silver City - Battle`，复制的报告里含「窗口：Silver City - Battle」；新增 GUI 测试 `test_bug_report_includes_window_title`；**54 个 pytest 全绿**（80.2s）；深浅两套冒烟 `SMOKE_OK`；zh/en 键集合一致；版本 1.8.43。
 

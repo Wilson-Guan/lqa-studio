@@ -527,3 +527,54 @@ def test_bug_report_includes_window_title(monkeypatch, tmp_path):
     assert "窗口：Silver City - Battle" in text
     i18n.set_lang("zh")
     root.destroy()
+
+
+def test_mux_skipped_when_no_audio(monkeypatch, tmp_path):
+    """录屏期间端点静音（0 帧）时不要硬合流，否则只会报「合流失败」。"""
+    import wave
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    calls = []
+    monkeypatch.setattr(L.subprocess, "run", lambda *a, **k: calls.append(a))
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    vid = tmp_path / "v.mp4"
+    wav = tmp_path / "a.wav"
+    vid.write_bytes(b"x" * 100)
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+
+    class Cap:
+        frames = 0
+
+        def stop(self):
+            pass
+
+    app.cap = Cap()
+    app.cap_path = str(wav)
+    app.video_path = str(vid)
+    app._mux()
+    root.update()
+    assert not calls, "0 帧时不该调用 ffmpeg 合流"
+    assert not wav.exists(), "空的 wav 应清掉"
+    assert vid.exists(), "视频要留着"
+    assert app.video_path == str(vid)
+    root.destroy()

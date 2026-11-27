@@ -3897,6 +3897,17 @@ class Studio:
         wav, vid = self.cap_path, self.video_path
         if not (os.path.exists(wav) and os.path.exists(vid)):
             return
+        if getattr(self.cap, "frames", 0) == 0:
+            # 端点静音时录到的 wav 只有文件头，合流必然失败；别报「合流失败」糊弄人
+            self.q.put(("log_v", tr("录屏期间没有采集到声音（端点静音），已保留无声视频")))
+            self.q.put(("toast", (tr("录屏已保存（无声）"), "warn")))
+            try:
+                os.remove(wav)
+            except Exception:
+                pass
+            self.video_path = vid
+            self.cap_path = None
+            return
         self.q.put(("log_v", "合流中…"))
         out = vid.replace(".mp4", "_av.mp4")
         r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
