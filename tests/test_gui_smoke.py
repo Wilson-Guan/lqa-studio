@@ -619,3 +619,54 @@ def test_audio_context_menu_items(monkeypatch, tmp_path):
     assert revealed == [str(wav)]
     assert copied == [str(wav)]
     root.destroy()
+
+
+def test_open_txt_dir_actions(monkeypatch, tmp_path):
+    """转写结果：显示保存路径，并能定位到文件（文件没了就退回打开所在目录）。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.select("text")
+
+    revealed, opened = [], []
+    monkeypatch.setattr(L, "reveal_in_folder", lambda p: revealed.append(p))
+    monkeypatch.setattr(L, "open_path", lambda p: opened.append(p))
+
+    app._last_txt = None
+    app.toast.hide()
+    app._open_txt_dir()
+    assert "还没有转写结果" in app.toast._label.cget("text")
+
+    out = tmp_path / "clip.txt"
+    out.write_text("hello", encoding="utf-8")
+    app.q.put(("txt_path", str(out)))
+    deadline = time.time() + 2
+    while time.time() < deadline and not app.lb_txt_saved.cget("text"):
+        root.update()          # 队列泵每 80ms 才跑一轮
+        time.sleep(0.02)
+    assert "结果保存在" in app.lb_txt_saved.cget("text")
+
+    app._last_txt = str(out)
+    app._open_txt_dir()
+    assert revealed == [str(out)]
+
+    out.unlink()
+    app._open_txt_dir()
+    assert opened == [str(tmp_path)], "文件没了应退回打开所在目录"
+    root.destroy()

@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 23:00）
+## 最近一次升级（2026-11-27 23:10）
+- 主题：转写结果「看得见、点得开」。转写页原来只有「打开 txt」，结果落在哪（尤其设置了独立输出目录时）只能从日志里翻那一行「已存 xxx.txt」。现在结果卡片里直接显示「结果保存在：<路径>」，并新增「打开所在目录」按钮（在资源管理器里定位该 txt；文件被删了就退回打开所在目录；没有结果时提示）。
+- 验证：无结果 → 提示「还没有转写结果 txt」；有结果 → `reveal_in_folder` 收到该 txt 路径；`txt_path` 消息到达后标签显示「结果保存在：…」；文件被删 → 退回 `open_path(目录)`；新增 GUI 测试 `test_open_txt_dir_actions`；**63 个 pytest 全绿**（88.5s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.49。
+- 测试教训：队列消息要等 80ms 的泵转一圈，`root.update()` 一次不够（第一版测试因此误判失败）。
+
+## 上一批升级（2026-11-27 23:00）
 - 主题：子进程不再闪黑框。打包版是 `--windowed`（无控制台），而代码里所有 ffmpeg / tesseract / lark-cli 调用都没带 `CREATE_NO_WINDOW` —— 在 exe 里每截一次图（OCR）、每解码一次、每合流一次，都会**闪过一个黑色控制台窗口**。新增 `osutil.run_hidden()` / `popen_hidden()`（Windows 注入 `CREATE_NO_WINDOW`，其它平台原样），`utils.py` 全部子进程调用与 `lqa_studio.py` 的 OCR、录屏 gdigrab、合流、编码器探测、ffplay、飞书 lark-cli 都改走它们；更新脚本那两处 `cmd /c update.bat` 故意保留可见。
 - 验证：`NO_WINDOW = 134217728`，桩测确认 `creationflags` 被注入且不覆盖调用方自带值；真实回归——`tool_version('ffmpeg -version')` 正常返回、1 秒音频解码仍得 16000 采样；新增 2 个单测；**62 个 pytest 全绿**（89.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.48。
 

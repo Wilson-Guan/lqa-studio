@@ -820,6 +820,9 @@ class Studio:
         self.txt_t.pack(fill="both", expand=True)
         self.txt_t.configure(state="disabled")
         self._placeholder(self.txt_t, t("ph_text"))
+        self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
+                                    font=(T.f_num, 8), anchor="w")
+        self.lb_txt_saved.pack(fill="x", pady=(6, 0))
         prow = tk.Frame(c2.inner, bg=T.surface)
         prow.pack(fill="x", pady=(0, 6))
         tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
@@ -838,6 +841,8 @@ class Studio:
                width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_open_txt_dir"), "ghost", self._open_txt_dir, width=118,
+               height=32, icon=I_FOLDER).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
                width=110, icon=I_COPY, height=32).pack(side="right")
 
@@ -2340,6 +2345,10 @@ class Studio:
             self.status(t("msg_ocr_done"))
         elif kind == "txt_path":
             self._last_txt = val
+            try:
+                self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(val, 70))
+            except Exception:
+                pass
         elif kind == "video_stop":
             self._auto_stop_video(val)
         elif kind == "quit_app":
@@ -2394,6 +2403,18 @@ class Studio:
         p = getattr(self, "_last_txt", None)
         if p and os.path.exists(p):
             open_path(p)
+        else:
+            self.toast.show(tr("还没有转写结果 txt"), "warn")
+
+    def _open_txt_dir(self):
+        p = getattr(self, "_last_txt", None)
+        if p and os.path.exists(p):
+            reveal_in_folder(p)
+        elif p:
+            try:
+                open_path(os.path.dirname(p))
+            except Exception:
+                self.toast.show(tr("还没有转写结果 txt"), "warn")
         else:
             self.toast.show(tr("还没有转写结果 txt"), "warn")
 
