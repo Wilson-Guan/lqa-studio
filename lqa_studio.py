@@ -168,6 +168,9 @@ class Studio:
 
     # ---------- 框架 ----------
     def _build(self):
+        # 命令行 --shot-once：截一张就退出（脚本/热键外部调用）
+        if not hasattr(self, "_shot_once"):
+            self._shot_once = "--shot-once" in sys.argv
         self.root.title("%s · v%s" % (APP_NAME, APP_VER))
         self.root.geometry("1000x680")
         self.root.minsize(900, 620)
@@ -2605,6 +2608,7 @@ class Studio:
         if self.sw_ocr_after.get():
             # 截图页开关：存完自动做一次 OCR，省掉再点一次按钮
             self.root.after(60, self._do_ocr)
+        return path
 
     def _load_gallery(self):
         try:
@@ -3249,12 +3253,21 @@ class Studio:
             self.root.deiconify()
 
     def _do_full(self):
+        once = getattr(self, "_shot_once", False)
         try:
-            self._save_shot(grab_all())
+            path = self._save_shot(grab_all())
+            if once:
+                # 脚本用 --shot-once 拿路径：打到 stdout，随后退出
+                print(path or "")
         except Exception as e:
             self.toast.show(t("msg_shot_fail") % e, "err")
         finally:
-            self.root.deiconify()
+            if once:
+                # 原来存完不退出：窗口已经 withdraw，进程却一直挂着，
+                # 还占着单实例锁，下次启动会提示「已经在运行」
+                self.q.put(("quit_app", None))
+            else:
+                self.root.deiconify()
 
     def shot_delay(self):
         try:

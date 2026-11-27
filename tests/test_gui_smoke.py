@@ -1322,3 +1322,33 @@ def test_gallery_scan_does_not_stat_each_file(monkeypatch, tmp_path):
     app._load_gallery()
     assert len(app._gal_paths) == 3
     root.destroy()
+
+
+def test_shot_once_quits_after_saving(monkeypatch):
+    """--shot-once 存完必须退出：原来窗口 withdraw 了、进程一直挂着占单实例锁。"""
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+    from PIL import Image
+
+    saved = []
+    monkeypatch.setattr(app, "_save_shot", lambda img, tag="": saved.append(tag) or "/tmp/x.png")
+    monkeypatch.setattr(L, "grab_all", lambda: Image.new("RGB", (40, 30)))
+    shown = []
+    monkeypatch.setattr(root, "deiconify", lambda: shown.append("deiconify"))
+
+    app._shot_once = True
+    app._do_full()
+    kinds = []
+    while not app.q.empty():
+        kinds.append(app.q.get()[0])
+    assert saved == [""] and "quit_app" in kinds, kinds
+    assert shown == [], "单次退出模式不该再把窗口 show 回来"
+
+    app._shot_once = False
+    app._do_full()
+    kinds = []
+    while not app.q.empty():
+        kinds.append(app.q.get()[0])
+    assert "quit_app" not in kinds
+    assert shown == ["deiconify"]
+    root.destroy()
