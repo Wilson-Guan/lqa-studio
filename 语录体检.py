@@ -30,7 +30,24 @@ import wave
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# 语言包不在脚本目录下时（本机实测就在别的工程里），依次回退到设置里登记的路径
 DB = os.path.join(HERE, "langpack", "langpack.db")
+
+
+def resolve_db(explicit=None):
+    """找出可用的语言包数据库：--db > 设置里登记的 > 脚本目录。找不到返回空串。"""
+    for cand in (explicit,):
+        if cand:
+            return cand if os.path.exists(cand) else ""
+    try:
+        sys.path.insert(0, HERE)
+        import utils
+        cand = utils.load_settings().get("langpack_db", "")
+        if cand and os.path.exists(cand):
+            return cand
+    except Exception:
+        pass
+    return DB if os.path.exists(DB) else ""
 SR = 16000
 FFMPEG = "ffmpeg"
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -83,8 +100,8 @@ def segment(audio, sr=SR, min_seg=0.28, min_gap=0.60, pad=0.10):
     return segs
 
 
-def load_quotes(prefix):
-    conn = sqlite3.connect(DB)
+def load_quotes(prefix, db=None):
+    conn = sqlite3.connect(db or DB)
     rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
                         (prefix + "%",)).fetchall()
     conn.close()
@@ -115,13 +132,27 @@ def main():
     ap.add_argument("--model", default="medium")
     ap.add_argument("--min-gap", type=float, default=0.60)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
     args = ap.parse_args()
+
+    db = resolve_db(args.db)
+    if not db:
+        print("找不到语言包数据库：请用 --db 指定（或先在 LQA Studio 设置里选好）")
+        return 2
+
+    quotes = load_quotes(args.prefix, db)
+    if not quotes:
+        # 前缀错了就别再花几分钟加载模型转写：一条候选都没有，结果必然全空
+        print("前缀 %r 在 %s 里没有匹配到台词，检查前缀是否正确" % (args.prefix, db))
+        return 2
 
     audio = load_audio(args.wav)
     segs = segment(audio, min_gap=args.min_gap)
-    quotes = load_quotes(args.prefix)
     print("音频 %.1fs，切出 %d 段；候选台词 %d 条（%s）" %
           (len(audio) / SR, len(segs), len(quotes), args.prefix))
+    if not segs:
+        print("没切出任何语音段：确认录音不是全程静音（或调大 --min-gap 之前的阈值）")
+        return 2
 
     from faster_whisper import WhisperModel
     model = WhisperModel(args.model, device="cpu", compute_type="int8")
