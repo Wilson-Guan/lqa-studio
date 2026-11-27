@@ -945,3 +945,83 @@ def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path):
     app._open_log_dir()
     assert calls[-1] == ("reveal", err)
     root.destroy()
+
+
+def _batch_app(monkeypatch):
+    import tkinter as tk
+    import lqa_studio as L
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    return L.Studio(root), root
+
+
+def test_batch_transcribe_skips_bad_file_and_continues(monkeypatch, tmp_path):
+    """一个文件坏了不能把整批带走：后面的继续转，最后报成功/失败数。"""
+    app, root = _batch_app(monkeypatch)
+    files = []
+    for name in ("a.mp4", "bad.mp4", "c.mp4"):
+        f = tmp_path / name
+        f.write_bytes(b"x")
+        files.append(str(f))
+
+    calls = []
+
+    def fake_transcribe(path, sink, **kw):
+        calls.append(os.path.basename(path))
+        return False if "bad" in path else True
+
+    monkeypatch.setattr(app, "_transcribe", fake_transcribe)
+    monkeypatch.setattr(app, "_batch_summary", lambda fs: None)
+    app._batch_transcribe_worker(files)
+
+    assert calls == ["a.mp4", "bad.mp4", "c.mp4"], "坏文件后应继续，而不是中断"
+    kinds = []
+    while not app.q.empty():
+        kind, val = app.q.get()
+        kinds.append((kind, val))
+    toasts = [v for k, v in kinds if k == "toast"]
+    assert toasts, "应当有结束提示"
+    msg, level = toasts[-1]
+    assert level == "err"
+    assert "1" in msg and "bad.mp4" in msg
+    root.destroy()
+
+
+def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path):
+    """取消（返回 None）才停；而且不冒充「失败」。"""
+    app, root = _batch_app(monkeypatch)
+    files = []
+    for name in ("a.mp4", "b.mp4", "c.mp4"):
+        f = tmp_path / name
+        f.write_bytes(b"x")
+        files.append(str(f))
+
+    calls = []
+
+    def fake_transcribe(path, sink, **kw):
+        calls.append(os.path.basename(path))
+        return None if "b.mp4" in path else True
+
+    monkeypatch.setattr(app, "_transcribe", fake_transcribe)
+    monkeypatch.setattr(app, "_batch_summary", lambda fs: None)
+    app._batch_transcribe_worker(files)
+
+    assert calls == ["a.mp4", "b.mp4"], "取消后不应继续"
+    toasts = []
+    while not app.q.empty():
+        kind, val = app.q.get()
+        if kind == "toast":
+            toasts.append(val)
+    assert toasts[-1][1] == "warn", "取消应当报 warn，而不是 err"
+    root.destroy()

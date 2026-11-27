@@ -3246,8 +3246,12 @@ class Studio:
             self._wm_key = name
         return self._wm
 
-    def _transcribe(self, path, sink, model=None, lang=None, cancel=None):
-        """跑一次转写。cancel 被置位时尽早收手；返回 True 表示跑完了。"""
+    def _transcribe(self, path, sink, model=None, lang=None, cancel=None,
+                    quiet=False):
+        """跑一次转写。返回 True=跑完，False=出错，None=被取消。
+
+        quiet=True 时不弹单条 toast（批量转写里十条提示会刷屏，只留最后的总结）。
+        """
         model = model or self.st["model"]
         if cancel is None:
             cancel = self._trans_cancel
@@ -3262,7 +3266,7 @@ class Studio:
             if cancel.is_set():
                 self.q.put((sink, t("msg_cancel_decode")))
                 self.q.put(("progress", sink, 0))
-                return False
+                return None
             if not len(audio):
                 self.q.put((sink, "解码失败或无音轨"))
                 self.q.put(("progress", sink, 100))
@@ -3307,7 +3311,7 @@ class Studio:
             if stopped:
                 self.q.put((sink, t("msg_cancel_partial") % len(lines)))
                 self.q.put(("progress", sink, 0))
-                return False
+                return None
             if not lines:
                 self.q.put((sink, "(没识别出语音)"))
             out_txt = os.path.splitext(path)[0] + ".txt"
@@ -3325,7 +3329,8 @@ class Studio:
             except Exception:
                 pass
             self.q.put(("progress", sink, 100))
-            self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
+            if not quiet:
+                self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
             if sink == "log_t":
                 self.q.put(("edit_t", True))
             if self.st.get("diarize", False):
@@ -3340,7 +3345,8 @@ class Studio:
         except Exception as e:
             self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
-            self.q.put(("toast", (t("msg_transcribe_fail"), "err")))
+            if not quiet:
+                self.q.put(("toast", (t("msg_transcribe_fail"), "err")))
             return False
         finally:
             try:
@@ -3473,25 +3479,40 @@ class Studio:
             self.toast.show(t("msg_transcribe_fail") % e, "err")
 
     def _batch_transcribe_worker(self, files):
-        total, done = len(files), 0
+        total, done, failed, cancelled = len(files), 0, [], False
         try:
             for i, f in enumerate(files, 1):
                 txt = os.path.splitext(f)[0] + ".txt"
+                name = os.path.basename(f)
                 if os.path.exists(txt):
-                    self.q.put(("log_t", "==== [%d/%d] %s ==== （已有 txt，跳过）" % (i, total, os.path.basename(f))))
+                    self.q.put(("log_t", "==== [%d/%d] %s ==== （已有 txt，跳过）" % (i, total, name)))
                     done += 1
                     continue
-                self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, os.path.basename(f))))
-                self.q.put(("status", t("msg_transcribe_progress") % (i, total) + " · 已完成 %d" % done))
-                if not self._transcribe(f, "log_t"):
+                self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, name)))
+                self.q.put(("status", t("msg_transcribe_progress") % (i, total)
+                            + " · 已完成 %d" % done
+                            + ((" · 失败 %d" % len(failed)) if failed else "")))
+                res = self._transcribe(f, "log_t", quiet=True)
+                if res is None:          # 用户点了停止
+                    cancelled = True
                     break
-                done += 1
-            if done == total:
+                if res:
+                    done += 1
+                else:
+                    # 单个坏文件（损坏、没音轨）不该把后面的一起带走
+                    failed.append(name)
+                    self.q.put(("log_t", "!! %s 转写失败，已跳过" % name))
+            if cancelled:
+                self.q.put(("toast", (t("msg_batch_cancelled") % (done, total), "warn")))
+            elif failed:
+                head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
+                self.q.put(("toast", (t("msg_batch_partial") % (done, len(failed), head), "err")))
+                if len(files) > 1:
+                    self._batch_summary(files)
+            else:
                 self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
                 if total > 1:
                     self._batch_summary(files)
-            else:
-                self.q.put(("toast", (t("msg_batch_cancelled") % (done, total), "warn")))
             self.q.put(("status", t("msg_ready")))
         finally:
             self._trans_busy = False
