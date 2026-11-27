@@ -1424,7 +1424,7 @@ class Studio:
             self.q.put(("toast", ("语录体检完成", "ok")))
         except Exception as e:
             self.q.put(("log_lang", t("msg_quotes_fail") % e))
-            self.q.put(("toast", (t("msg_quotes_fail"), "err")))
+            self.q.put(("toast", (t("msg_quotes_fail") % e, "err")))
 
     # ---------- 历史页 ----------
     def _page_history(self):
@@ -3248,7 +3248,7 @@ class Studio:
             self.q.put(("toast", ("匹配完成", "ok")))
         except Exception as e:
             self.q.put((sink, t("msg_match_fail") % e))
-            self.q.put(("toast", (t("msg_match_fail"), "err")))
+            self.q.put(("toast", (t("msg_match_fail") % e, "err")))
 
     def shot_full(self):
         self.root.withdraw()
@@ -3530,7 +3530,7 @@ class Studio:
             self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
             if not quiet:
-                self.q.put(("toast", (t("msg_transcribe_fail"), "err")))
+                self.q.put(("toast", (t("msg_transcribe_fail") % e, "err")))
             return False
         finally:
             try:

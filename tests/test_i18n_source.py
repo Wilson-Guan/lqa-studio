@@ -87,3 +87,16 @@ def test_tr_behaviour():
     i18n.set_lang("ja")
     assert i18n.tr("已取消") == "Cancelled"      # 日韩回退英文
     i18n.set_lang("zh")
+
+
+def test_placeholder_keys_are_always_formatted():
+    """带 %s 的文案必须真的格式化：漏掉 `% e` 时界面会直接显示「失败：%s」。"""
+    import re as _re
+    zh = i18n.STRINGS["zh"]
+    src = _src()
+    used = {}
+    for m in _re.finditer(r't\("([a-zA-Z0-9_]+)"\)(\s*%)?', src):
+        used.setdefault(m.group(1), set()).add(bool(m.group(2)))
+    bad = [k for k, flags in used.items()
+           if "%" in zh.get(k, "") and False in flags]
+    assert not bad, "这些文案带占位符却没传参：%r" % bad
