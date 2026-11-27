@@ -1144,3 +1144,44 @@ def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path):
     assert added == [], "空录屏不该进历史"
     assert toasts and toasts[-1][1] == "warn", toasts
     root.destroy()
+
+
+def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path):
+    """cap.stop() 会 join 录音线程（最长 15s），不能压在主线程；连点也只处理一次。"""
+    import time as _time
+    app, root = _batch_app(monkeypatch)
+
+    class FakeCap:
+        def __init__(self):
+            self.capturing = True
+            self.stopped = 0
+
+        def stop(self):
+            _time.sleep(0.4)          # 模拟设备卡住
+            self.capturing = False
+            self.stopped += 1
+
+    cap = FakeCap()
+    app.cap = cap
+    app.cap_path = str(tmp_path / "a.wav")
+    (tmp_path / "a.wav").write_bytes(b"x" * 64)
+    runs = []
+
+    def fake_pipeline(path, *a, **k):
+        runs.append(path)
+        app._audio_stopping = False
+
+    monkeypatch.setattr(app, "_audio_pipeline", fake_pipeline)
+
+    t0 = _time.time()
+    app.stop_audio()
+    blocked = _time.time() - t0
+    assert blocked < 0.15, "停止录音不能卡住界面（实测 %.2fs）" % blocked
+
+    app.stop_audio()                  # 第二下应被挡住
+    deadline = _time.time() + 3
+    while app._audio_stopping and _time.time() < deadline:
+        _time.sleep(0.02)
+    assert len(runs) == 1, "只该处理一次，实际 %d 次" % len(runs)
+    assert cap.stopped == 1
+    root.destroy()

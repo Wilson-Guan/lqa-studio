@@ -3660,9 +3660,14 @@ class Studio:
         self.status(tr("已开始，但还没收到声音"))
 
     def stop_audio(self):
-        if not self.cap:
+        cap = self.cap
+        # 连点两次停止 / 自动停与手停撞车：第二遍 cap.capturing 已是 False，
+        # 再跑一遍会重复转写同一段录音、重复登记历史
+        if not cap or not getattr(cap, "capturing", False):
             return
-        self.cap.stop()
+        if getattr(self, "_audio_stopping", False):
+            return
+        self._audio_stopping = True
         path = self.cap_path
         self._set_title_state("")
         self._draw_rec_button(False)
@@ -3676,8 +3681,18 @@ class Studio:
             auto_open = bool(self.sw_auto_open.get())
         except Exception:
             auto_copy, auto_open = False, False
-        threading.Thread(target=self._audio_pipeline,
-                         args=(path, auto_copy, auto_open), daemon=True).start()
+        # cap.stop() 会 join 录音线程（最长 15s）：放主线程上点一下停止就假死，
+        # 所以收尾整体挪进后台，由 _audio_finish 串起「停采 → 处理」
+        threading.Thread(target=self._audio_finish,
+                         args=(cap, path, auto_copy, auto_open), daemon=True).start()
+
+    def _audio_finish(self, cap, path, auto_copy=False, auto_open=False):
+        try:
+            cap.stop()
+        except Exception as e:
+            self.q.put(("log_a", t("msg_process_fail") % e))
+        finally:
+            self._audio_pipeline(path, auto_copy, auto_open)
 
     def _audio_pipeline(self, path, auto_copy=False, auto_open=False):
         try:
@@ -3725,6 +3740,8 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))
+        finally:
+            self._audio_stopping = False
 
     # ---------- 录屏 ----------
     def _res_options(self):
