@@ -670,3 +670,47 @@ def test_open_txt_dir_actions(monkeypatch, tmp_path):
     app._open_txt_dir()
     assert opened == [str(tmp_path)], "文件没了应退回打开所在目录"
     root.destroy()
+
+
+def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
+    """画廊缩略图要缓存：每张 2K 截图解码约 0.13s，每次截图都重解会明显卡顿。"""
+    import tkinter as tk
+    from PIL import Image
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    for i in range(3):
+        Image.new("RGB", (400, 300), (i * 40, 10, 10)).save(tmp_path / ("shot_%d.png" % i))
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.out_shot = str(tmp_path)
+    app._thumb_cache = {}
+
+    app._load_gallery()
+    first = list(app._gal_thumbs)
+    app._load_gallery()
+    second = list(app._gal_thumbs)
+    assert len(first) == 3
+    assert all(a is b for a, b in zip(first, second)), "应复用缓存里的 PhotoImage"
+
+    # 新增一张后，缓存里多一条，旧对象仍然复用
+    Image.new("RGB", (400, 300), (1, 2, 3)).save(tmp_path / "shot_new.png")
+    app._load_gallery()
+    third = list(app._gal_thumbs)
+    assert len(third) == 4
+    assert set(map(id, first)) <= set(map(id, third))
+    root.destroy()

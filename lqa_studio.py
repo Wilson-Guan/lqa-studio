@@ -2548,11 +2548,23 @@ class Studio:
         self._gal_thumbs = []
         self._gal_paths = [p for _, p in files]
         from PIL import Image, ImageTk
+        cache = getattr(self, "_thumb_cache", {})
+        new_cache = {}
         for p in self._gal_paths:
+            # 缩略图缓存：2K 截图解码一次约 0.13s，12 张就是 1.6s；
+            # 每次截图都重解一遍会让连拍明显卡顿
             try:
-                im = Image.open(p)
-                im.thumbnail((72, 40))
-                tkimg = ImageTk.PhotoImage(im)
+                key = (p, os.path.getmtime(p))
+            except Exception:
+                key = (p, 0)
+            tkimg = cache.get(key)
+            new_cache[key] = tkimg
+            try:
+                if tkimg is None:
+                    im = Image.open(p)
+                    im.thumbnail((72, 40))
+                    tkimg = ImageTk.PhotoImage(im)
+                    new_cache[key] = tkimg
                 self._gal_thumbs.append(tkimg)
                 lb = tk.Label(self.gal_frame, image=tkimg, bg=T.surface2, bd=0,
                               highlightthickness=1, highlightbackground=T.border,
@@ -2565,6 +2577,7 @@ class Studio:
         if len(self._gal_all) > limit:
             Button(self.gal_frame, t("btn_more"), "ghost", self._more_gallery,
                    width=40, height=40).pack(side="left", padx=3)
+        self._thumb_cache = new_cache
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
 
