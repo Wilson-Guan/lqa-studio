@@ -1084,10 +1084,17 @@ class Studio:
     def _refresh_local_terms(self):
         try:
             import terminology
-            n = len(terminology.load_local_terms())
-            self.lb_local_terms.configure(text=tr("本地术语 %d 条") % n)
-        except Exception:
-            pass
+            local = terminology.load_local_terms()
+            err = getattr(terminology, "LAST_LOAD_ERROR", "")
+            if err:
+                # 文件坏了要让用户知道：否则术语检查看起来「没有问题」
+                self.lb_local_terms.configure(text=tr("本地术语读取失败"))
+                self.toast.show(err, "err")
+                return
+            self.lb_local_terms.configure(text=tr("本地术语 %d 条") % len(local))
+        except Exception as e:
+            self.lb_local_terms.configure(text=tr("本地术语读取失败"))
+            self.toast.show(tr("读取本地术语失败：%s") % e, "err")
 
     def _clear_local_terms(self):
         try:

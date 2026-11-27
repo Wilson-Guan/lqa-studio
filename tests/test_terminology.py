@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """术语表比对逻辑单元测试（不依赖飞书/网络）。"""
+import os
+
 import terminology
 
 
@@ -50,3 +52,32 @@ def test_close_enough_needs_high_overlap():
     assert terminology._close_enough(("her", "majesty's"), ("her", "majesty's", "grace")) is True
     # 短语比术语长太多
     assert terminology._close_enough(("a", "b", "c", "d"), ("a", "b")) is False
+
+
+def test_corrupt_local_terms_is_backed_up_and_never_clobbered(tmp_path, monkeypatch):
+    """local_terms.json 坏了不能当成「没有术语」再写回去，把用户积累全抹掉。"""
+    import terminology as tm
+
+    path = tmp_path / "local_terms.json"
+    monkeypatch.setattr(tm, "LOCAL_TERMS_PATH", str(path))
+    path.write_text("{ broken", encoding="utf-8")
+
+    assert tm.load_local_terms() == {}
+    assert tm.LAST_LOAD_ERROR
+    backups = [p for p in os.listdir(str(tmp_path)) if ".bad-" in p]
+    assert backups, "坏文件应当被备份一份"
+
+    # 关键：读失败时拒绝写入，原文件保持原样（用户还能自己修）
+    try:
+        tm.add_local_term("源", "target")
+    except RuntimeError as e:
+        assert "无法解析" in str(e)
+    else:
+        raise AssertionError("读失败时不该允许覆盖")
+    assert path.read_text(encoding="utf-8") == "{ broken"
+
+    # 修好之后可以正常读写
+    path.write_text("{}", encoding="utf-8")
+    assert tm.add_local_term("源", "target") == 1
+    assert tm.load_local_terms() == {"源": "target"}
+    assert tm.LAST_LOAD_ERROR == ""

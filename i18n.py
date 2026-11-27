@@ -1466,6 +1466,8 @@ def t(key):
 # 新代码请用 t("key")；这张表只用于收口历史文案（tests/test_i18n_source.py 会检查）。
 EN_BY_ZH = {
     "打开日志目录失败：%s": "Could not open the log folder: %s",
+    "本地术语读取失败": "Could not read local glossary",
+    "读取本地术语失败：%s": "Could not read local glossary: %s",
     '%d 秒后截图…': '%d s to capture…',
     '中文和英文都要填': 'Fill in both Chinese and English',
     '先填起始行号（数字）': 'Enter the start row number first',

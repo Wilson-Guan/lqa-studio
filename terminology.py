@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import time
 
 from utils import HERE
 
@@ -43,18 +44,44 @@ def fetch_terms():
     return terms
 
 
+LAST_LOAD_ERROR = ""      # 上次读本地术语失败的原因（界面据此提示一次）
+
+
 def load_local_terms():
-    """读本地自定义术语（不写飞书，只本地生效）。"""
+    """读本地自定义术语（不写飞书，只本地生效）。
+
+    解析失败时先备份坏文件并记下原因，返回 {}。**不能**悄悄当成「没有术语」：
+    紧接着如果再保存一次，用户手工积累的术语就被抹掉了。
+    """
+    global LAST_LOAD_ERROR
+    LAST_LOAD_ERROR = ""
+    if not os.path.exists(LOCAL_TERMS_PATH):
+        return {}
     try:
         with io.open(LOCAL_TERMS_PATH, encoding='utf-8') as fh:
-            return json.load(fh)
-    except Exception:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError("内容不是键值表")
+        return data
+    except Exception as e:
+        bak = ""
+        try:
+            import shutil
+            bak = "%s.bad-%s" % (LOCAL_TERMS_PATH, time.strftime("%Y%m%d_%H%M%S"))
+            shutil.copyfile(LOCAL_TERMS_PATH, bak)
+        except Exception:
+            bak = ""
+        LAST_LOAD_ERROR = "本地术语文件无法解析（%s）%s" % (
+            e, ("，已备份为 %s" % os.path.basename(bak)) if bak else "")
         return {}
 
 
 def add_local_term(zh, en):
     """新增/覆盖一条本地术语。返回本地术语总数。"""
     local = load_local_terms()
+    if LAST_LOAD_ERROR:
+        # 读不出来就写回 = 把旧术语清空，宁可让调用方看到失败
+        raise RuntimeError(LAST_LOAD_ERROR + "；请修好或删掉该文件后再添加")
     local[zh] = en
     with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
         json.dump(local, fh, ensure_ascii=False, indent=2)
