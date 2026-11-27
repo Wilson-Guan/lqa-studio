@@ -4231,7 +4231,12 @@ class Studio:
                         threading.Thread(target=self._overlay_clicks_bg,
                                          args=(self.video_path, mapped, out), daemon=True).start()
         if not empty and self.cap and self.cap.capturing:
-            threading.Thread(target=self._mux, daemon=True).start()
+            # 把「这一段的」对象和路径钉死在参数里：合流是后台线程，若用户立刻开录
+            # 下一段，self.cap / self.cap_path / self.video_path 都会被改写，
+            # 结果会把下一段的声音合进这一段视频
+            threading.Thread(target=self._mux,
+                             args=(self.cap, self.video_path, self.cap_path),
+                             daemon=True).start()
         elif self.cap and self.cap.capturing:
             # 空录屏也要把抓声停掉，否则 wav 一直写下去
             try:
@@ -4239,12 +4244,17 @@ class Studio:
             except Exception:
                 pass
 
-    def _mux(self):
-        self.cap.stop()
-        wav, vid = self.cap_path, self.video_path
+    def _mux(self, cap=None, vid=None, wav=None):
+        cap = cap if cap is not None else self.cap
+        vid = vid or self.video_path
+        wav = wav or self.cap_path
+        try:
+            cap.stop()
+        except Exception:
+            pass
         if not (os.path.exists(wav) and os.path.exists(vid)):
             return
-        if getattr(self.cap, "frames", 0) == 0:
+        if getattr(cap, "frames", 0) == 0:
             # 端点静音时录到的 wav 只有文件头，合流必然失败；别报「合流失败」糊弄人
             self.q.put(("log_v", tr("录屏期间没有采集到声音（端点静音），已保留无声视频")))
             self.q.put(("toast", (tr("录屏已保存（无声）"), "warn")))
@@ -4252,8 +4262,8 @@ class Studio:
                 os.remove(wav)
             except Exception:
                 pass
-            self.video_path = vid
-            self.cap_path = None
+            if self.video_path == vid:
+                self.cap_path = None
             return
         self.q.put(("log_v", "合流中…"))
         out = vid.replace(".mp4", "_av.mp4")
@@ -4284,8 +4294,9 @@ class Studio:
                 self.q.put(("log_v", "已清理中间产物：%s" % "、".join(removed)))
             elif self.st.get("keep_raw_video", False):
                 self.q.put(("log_v", "已按设置保留原始文件与临时音频"))
-            self.video_path = out
-            self.cap_path = None
+            if self.video_path == vid:      # 已经开始录下一段就别动它的路径
+                self.video_path = out
+                self.cap_path = None
             self.q.put(("toast", ("录屏已合成", "ok")))
         else:
             self.q.put(("log_v", "合流失败：%s" % r.stderr.decode("utf-8", "ignore")[:200]))

@@ -1390,3 +1390,59 @@ def test_burst_reports_failed_shots(monkeypatch):
     assert level == "err", (msg, level)
     assert "2" in msg and "1" in msg and "磁盘空间不足" in msg, msg
     root.destroy()
+
+
+def test_mux_uses_captured_paths_not_live_ones(monkeypatch, tmp_path):
+    """合流跑在后台：用户立刻开录下一段时，不能把新录的声音合进上一段视频。"""
+    import subprocess as _sp
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    old_vid = tmp_path / "screen_a.mp4"
+    old_wav = tmp_path / "audio_a.wav"
+    old_vid.write_bytes(b"v" * 2048)
+    old_wav.write_bytes(b"a" * 2048)
+    new_vid = tmp_path / "screen_b.mp4"
+    new_wav = tmp_path / "audio_b.wav"
+    new_vid.write_bytes(b"v2" * 2048)
+    new_wav.write_bytes(b"a2" * 2048)
+
+    class Cap:
+        frames = 16000
+        name = "audio_a.wav"
+
+        def __init__(self, path):
+            self.path = path
+
+        def stop(self):
+            # 模拟「合流还没开始，用户已经点了下一段录制」
+            app.video_path = str(new_vid)
+            app.cap_path = str(new_wav)
+
+    calls = []
+
+    class R:
+        returncode = 0
+        stdout = b""
+        stderr = b""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        out = cmd[cmd.index("-y") + 1]
+        open(out, "wb").write(b"muxed")
+        return R()
+
+    monkeypatch.setattr(L, "run_hidden", fake_run)
+    monkeypatch.setattr(L.os.path, "exists", lambda p: True)
+    monkeypatch.setattr(L.os.path, "getsize", lambda p: 4096)
+
+    app._mux(Cap(str(old_wav)), str(old_vid), str(old_wav))
+
+    assert calls, "应当调用一次合流"
+    cmd = calls[0]
+    assert str(old_vid) in cmd and str(old_wav) in cmd
+    assert str(new_wav) not in cmd and str(new_vid) not in cmd
+    # 收尾不能把新录制的路径改掉
+    assert app.video_path == str(new_vid)
+    assert app.cap_path == str(new_wav)
+    root.destroy()
