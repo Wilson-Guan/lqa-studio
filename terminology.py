@@ -13,13 +13,16 @@ CACHE_PATH = os.path.join(HERE, "terminology_cache.json")
 LOCAL_TERMS_PATH = os.path.join(HERE, "local_terms.json")
 FEISHU_TOKEN = "Txj2sKJY3hnzExtP0HTcpei9npd"
 FEISHU_SHEET = "ew8iRO"
+# 整列拉取：原来写死 D2:E2700，表长过 2700 行之后新术语会被悄悄漏掉
+TERMS_RANGE = "D:E"
+LAST_FETCH_ERROR = ""     # 上次拉取术语表失败的原因
 
 
 def fetch_terms():
     """从飞书术语表 TB 拉全量中文→英文，返回 dict。"""
     import csv as _csv
     cmd = ('lark-cli sheets +csv-get --as user --spreadsheet-token %s '
-           '--sheet-id %s --range D2:E2700' % (FEISHU_TOKEN, FEISHU_SHEET))
+           '--sheet-id %s --range %s' % (FEISHU_TOKEN, FEISHU_SHEET, TERMS_RANGE))
     r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
                        timeout=120, shell=True)
     d = json.loads(r.stdout)
@@ -28,6 +31,8 @@ def fetch_terms():
     for line in csv_text.split('\n'):
         line = line.strip()
         if not line or '[row=' not in line:
+            continue
+        if line.startswith('[row=1]'):      # 表头：Chinese_PRC,English
             continue
         content = line.split(']', 1)[1].lstrip('= ').strip()
         if not content:
@@ -108,7 +113,13 @@ def load_terms(force_refresh=False):
         except Exception:
             terms = {}
     if force_refresh or not terms:
-        fresh = fetch_terms()
+        global LAST_FETCH_ERROR
+        LAST_FETCH_ERROR = ""
+        try:
+            fresh = fetch_terms()
+        except Exception as e:
+            LAST_FETCH_ERROR = "拉取术语表失败：%s" % str(e)[:160]
+            fresh = {}
         if fresh:
             terms = fresh
             try:
@@ -119,6 +130,9 @@ def load_terms(force_refresh=False):
     local = load_local_terms()
     if local:
         terms.update(local)
+    if not terms:
+        LAST_FETCH_ERROR = LAST_FETCH_ERROR or (
+            "术语表为空（缓存与飞书都没读到），术语检查不会发现问题")
     return terms
 
 

@@ -1049,7 +1049,12 @@ class Studio:
         try:
             import terminology
             n = len(terminology.load_terms(force_refresh=True))
-            self.q.put(("toast", ("术语表已刷新：%d 条" % n, "ok")))
+            warn = getattr(terminology, "LAST_FETCH_ERROR", "")
+            if warn:
+                # 「0 条」不是刷新成功：术语检查会一条都查不出来
+                self.q.put(("toast", (warn, "err")))
+            else:
+                self.q.put(("toast", ("术语表已刷新：%d 条" % n, "ok")))
         except Exception as e:
             self.q.put(("toast", ("刷新失败：%s" % e, "err")))
 
@@ -1291,6 +1296,10 @@ class Studio:
                 self.q.put(("toast", (t("msg_no_langdb"), "err")))
                 return
             terms = terminology.load_terms()
+            warn = getattr(terminology, "LAST_FETCH_ERROR", "")
+            if warn:
+                self.q.put(("log_lang", warn))
+                self.q.put(("toast", (warn, "err")))
             self.q.put(("log_lang", "全量扫描中（%d 条术语）…" % len(terms)))
 
             def prog(a, b):

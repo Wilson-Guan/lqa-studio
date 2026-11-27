@@ -81,3 +81,40 @@ def test_corrupt_local_terms_is_backed_up_and_never_clobbered(tmp_path, monkeypa
     assert tm.add_local_term("源", "target") == 1
     assert tm.load_local_terms() == {"源": "target"}
     assert tm.LAST_LOAD_ERROR == ""
+
+
+def test_fetch_failure_does_not_raise_and_is_reported(tmp_path, monkeypatch):
+    """拉不到术语表时不能抛异常，也不能让「0 条」看起来像成功。"""
+    import json as _json
+    import terminology as tm
+
+    monkeypatch.setattr(tm, "CACHE_PATH", str(tmp_path / "cache.json"))
+    monkeypatch.setattr(tm, "LOCAL_TERMS_PATH", str(tmp_path / "local.json"))
+
+    def boom(*a, **k):
+        raise TimeoutError("lark-cli 超时")
+
+    monkeypatch.setattr(tm.subprocess, "run", boom)
+    assert tm.load_terms(force_refresh=True) == {}
+    assert "超时" in tm.LAST_FETCH_ERROR
+
+
+def test_terms_skip_header_and_use_whole_column(tmp_path, monkeypatch):
+    """整列拉取时表头不能被当成术语；新术语不该被 2700 行上限截掉。"""
+    import json as _json
+    import terminology as tm
+
+    monkeypatch.setattr(tm, "CACHE_PATH", str(tmp_path / "cache.json"))
+    monkeypatch.setattr(tm, "LOCAL_TERMS_PATH", str(tmp_path / "local.json"))
+    assert tm.TERMS_RANGE == "D:E", "不该再写死行号上限"
+
+    rows = ["[row=1] Chinese_PRC,English", "[row=2] 埃德加,Edgar",
+            "[row=3] 金币,Gold Coin"]
+
+    class R:
+        stdout = _json.dumps({"data": {"annotated_csv": chr(10).join(rows)}})
+
+    monkeypatch.setattr(tm.subprocess, "run", lambda *a, **k: R())
+    terms = tm.load_terms(force_refresh=True)
+    assert terms == {"埃德加": "Edgar", "金币": "Gold Coin"}
+    assert "Chinese_PRC" not in terms
