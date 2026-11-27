@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 20:00）
+## 最近一次升级（2026-11-27 20:10）
+- 主题：清掉后台线程里的 Tk 调用（和上一轮 OCR 是同一类病）。用 AST 扫所有 `Thread(target=self.xxx)` 目标函数，发现两处残留：`_audio_pipeline` 在线程里读 `sw_auto_copy.get()` / `sw_auto_open.get()`（录音收尾的自动复制/自动打开因此静默失效），`_update_worker` 在线程里直接 `self.root.destroy()`（自动更新应用后会抛 Tcl 错）。修法：开关值在 `stop_audio`（主线程）读出后传参；更新收尾改为投递 `("quit_app", None)`，由 `_handle` 在主线程销毁窗口。
+- 新增 `tests/test_thread_safety.py`：AST 静态断言「线程目标函数体内不得出现 Tk 控件方法调用」（`self.st` / `self.q` 等安全接收者除外），扫出问题直接失败并给出文件行号。
+- 验证：`_audio_pipeline(p, True, False)` → 队列里出现 `auto_copy_a` 而**没有** `auto_open_txt`（说明传参生效）；自动更新走完 → 队列出现 `quit_app`（不再在线程里 destroy）；重扫全仓「剩余可疑线程内 Tk 调用：无」；29 个 pytest 全绿（32.9s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.32。
+
+## 上一批升级（2026-11-27 20:00）
 - 主题：修「OCR 必失败」+ 新增「存完自动 OCR」开关。`_ocr_worker` 在后台线程里读 `cb_ocr_lang.get()`（Tk 控件），从非主线程调用必抛 `RuntimeError: main thread is not in main loop`，于是每次 OCR 都直接失败、文本区只显示这句英文报错。现在语言在主线程读好再传进线程。顺带在截图页加「存完自动 OCR」开关（持久化到 `auto_ocr`，切换即保存），截完图自动跑一次 OCR 并写同名 txt。
 - 验证：桩掉 `_do_ocr` 可见开关关时 0 次调用、开时 1 次；真实 OCR 端到端——存一张带 “HELLO LQA 123” 的白底图，自动 OCR 后文本框读出 `HELLO LQA 123` 并生成同名 `.txt`；另在后台线程读控件复现出 `RuntimeError: main thread is not in main loop`，证明修复前该路径 100% 失败；28 个 pytest 全绿；深浅两套冒烟 `SMOKE_OK`；版本 1.8.31。
 

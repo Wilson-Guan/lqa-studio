@@ -2123,7 +2123,7 @@ class Studio:
                 subprocess.Popen(["bash", script])
             else:
                 subprocess.Popen(["cmd", "/c", script])
-            self.root.destroy()
+            self.q.put(("quit_app", None))
         except Exception as e:
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
 
@@ -2244,6 +2244,11 @@ class Studio:
             self._last_txt = val
         elif kind == "video_stop":
             self._auto_stop_video(val)
+        elif kind == "quit_app":
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
         elif kind == "about_env":
             self._apply_about_env(val)
         elif kind == "selfcheck":
@@ -3391,9 +3396,17 @@ class Studio:
         self.status("已停止")
         self.lb_adev.configure(text="处理中…")
         self._load_audio_list()
-        threading.Thread(target=self._audio_pipeline, args=(path,), daemon=True).start()
+        # 开关必须在主线程读：后台线程里 self.sw_xxx.get() 会抛
+        # "main thread is not in main loop"，整段收尾逻辑就断了
+        try:
+            auto_copy = bool(self.sw_auto_copy.get())
+            auto_open = bool(self.sw_auto_open.get())
+        except Exception:
+            auto_copy, auto_open = False, False
+        threading.Thread(target=self._audio_pipeline,
+                         args=(path, auto_copy, auto_open), daemon=True).start()
 
-    def _audio_pipeline(self, path):
+    def _audio_pipeline(self, path, auto_copy=False, auto_open=False):
         try:
             w = wave.open(path)
             ch = w.getnchannels()
@@ -3432,9 +3445,9 @@ class Studio:
                     return
             self._transcribe(cut, "log_a", cancel=threading.Event())
             history.add("audio", path)
-            if self.sw_auto_copy.get():
+            if auto_copy:
                 self.q.put(("auto_copy_a", None))
-            if self.sw_auto_open.get():
+            if auto_open:
                 self.q.put(("auto_open_txt", None))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
