@@ -125,3 +125,26 @@ def test_same_file_added_twice_keeps_single_row(db, tmp_path):
     rows = index.search("")
     assert len(rows) == 1
     assert rows[0][4] == "new text"
+
+
+def test_corrupt_db_is_backed_up_and_rebuilt(tmp_path, monkeypatch):
+    """history.db 坏了不能从此静默丢记录：应备份重建，并留下说明。"""
+    import index
+
+    db = tmp_path / "history.db"
+    monkeypatch.setattr(index, "DB_PATH", str(db))
+    db.write_bytes(b"not a sqlite database" * 50)
+
+    assert index.init() is True
+    assert index.LAST_REPAIR, "应记下修复说明"
+    assert [p for p in os.listdir(str(tmp_path)) if ".bad-" in p], "坏库要备份"
+
+    shot = tmp_path / "a.png"
+    shot.write_bytes(b"x")
+    index.add("shot", str(shot), "hello")
+    assert index.count() == 1
+
+    # 修复说明只取走一次，之后健康检查是干净的
+    assert index.take_repair()
+    assert index.take_repair() == ""
+    assert index.health() == ""

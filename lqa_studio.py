@@ -1500,8 +1500,12 @@ class Studio:
             self.lb_hist_stats.configure(
                 text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—")
                 + "  ·  " + tr("今日 %d") % history.today_count())
-        except Exception:
-            pass
+            repair = getattr(history, "take_repair", lambda: "")()
+            if repair:
+                # 索引曾经坏过、已重建：不提示的话用户会以为历史记录「自己没了」
+                self.toast.show(repair, "warn")
+        except Exception as e:
+            self.lb_hist_stats.configure(text=tr("历史索引读取失败：%s") % e)
 
     def _clean_missing(self):
         n = history.delete_missing()

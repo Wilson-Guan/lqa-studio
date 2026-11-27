@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.78"
+APP_VER = "1.8.79"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -789,6 +789,12 @@ def self_check_report(st, out_dirs=None):
     except Exception:
         cli = None
     add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"))
+    try:
+        import index as _index
+        h = _index.health()
+        add("历史索引", h or "正常")
+    except Exception as e:
+        add("历史索引", "检查失败：%s" % e)
 
     # 关键设置（token 打码）：行为怪的时侯先看这一段，比让用户复述设置有用来得多
     def _mask(v):

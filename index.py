@@ -31,11 +31,80 @@ CREATE INDEX IF NOT EXISTS idx_judgments_type ON judgments(issue_type);
 """
 
 
-def init():
+LAST_REPAIR = ""      # 上次检测到并修复的库问题（界面提示一次）
+
+
+def _create():
     con = sqlite3.connect(DB_PATH)
-    con.executescript(_SCHEMA)
-    con.commit()
-    con.close()
+    try:
+        con.executescript(_SCHEMA)
+        con.commit()
+    finally:
+        # 必须关：Windows 上没关的连接会让坏库文件挪不走（WinError 32），
+        # 自愈逻辑就卡在「备份失败」这一步
+        con.close()
+
+
+def init():
+    """建表/自愈。库文件损坏时先备份再重建，而不是让所有写入静默失败。
+
+    以前这里一抛异常，add/search/count 就各自 `except: pass`：历史索引从此
+    全是空的，界面看起来只是「没有记录」，用户不会知道索引已经废了。
+    """
+    global LAST_REPAIR
+    try:
+        _create()
+        return True
+    except sqlite3.DatabaseError as e:
+        bak = "%s.bad-%s" % (DB_PATH, time.strftime("%Y%m%d_%H%M%S"))
+        moved = False
+        try:
+            os.replace(DB_PATH, bak)
+            moved = True
+        except Exception:
+            try:
+                os.remove(DB_PATH)
+                moved = True
+            except Exception:
+                pass
+        LAST_REPAIR = "history.db 已损坏（%s）%s" % (
+            e, ("，已备份为 %s 并重建索引" % os.path.basename(bak)) if moved
+            else "，且无法备份/删除，请手动处理")
+        if not moved:
+            return False
+        try:
+            _create()
+            return True
+        except Exception:
+            return False
+    except Exception:
+        return False
+
+
+def take_repair():
+    """取走（并清空）上次的修复说明，供界面提示一次。"""
+    global LAST_REPAIR
+    msg, LAST_REPAIR = LAST_REPAIR, ""
+    return msg
+
+
+def health():
+    """返回库健康说明；正常返回空串。"""
+    msg = take_repair()
+    init()
+    msg = msg or take_repair()
+    if msg:
+        return msg
+    try:
+        con = sqlite3.connect(DB_PATH)
+        row = con.execute("PRAGMA quick_check").fetchone()
+        con.close()
+        msg = (row[0] if row else "") or ""
+        if msg.lower() != "ok":
+            return "history.db 自检异常：%s" % msg[:80]
+    except Exception as e:
+        return "history.db 无法读取：%s" % e
+    return ""
 
 
 def add(kind, path, text=""):
@@ -57,6 +126,7 @@ def add(kind, path, text=""):
 
 def update_text(path, text):
     try:
+        init()
         con = sqlite3.connect(DB_PATH)
         con.execute("UPDATE items SET text=? WHERE path=?", (text, path))
         con.commit()
@@ -146,6 +216,7 @@ def today_count():
     """今天的记录数。"""
     try:
         import datetime
+        init()
         con = sqlite3.connect(DB_PATH)
         t0 = time.mktime(datetime.date.today().timetuple())
         n = con.execute("SELECT COUNT(*) FROM items WHERE created >= ?", (t0,)).fetchone()[0]
