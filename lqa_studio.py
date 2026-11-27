@@ -31,6 +31,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
+                   tool_version,
                    diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
                    reveal_in_folder, claim_single_instance, activate_window, message_box)
@@ -108,7 +109,8 @@ class Studio:
             threading.Thread(target=self._check_update, daemon=True).start()
         except Exception:
             pass
-        self.root.after(300, self._load_gallery)
+        # 画廊缩略图要解码整张 2K 截图（8 张约 1.8s），等窗口画出来再加载
+        self.root.after(900, self._load_gallery)
 
     # ---------- 目录 ----------
     def _dirs(self):
@@ -1814,13 +1816,10 @@ class Studio:
         info.pack(fill="x")
         tk.Label(info, text=APP_NAME, bg=T.surface, fg=T.text,
                  font=(T.f_ui, 13, "bold")).pack(anchor="w")
-        try:
-            ok, issues = quick_check()
-            env_text = t("env_ok") if ok else (t("env_missing") % "、".join(issues))
-            tk.Label(info, text=env_text, bg=T.surface, fg=(T.green if ok else T.amber),
-                     font=(T.f_ui, 9, "bold")).pack(anchor="w", pady=(2, 0))
-        except Exception:
-            pass
+        # 体检要跑 ffmpeg/tesseract 子进程（本机 3.5s），不能在启动路径上等
+        self.lb_env = tk.Label(info, text=t("env_checking"), bg=T.surface, fg=T.dim2,
+                               font=(T.f_ui, 9, "bold"))
+        self.lb_env.pack(anchor="w", pady=(2, 0))
         tk.Label(info, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(anchor="w", pady=(2, 10))
         urow = tk.Frame(info, bg=T.surface)
@@ -1828,9 +1827,13 @@ class Studio:
         Button(urow, t("btn_check_update"), "ghost", self._do_update, width=110, height=28).pack(side="left")
         self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_update.pack(side="left", padx=8)
-        for line in self._deps():
-            tk.Label(info, text=line, bg=T.surface, fg=T.dim2,
-                     font=(T.f_num, 8)).pack(anchor="w")
+        self.deps_box = tk.Frame(info, bg=T.surface)
+        self.deps_box.pack(fill="x")
+        cached_env = getattr(self, "_about_env", None)
+        if cached_env:
+            self._apply_about_env(cached_env)
+        else:
+            self.root.after(120, self._about_env_async)
 
         ck = Card(p, t("card_selfcheck"), t("hint_selfcheck"))
         ck.pack(fill="x", pady=(10, 0))
@@ -1908,6 +1911,40 @@ class Studio:
             text = t("msg_check_fail") % e
         self.q.put(("selfcheck", text))
 
+    def _about_env_async(self):
+        """后台算体检结论与依赖版本，算完再填标签 —— 窗口先出来。"""
+        if getattr(self, "_about_env_running", False):
+            return
+        self._about_env_running = True
+
+        def work():
+            try:
+                ok, issues = quick_check()
+                env = {"ok": ok, "issues": issues, "deps": self._deps()}
+            except Exception as e:
+                env = {"ok": False, "issues": [str(e)], "deps": []}
+            self.q.put(("about_env", env))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apply_about_env(self, env):
+        self._about_env = env
+        self._about_env_running = False
+        ok = env.get("ok")
+        text = t("env_ok") if ok else (t("env_missing") % "、".join(env.get("issues") or []))
+        try:
+            self.lb_env.configure(text=text, fg=(T.green if ok else T.amber))
+        except Exception:
+            pass
+        box = getattr(self, "deps_box", None)
+        if box is None:
+            return
+        for child in box.winfo_children():
+            child.destroy()
+        for line in env.get("deps") or []:
+            tk.Label(box, text=line, bg=T.surface, fg=T.dim2,
+                     font=(T.f_num, 8)).pack(anchor="w")
+
     def _open_settings_file(self):
         if not os.path.exists(SETTINGS_PATH):
             save_settings(self.st)
@@ -1926,18 +1963,11 @@ class Studio:
                 out.append("%s %s" % (name, v))
             except Exception:
                 out.append("%s %s" % (name, t("dep_missing")))
-        try:
-            r = subprocess.run([FFMPEG, "-version"], capture_output=True, text=True, timeout=10)
-            line = (r.stdout or "").strip().splitlines()
-            out.append("ffmpeg " + (line[0].replace("ffmpeg version ", "")[:50] if line else "?"))
-        except Exception:
-            out.append("ffmpeg " + t("dep_missing"))
-        try:
-            r = subprocess.run(["tesseract", "--version"], capture_output=True, text=True, timeout=10)
-            line = (r.stdout or "").strip().splitlines()
-            out.append("tesseract " + (line[0][:50] if line else "?"))
-        except Exception:
-            out.append("tesseract " + t("dep_missing"))
+        ver = tool_version([FFMPEG, "-version"])
+        out.append("ffmpeg " + (ver.replace("ffmpeg version ", "")[:50] if ver
+                                else t("dep_missing")))
+        ver = tool_version(["tesseract", "--version"])
+        out.append("tesseract " + (ver[:50] if ver else t("dep_missing")))
         return out
 
     # 关于页的快捷键表：与 _bind_keys / osutil.HOTKEY_BINDINGS 保持一致
@@ -2107,7 +2137,11 @@ class Studio:
                 except Exception:
                     pass
         finally:
-            self.root.after(80, self._pump)
+            try:                     # 窗口已在销毁时不要再排下一轮，否则会抛 TclError
+                if self.root.winfo_exists():
+                    self.root.after(80, self._pump)
+            except Exception:
+                pass
 
     def _handle(self, item):
         kind = item[0]
@@ -2203,6 +2237,8 @@ class Studio:
             self._last_txt = val
         elif kind == "video_stop":
             self._auto_stop_video(val)
+        elif kind == "about_env":
+            self._apply_about_env(val)
         elif kind == "selfcheck":
             self.txt_check.configure(state="normal")
             self.txt_check.delete("1.0", "end")

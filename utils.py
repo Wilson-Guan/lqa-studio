@@ -22,7 +22,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.28"
+APP_VER = "1.8.29"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -397,24 +397,49 @@ def human_size(n):
         n /= 1024.0
 
 
+_TOOL_VER_CACHE = {}
+
+
+def tool_version(cmd, timeout=10):
+    """跑一次 `<cmd> -version` 并缓存首行；工具不存在时返回空串。
+
+    这台机器上 ffmpeg -version 要 3.5 秒，启动路径里每调一次就卡一次，
+    所以结果必须缓存。
+    """
+    key = tuple(cmd)
+    if key in _TOOL_VER_CACHE:
+        return _TOOL_VER_CACHE[key]
+    text = ""
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout)
+        lines = (r.stdout or "").strip().splitlines()
+        if lines:
+            text = lines[0].strip()
+    except Exception:
+        text = ""
+    _TOOL_VER_CACHE[key] = text
+    return text
+
+
+def module_present(name):
+    """只查装没装，不真的 import —— import faster_whisper 要 1.3 秒。"""
+    try:
+        import importlib.util
+        return importlib.util.find_spec(name) is not None
+    except Exception:
+        return False
+
+
 def quick_check():
-    """环境体检：返回 (是否就绪, 缺失/问题项列表)。"""
+    """环境体检：返回 (是否就绪, 缺失/问题项列表)。走缓存，可在后台调。"""
     issues = []
-    try:
-        subprocess.run([FFMPEG, "-version"], capture_output=True, timeout=10)
-    except Exception:
+    if not tool_version([FFMPEG, "-version"]):
         issues.append("ffmpeg")
-    try:
-        r = subprocess.run(["tesseract", "--version"], capture_output=True, timeout=10)
-        if r.returncode != 0:
-            issues.append("tesseract")
-    except Exception:
+    if not tool_version(["tesseract", "--version"]):
         issues.append("tesseract")
     for mod, name in (("faster_whisper", "faster-whisper"), ("soundcard", "soundcard"),
                       ("PIL", "Pillow"), ("numpy", "numpy")):
-        try:
-            __import__(mod)
-        except Exception:
+        if not module_present(mod):
             issues.append(name)
     return (not issues, issues)
 

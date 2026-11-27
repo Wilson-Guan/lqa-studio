@@ -2,6 +2,9 @@
 """核心纯函数单元测试。"""
 import numpy as np
 
+import subprocess
+
+import utils
 from utils import (human_size, normalize_quotes, word_diff, score_quotes,
                    segment_quotes, check_placeholders, plan_windows, unique_path,
                    clean_path, disk_free, grade_translation)
@@ -89,3 +92,39 @@ def test_grade_translation():
     assert grade_translation(None) == (0, "致命")
     # 术语可疑扣分：0.9 * 100 - 10 = 80
     assert grade_translation(0.9, ["a→b"]) == (80, "可接受")
+
+
+def test_tool_version_cached(monkeypatch):
+    """ffmpeg -version 本机要 3.5 秒，结果必须缓存，否则每次开关于页都卡。"""
+    calls = {"n": 0}
+
+    class R:
+        stdout = "ffmpeg version 9.9-test"
+        returncode = 0
+
+    def fake_run(cmd, **kw):
+        calls["n"] += 1
+        return R()
+
+    utils._TOOL_VER_CACHE.clear()
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    a = utils.tool_version(["ffmpeg", "-version"])
+    b = utils.tool_version(["ffmpeg", "-version"])
+    assert a == b and "9.9-test" in a
+    assert calls["n"] == 1, "重复起子进程了"
+    utils._TOOL_VER_CACHE.clear()
+
+
+def test_tool_version_missing_tool(monkeypatch):
+    def boom(cmd, **kw):
+        raise FileNotFoundError(cmd[0])
+
+    utils._TOOL_VER_CACHE.clear()
+    monkeypatch.setattr(subprocess, "run", boom)
+    assert utils.tool_version(["nope-not-here", "-version"]) == ""
+    utils._TOOL_VER_CACHE.clear()
+
+
+def test_module_present_checks_without_importing():
+    assert utils.module_present("json") is True
+    assert utils.module_present("definitely_not_a_module_xyz") is False
