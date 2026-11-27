@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 20:20）
+## 最近一次升级（2026-11-27 20:30）
+- 主题：输出目录不可用时回落到默认目录。实测把 `out_root` 指成一个**已存在的文件**或**不存在的盘符**（U 盘拔了、网络盘掉线、手改设置），`_dirs()` 里 `os.makedirs` 直接抛 `FileNotFoundError`，**程序启动即崩**、双击没反应。现在 `_dirs()` 包一层：建目录失败就记下原因、把 `out_root` 换回 `workspace/captures` 并写回设置，`after(900)` 弹出「输出目录不可用（原因），已改用 …」；两个启动提示函数加了窗口存活判断，避免关窗瞬间的 after 回调报错。
+- 验证：路径是文件 / 盘符不存在 两种情形都能正常启动，`out_shot` 落到 `workspace/captures/screenshots`，toast 文案正确，settings.json 被改成可用路径；新增 GUI 测试 `test_unusable_out_root_falls_back` 固定该行为；33 个 pytest 全绿（40.2s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.34。
+
+## 上一批升级（2026-11-27 20:20）
 - 主题：设置文件被改坏也不崩。`load_settings()` 原来直接 `s.update(json.load(...))`，settings.json 是人可编辑的（关于页就有「打开设置文件」入口），一旦写成 `"out_root": 42`、`"fps": "abc"`，启动直接 `TypeError: expected str, bytes or os.PathLike object, not int` 崩掉。现在新增 `sanitize_settings()`：逐字段做类型/取值校验（布尔接受 true/1/yes；整数带上下限，如 fps 1–120、beam 1–20、窗口 600–8000；主题/语种/画质/缩放/截图格式限定枚举），坏值回落默认并记入 `LAST_REPAIRS`；`load_settings()` 顺手把纠正后的值写回文件（自愈，不每次启动都纠），首帧后 toast 提示「设置里有 N 项不合法，已重置为默认：…」。
 - 验证：`{"out_root": 42, "fps": "abc", "theme": "rainbow", "win_w": "wide"}` → 界面正常启动、`out_root` 变回字符串、fps 30、theme dark、窗口 1000×680、文件被写回合法值、toast 提示 5 项；**默认值与合法自定义值（fps 60 / 窗口 1400×900 / light）零修正**；新增 3 个单测（坏值修复、合法值不动、自愈写回）；32 个 pytest 全绿；深浅两套冒烟 `SMOKE_OK`；版本 1.8.33。
 - 修正过程：第一版把窗口下限写成 700，导致默认 680 被"纠正"，实测发现后改为 600。

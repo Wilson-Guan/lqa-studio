@@ -6,6 +6,7 @@
 测试真的构造界面。这里补上：构造 → 逐页切换 → 重建界面，各跑一遍。
 没有可用显示器（CI、无头机）时自动 skip。
 """
+import os
 import time
 import tkinter as tk
 
@@ -94,3 +95,34 @@ def test_about_env_filled_in_background(studio_app):
     assert env["ok"] is True
     assert studio.lb_env.cget("text")
     assert len(studio.deps_box.winfo_children()) == 2
+
+
+def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
+    """输出目录不可用（U 盘拔了 / 路径是文件）时回落到默认目录，不能起不来。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    blocker = tmp_path / "not_a_dir.txt"
+    blocker.write_text("x", encoding="utf-8")
+    st = dict(utils.default_settings())
+    st["out_root"] = str(blocker)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(st))
+    monkeypatch.setattr(L, "save_settings", lambda s: None)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    assert app._out_root_error, "应记录输出目录错误"
+    assert os.path.isdir(app.out_shot)
+    assert "captures" in app.out_shot
+    root.destroy()

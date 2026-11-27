@@ -115,18 +115,35 @@ class Studio:
         self.root.after(900, self._load_gallery)
         if self._settings_repaired:
             self.root.after(600, self._warn_repaired_settings)
+        if getattr(self, "_out_root_error", ""):
+            self.root.after(900, self._warn_out_root)
 
     # ---------- 目录 ----------
     def _dirs(self):
-        root = self.st.get("out_root") or os.path.join(HERE, "captures")
+        fallback = os.path.join(HERE, "captures")
+        root = self.st.get("out_root") or fallback
+        try:
+            self._set_out_dirs(root)
+        except Exception as e:
+            # U 盘拔了、路径其实是个文件、网络盘掉线：不能因此起不来
+            self._out_root_error = str(e) or e.__class__.__name__
+            root = fallback
+            self.st["out_root"] = fallback
+            try:
+                save_settings(self.st)
+            except Exception:
+                pass
+            self._set_out_dirs(root)
+
+    def _set_out_dirs(self, root):
         self.out_shot = os.path.join(root, "screenshots")
         self.out_audio = os.path.join(root, "audio")
         self.out_screen = os.path.join(root, "videos")
+        for d in (self.out_shot, self.out_audio, self.out_screen):
+            os.makedirs(d, exist_ok=True)
         self._migrate_legacy_dir(os.path.join(root, "screens"), self.out_shot)
         self._migrate_legacy_dir(os.path.join(root, "screen"), self.out_screen)
         self._migrate_legacy_dir(os.path.join(root, "recordings"), self.out_screen)
-        for d in (self.out_shot, self.out_audio, self.out_screen):
-            os.makedirs(d, exist_ok=True)
 
     def _migrate_legacy_dir(self, old, new):
         if not os.path.isdir(old):
@@ -1956,9 +1973,28 @@ class Studio:
             tk.Label(box, text=line, bg=T.surface, fg=T.dim2,
                      font=(T.f_num, 8)).pack(anchor="w")
 
+    def _warn_out_root(self):
+        err = getattr(self, "_out_root_error", "")
+        if not err:
+            return
+        try:
+            if not self.root.winfo_exists():
+                return
+        except Exception:
+            return
+        msg = t("msg_out_root_fallback") % (err[:60], shorten(self.st.get("out_root", ""), 40))
+        self.toast.show(msg, "warn")
+        self.status(msg)
+        self._out_root_error = ""
+
     def _warn_repaired_settings(self):
         keys = getattr(self, "_settings_repaired", [])
         if not keys:
+            return
+        try:
+            if not self.root.winfo_exists():
+                return
+        except Exception:
             return
         shown = "、".join(keys[:5]) + ("…" if len(keys) > 5 else "")
         self.toast.show(t("msg_settings_repaired") % (len(keys), shown), "warn")
