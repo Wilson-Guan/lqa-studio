@@ -22,7 +22,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.32"
+APP_VER = "1.8.33"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -69,13 +69,105 @@ def default_settings():
     }
 
 
+LAST_REPAIRS = []          # 上次读取时被纠正的字段名，界面据此提示一次
+
+_TRUE = {"1", "true", "yes", "on", "y"}
+_FALSE = {"0", "false", "no", "off", "n"}
+
+
+def _as_bool(v, dv):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in _TRUE:
+            return True
+        if s in _FALSE:
+            return False
+    return dv
+
+
+def _as_int(v, dv, lo, hi):
+    try:
+        n = int(str(v).strip())
+    except Exception:
+        return dv
+    return max(lo, min(hi, n))
+
+
+def _as_str(v, dv, allowed=None):
+    if not isinstance(v, str):
+        return dv
+    v = v.strip()
+    if not v:
+        return dv
+    if allowed is not None and v not in allowed:
+        return dv
+    return v
+
+
+def sanitize_settings(raw):
+    """把读到的设置纠正成合法值。返回 (clean, fixed_keys)。
+
+    settings.json 是给人看的、也能从「关于页 → 打开设置文件」直接改；
+    改错（`"out_root": 42`、`"fps": "abc"`）不该让程序起不来。
+    """
+    defaults = default_settings()
+    clean, fixed = {}, []
+    for key, dv in defaults.items():
+        v = raw.get(key, dv) if isinstance(raw, dict) else dv
+        if isinstance(dv, bool):
+            out = _as_bool(v, dv)
+        elif isinstance(dv, int):
+            if key == "fps":
+                out = _as_int(v, dv, 1, 120)
+            elif key == "beam_size":
+                out = _as_int(v, dv, 1, 20)
+            elif key in ("video_w", "video_h"):
+                out = _as_int(v, dv, 320, 7680)
+            elif key in ("win_w", "win_h"):
+                out = _as_int(v, dv, 600, 8000)
+            else:
+                out = _as_int(v, dv, 0, 1 << 20)
+        else:
+            allowed = None
+            if key == "theme":
+                allowed = ("dark", "light")
+            elif key == "lang":
+                allowed = ("en", "zh", "auto")
+            elif key == "ui_lang":
+                allowed = ("zh", "en", "ja", "ko")
+            elif key == "video_quality":
+                allowed = ("high", "medium", "low")
+            elif key == "ui_scale":
+                allowed = ("auto", "1.0", "1.25", "1.5", "0.9", "2.0")
+            elif key == "shot_format":
+                allowed = ("png", "jpg")
+            out = _as_str(v, dv, allowed)
+        clean[key] = out
+        if out != v:
+            fixed.append(key)
+    return clean, fixed
+
+
 def load_settings():
-    s = default_settings()
+    defaults = default_settings()
+    raw = {}
     try:
         with io.open(SETTINGS_PATH, encoding="utf-8") as fh:
-            s.update(json.load(fh))
+            raw = json.load(fh)
     except Exception:
-        pass
+        raw = {}
+    s = dict(defaults)
+    if isinstance(raw, dict):
+        clean, fixed = sanitize_settings(raw)
+        s.update(clean)
+        del LAST_REPAIRS[:]
+        LAST_REPAIRS.extend(fixed)
+        if fixed:
+            save_settings(s)      # 自愈：坏字段已经改回合法值，别每次启动都纠一遍
     return s
 
 

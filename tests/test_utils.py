@@ -128,3 +128,44 @@ def test_tool_version_missing_tool(monkeypatch):
 def test_module_present_checks_without_importing():
     assert utils.module_present("json") is True
     assert utils.module_present("definitely_not_a_module_xyz") is False
+
+
+def test_sanitize_settings_fixes_garbage():
+    """settings.json 被手工改坏时不该让程序起不来。"""
+    bad = {"fps": "abc", "out_root": 42, "theme": "rainbow", "win_w": "wide",
+           "keep_raw_video": "yes", "beam_size": "many", "ui_lang": "xx"}
+    clean, fixed = utils.sanitize_settings(bad)
+    assert clean["fps"] == utils.default_settings()["fps"]
+    assert isinstance(clean["out_root"], str) and clean["out_root"]
+    assert clean["theme"] in ("dark", "light")
+    assert clean["keep_raw_video"] is True            # "yes" 视为开
+    assert isinstance(clean["beam_size"], int)
+    assert clean["ui_lang"] in ("zh", "en", "ja", "ko")
+    for key in ("fps", "out_root", "theme", "keep_raw_video", "beam_size", "ui_lang"):
+        assert key in fixed, key
+
+
+def test_sanitize_settings_keeps_valid_values():
+    """默认值与合法自定义值都不能被误判为「需要修正」。"""
+    defaults = utils.default_settings()
+    clean, fixed = utils.sanitize_settings(defaults)
+    assert fixed == []
+    custom = dict(defaults)
+    custom.update(fps=60, win_w=1400, win_h=900, theme="light",
+                  keep_raw_video=True, ui_scale="1.25", ui_lang="en")
+    clean, fixed = utils.sanitize_settings(custom)
+    assert fixed == []
+    assert clean["fps"] == 60 and clean["win_h"] == 900 and clean["theme"] == "light"
+
+
+def test_load_settings_self_heals_file(tmp_path, monkeypatch):
+    import json
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    path.write_text(json.dumps({"fps": "abc", "theme": "neon"}), encoding="utf-8")
+    st = utils.load_settings()
+    assert st["fps"] == utils.default_settings()["fps"]
+    assert st["theme"] in ("dark", "light")
+    # 坏字段被改回合法值写回文件，下次启动不再修
+    assert json.loads(path.read_text(encoding="utf-8"))["fps"] == st["fps"]
+    assert "fps" in utils.LAST_REPAIRS

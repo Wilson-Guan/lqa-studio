@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 20:10）
+## 最近一次升级（2026-11-27 20:20）
+- 主题：设置文件被改坏也不崩。`load_settings()` 原来直接 `s.update(json.load(...))`，settings.json 是人可编辑的（关于页就有「打开设置文件」入口），一旦写成 `"out_root": 42`、`"fps": "abc"`，启动直接 `TypeError: expected str, bytes or os.PathLike object, not int` 崩掉。现在新增 `sanitize_settings()`：逐字段做类型/取值校验（布尔接受 true/1/yes；整数带上下限，如 fps 1–120、beam 1–20、窗口 600–8000；主题/语种/画质/缩放/截图格式限定枚举），坏值回落默认并记入 `LAST_REPAIRS`；`load_settings()` 顺手把纠正后的值写回文件（自愈，不每次启动都纠），首帧后 toast 提示「设置里有 N 项不合法，已重置为默认：…」。
+- 验证：`{"out_root": 42, "fps": "abc", "theme": "rainbow", "win_w": "wide"}` → 界面正常启动、`out_root` 变回字符串、fps 30、theme dark、窗口 1000×680、文件被写回合法值、toast 提示 5 项；**默认值与合法自定义值（fps 60 / 窗口 1400×900 / light）零修正**；新增 3 个单测（坏值修复、合法值不动、自愈写回）；32 个 pytest 全绿；深浅两套冒烟 `SMOKE_OK`；版本 1.8.33。
+- 修正过程：第一版把窗口下限写成 700，导致默认 680 被"纠正"，实测发现后改为 600。
+
+## 上一批升级（2026-11-27 20:10）
 - 主题：清掉后台线程里的 Tk 调用（和上一轮 OCR 是同一类病）。用 AST 扫所有 `Thread(target=self.xxx)` 目标函数，发现两处残留：`_audio_pipeline` 在线程里读 `sw_auto_copy.get()` / `sw_auto_open.get()`（录音收尾的自动复制/自动打开因此静默失效），`_update_worker` 在线程里直接 `self.root.destroy()`（自动更新应用后会抛 Tcl 错）。修法：开关值在 `stop_audio`（主线程）读出后传参；更新收尾改为投递 `("quit_app", None)`，由 `_handle` 在主线程销毁窗口。
 - 新增 `tests/test_thread_safety.py`：AST 静态断言「线程目标函数体内不得出现 Tk 控件方法调用」（`self.st` / `self.q` 等安全接收者除外），扫出问题直接失败并给出文件行号。
 - 验证：`_audio_pipeline(p, True, False)` → 队列里出现 `auto_copy_a` 而**没有** `auto_open_txt`（说明传参生效）；自动更新走完 → 队列出现 `quit_app`（不再在线程里 destroy）；重扫全仓「剩余可疑线程内 Tk 调用：无」；29 个 pytest 全绿（32.9s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.32。

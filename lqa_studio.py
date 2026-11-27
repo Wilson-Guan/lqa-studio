@@ -22,6 +22,7 @@ import numpy as np
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    TK_SCALING_BASE, ui_scale_factor,
                    default_settings, load_settings, save_settings,
@@ -66,6 +67,7 @@ class Studio:
     def __init__(self, root):
         self.root = root
         self.st = load_settings()
+        self._settings_repaired = list(getattr(utils_mod, "LAST_REPAIRS", []))
         set_lang(self.st.get("ui_lang", "zh"))
         T.apply(self.st.get("theme", "dark"))
         self.q = queue.Queue()
@@ -111,6 +113,8 @@ class Studio:
             pass
         # 画廊缩略图要解码整张 2K 截图（8 张约 1.8s），等窗口画出来再加载
         self.root.after(900, self._load_gallery)
+        if self._settings_repaired:
+            self.root.after(600, self._warn_repaired_settings)
 
     # ---------- 目录 ----------
     def _dirs(self):
@@ -1951,6 +1955,15 @@ class Studio:
         for line in env.get("deps") or []:
             tk.Label(box, text=line, bg=T.surface, fg=T.dim2,
                      font=(T.f_num, 8)).pack(anchor="w")
+
+    def _warn_repaired_settings(self):
+        keys = getattr(self, "_settings_repaired", [])
+        if not keys:
+            return
+        shown = "、".join(keys[:5]) + ("…" if len(keys) > 5 else "")
+        self.toast.show(t("msg_settings_repaired") % (len(keys), shown), "warn")
+        self.status(t("msg_settings_repaired") % (len(keys), shown))
+        self._settings_repaired = []
 
     def _open_settings_file(self):
         if not os.path.exists(SETTINGS_PATH):
