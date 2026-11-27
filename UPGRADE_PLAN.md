@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 23:50）
+## 最近一次升级（2026-11-28 00:00）
+- 主题：标注不再覆盖原图。`_save_annotation` / 判读圈注都用 `path.replace(".png", "_annotated.png")` 造输出名——截图可以存成 **jpg**（设置里有格式选项），那时替换不生效、`out_path` 等于原路径，`out.save()` 直接把用户原图写掉，不可恢复。新增 `utils.sibling_with_suffix(path, suffix)`（保留原扩展名）替换两处，并补导入。
+- 验证：真机分别对 jpg/png 调 `_save_annotation` —— 原图 md5 未变、生成 `shot_x_annotated.jpg|png`、toast「已标注」；修复前 jpg 会写回自身（`replace` 结果等于原路径已实测）。新增 2 个单测（派生名保留扩展名、highlight_boxes 不改尺寸且真的画上颜色）；**76 个 pytest 全绿**（95.8s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.54。
+
+## 上一批升级（2026-11-27 23:50）
 - 主题：修「判读圈注」其实什么都没圈。`annotate.ocr_lines` 只取 `level==4` 且 `text` 非空的行，但本机 tesseract（5.4.0）**level=4 的 `text` 全是空的，文字挂在 level=5（词）上** —— 实测一张 2K 截图 1511 行 TSV、215 个 line 行全部空文本 → 函数返回 0 行，圈注、可疑行统计于是永远为 0。现在按 `block/par/line` 把 level=5 的词拼回行（行框优先用 level=4 坐标，缺行时用词的包围盒合成），并改用 `run_hidden` 避免打包版闪黑框。
 - 验证：同一张截图——修复前 **0 行**，修复后 **170 行**（示例 `Museum of Finance`/`Gold` 正确还原）；`annotate_suspicious` 从「0 可疑」变成真实输出（该截图是浏览器桌面，报出 4 行，属预期噪声）；OCR 耗时 12.7s（全屏 2K，符合预期）；新增 `tests/test_annotate.py` 4 个用例（拼行、无行行时合成、脏数据不崩、空输出）；**74 个 pytest 全绿**（101.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.53。
 

@@ -292,3 +292,14 @@ def test_check_placeholders_flags_missing_named_brace():
     zh_only, en_only = check_placeholders("你好{playerName}，造成 %1$s 点", "Deals %1$s damage")
     assert zh_only == ["{playerName}"]
     assert en_only == []
+
+
+def test_sibling_with_suffix_keeps_extension():
+    """a.jpg 的标注图必须是 a_annotated.jpg；否则会写回原文件把原图覆盖掉。"""
+    from utils import sibling_with_suffix
+
+    assert sibling_with_suffix("C:/x/shot.jpg", "annotated") == "C:/x/shot_annotated.jpg"
+    assert sibling_with_suffix("C:/x/shot.png", "annotated") == "C:/x/shot_annotated.png"
+    assert sibling_with_suffix("C:/x/noext", "annotated") == "C:/x/noext_annotated"
+    # 关键：对 jpg 也必须产出不同路径
+    assert sibling_with_suffix("C:/x/a.jpg", "annotated") != "C:/x/a.jpg"

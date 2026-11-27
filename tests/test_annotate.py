@@ -65,3 +65,13 @@ def test_bad_rows_do_not_crash(monkeypatch):
 def test_empty_output(monkeypatch):
     monkeypatch.setattr("osutil.run_hidden", lambda *a, **k: _R(""))
     assert annotate.ocr_lines("shot.png") == []
+
+
+def test_highlight_boxes_returns_new_image_no_mutation():
+    from PIL import Image
+
+    img = Image.new("RGB", (60, 40), (0, 0, 0))
+    out = annotate.highlight_boxes(img, [(10, 10, 20, 10)])
+    assert out.size == (60, 40)
+    # 框内像素应被画上颜色
+    assert out.getpixel((10, 10)) != (0, 0, 0)

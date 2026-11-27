@@ -28,7 +28,8 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
-                   clean_path, shorten, human_size, disk_free, dir_size, unique_path, make_icon, check_update,
+                   clean_path, shorten, human_size, disk_free, dir_size, unique_path,
+                   sibling_with_suffix, make_icon, check_update,
                    download_release, apply_update, overlay_clicks,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
@@ -2808,7 +2809,7 @@ class Studio:
                 self.q.put(("toast", (t("msg_annotate_none"), "warn")))
                 self.q.put(("status", t("msg_ready")))
                 return
-            out_path = path.replace(".png", "_annotated.png")
+            out_path = sibling_with_suffix(path, "annotated")
             out.save(out_path)
             history.add("shot", out_path)
             self._load_gallery()
@@ -2897,7 +2898,7 @@ class Studio:
             from PIL import Image
             img = Image.open(path)
             out = annotate.highlight_boxes(img, [(bx[0], by[0], bx[1] - bx[0], by[1] - by[0])])
-            out_path = path.replace(".png", "_annotated.png")
+            out_path = sibling_with_suffix(path, "annotated")
             out.save(out_path)
             history.add("shot", out_path)
             self._load_gallery()

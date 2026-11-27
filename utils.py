@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.53"
+APP_VER = "1.8.54"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -450,6 +450,16 @@ def ui_scale_factor(choice):
         return max(0.75, min(2.5, float(choice)))
     except Exception:
         return 1.0
+
+
+def sibling_with_suffix(path, suffix):
+    """同目录派生文件名：a.jpg -> a_<suffix>.jpg（保留原扩展名）。
+
+    不能用 `path.replace(".png", ...)`：截图可以存成 jpg，那样替换不到，
+    结果等于把标注图写回原文件、把用户原图覆盖掉。
+    """
+    stem, ext = os.path.splitext(path)
+    return "%s_%s%s" % (stem, suffix, ext)
 
 
 def unique_path(path):
