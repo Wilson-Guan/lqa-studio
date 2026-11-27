@@ -1301,3 +1301,24 @@ def test_annotate_worker_hands_work_to_main_thread(monkeypatch, tmp_path):
     assert direct == [], "线程里直接调用了会碰控件的方法：%r" % direct
     assert out.exists(), "结果图应已落盘"
     root.destroy()
+
+
+def test_gallery_scan_does_not_stat_each_file(monkeypatch, tmp_path):
+    """画廊扫描改用 scandir：不该再对每个文件调 os.path.getmtime（1500 张要 0.19s）。"""
+    from PIL import Image
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    d = tmp_path / "screenshots"
+    d.mkdir()
+    for i in range(3):
+        Image.new("RGB", (40, 24), (30, 30, 34)).save(d / ("shot_%d.png" % i))
+    monkeypatch.setattr(app, "out_shot", str(d))
+
+    def boom(path):
+        raise AssertionError("不该再逐个 stat：%s" % path)
+
+    monkeypatch.setattr(L.os.path, "getmtime", boom)
+    app._load_gallery()
+    assert len(app._gal_paths) == 3
+    root.destroy()
