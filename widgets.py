@@ -402,25 +402,47 @@ class ScrollArea(tk.Frame):
             pass
 
 
+TOAST_WRAP = 420          # 长消息折行宽度：带路径的报错原来能撑到 965px 宽
+
+
+def toast_ms(text, base=2600, per_char=45, cap=8000):
+    """提示停留时长：消息越长留越久（读得完为准），上限 8 秒。"""
+    extra = max(0, len(text or "") - 40) * per_char
+    return int(min(cap, base + extra))
+
+
 class Toast(tk.Frame):
-    """右下角轻提示，2.6 秒自动消失。"""
+    """右下角轻提示，默认 2.6 秒自动消失（长消息更久）。"""
 
     def __init__(self, master):
         super().__init__(master, bg=T.surface2, highlightbackground=T.border,
                          highlightthickness=1, bd=0)
         self._label = tk.Label(self, text="", bg=T.surface2, fg=T.text,
-                               font=(T.f_ui, 10), padx=16, pady=10)
+                               font=(T.f_ui, 10), padx=16, pady=10,
+                               wraplength=TOAST_WRAP, justify="left")
         self._label.pack()
         self._job = None
 
     def show(self, text, kind="ok"):
         color = {"ok": T.green, "warn": T.amber, "err": T.red}.get(kind, T.text)
-        self._label.configure(text=text, fg=color)
+        # 窄窗口下别让提示顶满整条：折行宽度取窗口宽度减两侧留白
+        wrap = TOAST_WRAP
+        try:
+            w = self.master.winfo_width()
+            if w and w > 200:
+                wrap = min(TOAST_WRAP, w - 80)
+        except Exception:
+            pass
+        self._label.configure(text=text, fg=color, wraplength=max(240, wrap))
         self.place(relx=1.0, rely=1.0, x=-20, y=-20, anchor="se")
         self.lift()
         if self._job:
-            self.after_cancel(self._job)
-        self._job = self.after(2800, self.hide)
+            try:
+                self.after_cancel(self._job)
+            except Exception:
+                pass
+        self._job = self.after(toast_ms(text), self.hide)
 
     def hide(self):
+        self._job = None      # 定时器已经走完，别留着让人以为还在排队
         self.place_forget()
