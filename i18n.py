@@ -1516,6 +1516,8 @@ EN_BY_ZH = {
     '（和媒体同目录）': '(same folder as the media)',
     '选择转写输出目录（留空=和媒体同目录）': 'Choose the transcript output folder (empty = same folder as the media)',
     '今日 %d': 'today %d',
+    '还没采集到音频：确认游戏/播放器正在出声，或换一个端点': 'No audio received yet: make sure the game/player is making sound, or pick another endpoint',
+    '已开始，但还没收到声音': 'Started, but no sound received yet',
 }
 
 

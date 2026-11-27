@@ -254,3 +254,46 @@ def test_reset_settings_resets_every_control(monkeypatch):
     assert app.sw_ocr_after.get() is bool(defaults.get("auto_ocr", False))
     assert saved["theme"] == defaults["theme"]
     root.destroy()
+
+
+def test_audio_flow_hint_when_no_frames(monkeypatch):
+    """录音 3 秒还没采到任何帧时要提醒（端点没出声时 WASAPI 会一直阻塞）。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    class Cap:
+        capturing = True
+        device_name = "fake"
+
+        def __init__(self, frames):
+            self.frames = frames
+
+    app.cap = Cap(0)
+    app.toast.hide()
+    app._check_audio_flow()
+    root.update()
+    assert "还没采集到音频" in app.toast._label.cget("text")
+
+    seen = app.toast._label.cget("text")     # hide() 只是隐藏，文字还留着
+    app.cap = Cap(48000)
+    app._check_audio_flow()
+    root.update()
+    assert app.toast._label.cget("text") == seen, "有数据时不该再弹提示"
+    root.destroy()

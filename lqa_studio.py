@@ -2177,6 +2177,17 @@ class Studio:
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
 
     # ---------- 通用 ----------
+    def _set_title_state(self, text):
+        """窗口标题带上「录音中 00:12」之类，切到游戏窗口时也能一眼看到状态。"""
+        title = "%s · v%s" % (APP_NAME, APP_VER)
+        if text:
+            title = "%s  —  %s" % (title, text)
+        try:
+            if self.root.title() != title:
+                self.root.title(title)
+        except Exception:
+            pass
+
     def status(self, s):
         self.lb_status.configure(text=s)
 
@@ -2216,9 +2227,13 @@ class Studio:
             except Exception:
                 pass
         elif kind == "atime":
-            self.lb_atimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+            clock = "%02d:%02d" % (val // 60, val % 60)
+            self.lb_atimer.configure(text=clock)
+            self._set_title_state(t("status_recording") + " " + clock if val else "")
         elif kind == "vtime":
-            self.lb_vtimer.configure(text="%02d:%02d" % (val // 60, val % 60))
+            clock = "%02d:%02d" % (val // 60, val % 60)
+            self.lb_vtimer.configure(text=clock)
+            self._set_title_state(t("status_screen_rec") + " " + clock if val else "")
         elif kind == "vsize":
             self.lb_vpath.configure(text="%s · %s" % (os.path.basename(self.video_path), val))
         elif kind == "log_a":
@@ -3423,6 +3438,8 @@ class Studio:
         self._draw_rec_button(True)
         self.lb_adev.configure(text=dev)
         self.status(tr("录音中"))
+        # WASAPI loopback 在端点没声音时会一直阻塞，用户只看到「录音中」却在存空文件
+        self.root.after(3000, self._check_audio_flow)
         self.toast.show(tr("开始录音"), "ok")
         try:
             auto = int(self.cb_a_autostop.get())
@@ -3436,11 +3453,21 @@ class Studio:
             self.q.put(("log_a", "定时到，自动停止录音"))
             self.stop_audio()
 
+    def _check_audio_flow(self):
+        cap = getattr(self, "cap", None)
+        if not cap or not cap.capturing:
+            return
+        if getattr(cap, "frames", 0) > 0:
+            return
+        self.toast.show(tr("还没采集到音频：确认游戏/播放器正在出声，或换一个端点"), "warn")
+        self.status(tr("已开始，但还没收到声音"))
+
     def stop_audio(self):
         if not self.cap:
             return
         self.cap.stop()
         path = self.cap_path
+        self._set_title_state("")
         self._draw_rec_button(False)
         self.status(tr("已停止"))
         self.lb_adev.configure(text=tr("处理中…"))
@@ -3790,6 +3817,7 @@ class Studio:
             except Exception:
                 pass
         self.video = None
+        self._set_title_state("")
         self.btn_vid._text = t("btn_vid_start")
         self.btn_vid._kind = "primary"
         self.btn_vid._icon = I_PLAY

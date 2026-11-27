@@ -22,6 +22,7 @@ class AudioCapture:
         self.capturing = False
         self.device_name = ""
         self.error = ""
+        self.frames = 0        # 已采集的帧数；长时间为 0 说明端点没出声
 
     def _fail(self, msg, notify=True):
         self.error = msg
@@ -80,11 +81,19 @@ class AudioCapture:
         def run():
             chunks, t0 = [], time.time()
             err = ""
+            # WASAPI 在本线程里需要 COM：不初始化会偶发
+            # "Error 0x800401f0 (CO_E_NOTINITIALIZED)"
+            try:
+                import pythoncom
+                pythoncom.CoInitialize()
+            except Exception:
+                pass
             try:
                 with mic.recorder(samplerate=SR, channels=2) as rec:
                     while not self.stop_evt.is_set():
                         d = rec.record(numframes=4800)
                         chunks.append(d)
+                        self.frames += len(d)
                         self.on_level(float(np.abs(d).max()))
                         self.on_tick(time.time() - t0)
             except Exception as e:
