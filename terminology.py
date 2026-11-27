@@ -97,12 +97,15 @@ def load_terms(force_refresh=False):
 
 STOPWORDS = {"the", "of", "to", "in", "and", "is", "are", "a", "an", "on",
             "at", "for", "with", "by", "or", "it", "be", "as", "this", "that",
-            "visit", "enter", "talk", "go", "use", "get", "let", "new", "meet"}
+            "visit", "enter", "talk", "go", "use", "get", "let", "new", "meet",
+            # 句子开头常见的虚词/语气词，否则会被拼进术语短语里
+            "though", "although", "yet", "but", "so", "then", "well", "oh",
+            "ah", "um", "hmm", "however", "indeed", "still"}
 
 # 大写开头的词序列，支持空格/连字符直接连，或经短介词/连词连（如 Museum of Finance）
 TERM_RE = re.compile(
     r"\b[A-Z][A-Za-z0-9']*"
-    r"(?:(?:[- ]| (?:of|the|and|to|in|for|on|at|with|by|a|an|or) )[A-Z][A-Za-z0-9']*)*\b")
+    r"(?:(?:[- ]| (?:of|the|to|in|for|on|at|with|by|a|an) )[A-Z][A-Za-z0-9']*)*\b")
 
 
 def check_terms(text, terms=None):
@@ -128,12 +131,14 @@ def check_terms(text, terms=None):
         if len(seq) >= 2:
             for e, z in en_zh.items():
                 e_seq = _seq(e)
-                if seq != e_seq and len(frozenset(seq) & frozenset(e_seq)) >= 2:
+                if seq != e_seq and _close_enough(seq, e_seq):
                     zh = z
                     break
         elif len(low) >= 4:
+            # 单词：按词边界比，别用子串（damage ∈ critical damage 会误报）
             for e, z in en_zh.items():
-                if low in e or e in low:
+                e_seq = _seq(e)
+                if e_seq and frozenset([low]) <= frozenset(e_seq):
                     zh = z
                     break
         out.append((w, "可疑" if zh else "非术语", zh))
@@ -142,6 +147,23 @@ def check_terms(text, terms=None):
 
 def _seq(s):
     return tuple(w for w in s.lower().split() if w not in STOPWORDS and len(w) >= 3)
+
+
+def _close_enough(seq, e_seq):
+    """短语与标准译法是否「像但不一样」。
+
+    只按「共享 ≥2 词」会把 "Royal Families and United Mining Industry" 配到
+    "United Mining Industry"（那是两个不同实体，正常行文）——宁可不报，也别报错。
+    规则：共享 ≥2 词、短语不比标准译法多出 2 个词以上、标准译法至少一半的词在场。
+    代价：两词术语里的单个词替换（Critical Hits vs Critical Damage）不报。
+    """
+    a, b = frozenset(seq), frozenset(e_seq)
+    shared = len(a & b)
+    if shared < 2:
+        return False
+    if len(a) > len(b) + 1:
+        return False
+    return shared / float(len(b)) >= 0.5
 
 
 def _words(s):
@@ -185,7 +207,7 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
                 continue
             zh = ""
             for e, (z, e_seq) in en_words.items():
-                if seq != e_seq and len(frozenset(seq) & frozenset(e_seq)) >= 2:
+                if seq != e_seq and _close_enough(seq, e_seq):
                     zh = z
                     break
             if zh:
