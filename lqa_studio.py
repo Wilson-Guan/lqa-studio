@@ -30,7 +30,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    sibling_with_suffix, make_icon, check_update,
-                   download_release, apply_update, overlay_clicks,
+                   download_release, apply_update, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
                    tool_version,
@@ -3781,6 +3781,11 @@ class Studio:
                    "-framerate", str(fps), "-i", "title=%s" % win_title, "-an"] + enc_args + \
                 ["-pix_fmt", "yuv420p", "-y", self.video_path]
             area_label = win_title
+            try:
+                sel = self.cb_win_vid.current()
+                self._rec_box = self._win_vid[sel][1]
+            except Exception:
+                self._rec_box = None
         else:
             w, h, ox, oy = self._cur_res()
             vx, vy, vw, vh = virtual_screen()
@@ -3795,6 +3800,7 @@ class Studio:
             cmd += ["-video_size", "%dx%d" % (w, h), "-i", "desktop", "-an"] + enc_args + \
                 ["-pix_fmt", "yuv420p", "-y", self.video_path]
             area_label = self.cb_res.get()
+            self._rec_box = (ox, oy, w, h)
         try:
             self.video = popen_hidden(cmd, stdin=subprocess.PIPE)
         except Exception as e:
@@ -3925,8 +3931,14 @@ class Studio:
                 self.q.put(("log_v", "点击时间戳：%s" % "、".join("%.1fs(%d,%d)" % c for c in clicks)))
                 if self.st.get("click_highlight", False):
                     out = self.video_path.replace(".mp4", "_hl.mp4")
-                    threading.Thread(target=self._overlay_clicks_bg,
-                                     args=(self.video_path, clicks, out), daemon=True).start()
+                    box = getattr(self, "_rec_box", None)
+                    mapped = map_clicks_to_frame(clicks, box)
+                    if len(mapped) != len(clicks):
+                        self.q.put(("log_v", "有 %d 次点击在录制区域外，已跳过"
+                                    % (len(clicks) - len(mapped))))
+                    if mapped:
+                        threading.Thread(target=self._overlay_clicks_bg,
+                                         args=(self.video_path, mapped, out), daemon=True).start()
         if self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
 

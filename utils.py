@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.54"
+APP_VER = "1.8.55"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -373,6 +373,26 @@ def apply_update(zip_path, app_dir):
         return True, bat
     except Exception as e:
         return False, str(e)
+
+
+def map_clicks_to_frame(clicks, box):
+    """把屏幕坐标的点击换算成录制画面内坐标。
+
+    鼠标钩子拿到的是**屏幕**坐标，而 overlay 画在**录制帧**上：按窗口或按副屏
+    录制时两者差一个原点，不换算就会画到画面外（等于没有高亮）。
+    box = (x, y, w, h) 为录制区域；box 为空时原样返回。
+    """
+    if not clicks or not box:
+        return list(clicks or [])
+    ox, oy = box[0], box[1]
+    w, h = (box[2], box[3]) if len(box) > 3 else (None, None)
+    out = []
+    for t, x, y in clicks:
+        fx, fy = x - ox, y - oy
+        if w is not None and not (0 <= fx < w and 0 <= fy < h):
+            continue
+        out.append((t, fx, fy))
+    return out
 
 
 def overlay_clicks(video, clicks, out, duration=0.5, color="red", budget=12000):

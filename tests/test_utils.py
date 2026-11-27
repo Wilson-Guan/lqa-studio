@@ -303,3 +303,20 @@ def test_sibling_with_suffix_keeps_extension():
     assert sibling_with_suffix("C:/x/noext", "annotated") == "C:/x/noext_annotated"
     # 关键：对 jpg 也必须产出不同路径
     assert sibling_with_suffix("C:/x/a.jpg", "annotated") != "C:/x/a.jpg"
+
+
+def test_map_clicks_to_frame_offsets_and_clips():
+    """鼠标钩子给的是屏幕坐标，overlay 画在录制帧上：副屏/按窗口录制必须换算。"""
+    from utils import map_clicks_to_frame
+
+    clicks = [(0.5, 2600, 100), (1.0, 2700, 200), (1.5, 100, 100)]
+    got = map_clicks_to_frame(clicks, (2560, 0, 2560, 1440))
+    assert got == [(0.5, 40, 100), (1.0, 140, 200)], got      # 主屏上的那次被丢掉
+
+    # 窗口模式：窗口 800x600 位于 (100,50)
+    got = map_clicks_to_frame([(0.2, 150, 80), (0.9, 950, 700)], (100, 50, 800, 600))
+    assert got == [(0.2, 50, 30)]
+
+    # 没有录制区域信息时原样返回，空输入返回空
+    assert map_clicks_to_frame(clicks, None) == clicks
+    assert map_clicks_to_frame([], (0, 0, 10, 10)) == []
