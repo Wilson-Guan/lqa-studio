@@ -376,3 +376,62 @@ def test_save_settings_reports_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path))   # 路径是目录 -> 必然失败
     assert utils.save_settings({"theme": "dark"}) is False
+
+
+def test_crash_log_records_thread_name(tmp_path):
+    """后台线程的异常也要落盘，并带上线程名（否则看不出是谁炸的）。"""
+    import lqa_studio as L
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        import sys
+        exc_type, exc, tb = sys.exc_info()
+    path = L._crash_log_write(str(tmp_path), exc_type, exc, tb, "transcribe-worker")
+    assert path and path.endswith("error.log")
+    text = open(path, encoding="utf-8").read()
+    assert "thread: transcribe-worker" in text
+    assert "ValueError: boom" in text
+
+
+def test_thread_hook_installed_and_throttled(tmp_path, monkeypatch):
+    """装好 threading.excepthook：同一线程同一类错误只提示一次，且写日志。"""
+    import threading
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+    boxes = []
+    monkeypatch.setattr(L, "message_box", lambda *a: boxes.append(a))
+    original = threading.excepthook
+
+    class _FakeRoot:
+        pass
+
+    monkeypatch.setattr(L, "tk", L.tk)
+    root = _FakeRoot()
+    try:
+        L._install_crash_log(root)
+        assert threading.excepthook is not original
+
+        class _T:
+            name = "ocr-worker"
+
+        try:
+            raise RuntimeError("worker died")
+        except RuntimeError:
+            import sys
+            info = sys.exc_info()
+
+        class _A:
+            exc_type = info[0]
+            exc_value = info[1]
+            exc_traceback = info[2]
+            thread = _T()
+
+        threading.excepthook(_A())
+        threading.excepthook(_A())
+        assert len(boxes) == 1, "同类错误只该弹一次"
+        log = open(str(tmp_path / "logs" / "error.log"), encoding="utf-8").read()
+        assert "worker died" in log and "ocr-worker" in log
+        assert "MainThread" not in log
+    finally:
+        threading.excepthook = original

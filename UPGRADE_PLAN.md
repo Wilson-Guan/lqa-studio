@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 01:10）
+## 最近一次升级（2026-11-28 01:20）
+- 主题：后台线程崩了要留证据。原先只挂了 `sys.excepthook` 和 `root.report_callback_exception`，**线程里的未捕获异常只打到 stderr**——打包成 `--windowed` 后 stderr 不存在，用户看到的现象是「转写一直转圈 / 录屏没反应 / 监听没动静」，日志里一个字都没有。现在加 `threading.excepthook`：写 `logs/error.log` 并带 `thread: <线程名>`，弹一次提示（同一线程同一类异常只弹一次，避免连炸刷屏）；`MainThread` 交给原有钩子，不重复。
+- 顺带把写日志的片段抽成 `_crash_log_write(log_dir, …)`，可单测。
+- 验证：`_crash_log_write` 落盘含 `thread: transcribe-worker` 与 `ValueError: boom`；装钩子后模拟 `ocr-worker` 抛两次 `RuntimeError` → 只弹 1 次、日志含线程名、`MainThread` 未混入；新增 2 个测试；**88 passed / 1 skipped**（119.0s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.62。
+
+## 上一批升级（2026-11-28 01:10）
 - 主题：设置保存失败不再静默。`save_settings()` 原来 `except: pass`——磁盘满、`settings.json` 被占用（杀软/同步盘）时，用户点了「保存设置」，界面照常显示「已保存」，实际什么都没写。现在它返回布尔值，`save_st` 在**明确失败**（`ok_saved is False`）时弹红条 + 状态栏：`设置没能写入：<路径>（磁盘满或被占用？）`，并且不再继续重建界面。
 - 顺带：测试里桩 `save_settings` 一律返回 `True`（原来返回 `None`，会被新守卫当成失败而提前 return，导致主题切换用例挂掉——这正好验证了守卫是生效的）。
 - 验证：路径设成目录 → `save_settings` 返回 `False`；GUI 测里桩成 `False` → 弹出 `err` 提示且含「设置」；新增 2 个测试；**87 passed**（116.5s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.61。

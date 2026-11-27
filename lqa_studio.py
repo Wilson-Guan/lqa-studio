@@ -4338,24 +4338,34 @@ def apply_ui_scale(root, choice):
     return factor
 
 
+def _crash_log_write(log_dir, exc_type, exc, tb, thread_name=""):
+    """把一次异常追到 logs/error.log，返回路径（失败返回空串）。
+
+    线程名要写进去：后台转写/OCR/录屏串行跑，只有主线程的栈看不出是谁炸的。
+    """
+    import traceback
+    try:
+        path = os.path.join(log_dir, "error.log")
+        with io.open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n==== %s ====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+            if thread_name:
+                fh.write("thread: %s\n" % thread_name)
+            traceback.print_exception(exc_type, exc, tb, file=fh)
+        return path
+    except Exception:
+        return ""
+
+
 def _install_crash_log(root):
     """未捕获异常写 logs/error.log，并弹窗提示日志位置。"""
-    import traceback
     log_dir = os.path.join(HERE, "logs")
     try:
         os.makedirs(log_dir, exist_ok=True)
     except Exception:
         pass
 
-    def _write(exc_type, exc, tb):
-        try:
-            path = os.path.join(log_dir, "error.log")
-            with io.open(path, "a", encoding="utf-8") as fh:
-                fh.write("\n==== %s ====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
-                traceback.print_exception(exc_type, exc, tb, file=fh)
-            return path
-        except Exception:
-            return ""
+    def _write(exc_type, exc, tb, thread_name=""):
+        return _crash_log_write(log_dir, exc_type, exc, tb, thread_name)
 
     def _hook(exc_type, exc, tb):
         path = _write(exc_type, exc, tb)
@@ -4377,6 +4387,30 @@ def _install_crash_log(root):
             pass
 
     root.report_callback_exception = _tk_hook
+
+    # 后台线程的未捕获异常：默认只打到 stderr，打包成 --windowed 后等于看不见，
+    # 表现是「转写一直转圈 / 录屏没反应」。这里落盘并提示，同一种错误只弹一次。
+    seen = set()
+
+    def _thread_hook(args):
+        if args.exc_type is SystemExit:
+            return
+        tname = getattr(getattr(args, "thread", None), "name", "")
+        if tname == "MainThread":
+            return          # 主线程由 sys.excepthook 管
+        path = _write(args.exc_type, args.exc_value, args.exc_traceback, tname)
+        key = (args.exc_type.__name__, tname)
+        first = key not in seen
+        seen.add(key)
+        if not first or not path:
+            return
+        try:
+            message_box(APP_NAME, "后台任务出错了（%s），日志已存到：\n%s"
+                        % (tname or "worker", path))
+        except Exception:
+            pass
+
+    threading.excepthook = _thread_hook
 
 
 def main():
