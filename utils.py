@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.60"
+APP_VER = "1.8.61"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -217,11 +217,13 @@ def load_settings():
 
 
 def save_settings(s):
+    """写设置文件。返回是否写成——写失败（磁盘满、文件被占用）不能假装成功。"""
     try:
         with io.open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
             json.dump(s, fh, ensure_ascii=False, indent=2)
+        return True
     except Exception:
-        pass
+        return False
 
 
 def decode_16k(path, cancel=None):

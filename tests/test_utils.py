@@ -367,3 +367,12 @@ def test_self_check_reports_key_settings_without_secrets():
     for secret in ("sk-super-secret-value", "hf_abcdefghijkl", "FeishuToken123456"):
         assert secret not in text, "凭证泄漏到报告里：%s" % secret
     assert "sk-s" in text and "***" in text
+
+
+def test_save_settings_reports_failure(tmp_path, monkeypatch):
+    """写不进去要返回 False，别让调用方以为存好了。"""
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path / "ok.json"))
+    assert utils.save_settings({"theme": "dark"}) is True
+
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path))   # 路径是目录 -> 必然失败
+    assert utils.save_settings({"theme": "dark"}) is False

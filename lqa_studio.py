@@ -4262,8 +4262,13 @@ class Studio:
         self.st["theme"] = self.cb_theme.get()
         self.st["ui_scale"] = SCALE_VALUES.get(self.cb_scale.get(), "auto")
         set_lang(self.st["ui_lang"])
-        save_settings(self.st)
+        ok_saved = save_settings(self.st)
         self._dirs()
+        if ok_saved is False:          # 只有明确失败才拦；测试里桩化返回 None 不算
+            msg = t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40)
+            self.toast.show(msg, "err")
+            self.status(msg)
+            return
         try:
             self._apply_watch_setting()
         except Exception:

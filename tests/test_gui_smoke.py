@@ -27,7 +27,7 @@ def studio_app(monkeypatch):
 
     import lqa_studio as L
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
-    monkeypatch.setattr(L, "save_settings", lambda s: None)
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
     # 不去抢真实全局热键、不联网查更新、不扫声卡与编码器
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -107,7 +107,7 @@ def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
     st = dict(utils.default_settings())
     st["out_root"] = str(blocker)
     monkeypatch.setattr(L, "load_settings", lambda: dict(st))
-    monkeypatch.setattr(L, "save_settings", lambda s: None)
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
     monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
@@ -261,7 +261,7 @@ def test_audio_flow_hint_when_no_frames(monkeypatch):
     import tkinter as tk
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -305,7 +305,7 @@ def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path):
     import tkinter as tk
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -365,7 +365,7 @@ def test_transcription_is_serialised(monkeypatch, tmp_path):
     import faster_whisper
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -428,7 +428,7 @@ def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path):
     import faster_whisper
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -490,7 +490,7 @@ def test_bug_report_includes_window_title(monkeypatch, tmp_path):
     import lqa_studio as L
     import i18n
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -535,7 +535,7 @@ def test_mux_skipped_when_no_audio(monkeypatch, tmp_path):
     import tkinter as tk
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -585,7 +585,7 @@ def test_audio_context_menu_items(monkeypatch, tmp_path):
     import tkinter as tk
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -626,7 +626,7 @@ def test_open_txt_dir_actions(monkeypatch, tmp_path):
     import tkinter as tk
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -678,7 +678,7 @@ def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
     from PIL import Image
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -722,7 +722,7 @@ def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):
     from PIL import Image
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -764,7 +764,7 @@ def test_shot_copy_switch_is_respected(monkeypatch, tmp_path):
     from PIL import Image
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -809,7 +809,7 @@ def test_gallery_orders_same_second_shots(monkeypatch, tmp_path):
     from PIL import Image
     import lqa_studio as L
 
-    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -872,4 +872,36 @@ def test_save_st_persists_llm_settings(monkeypatch):
     assert saved["llm_backend"] == "openai"
     assert saved["llm_endpoint"] == "http://gw.local:9000"
     assert saved["llm_api_key"] == "sk-test"
+    root.destroy()
+
+
+def test_save_st_surfaces_write_failure(monkeypatch):
+    """设置写不进去时得当场提示，不能静默吞掉。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: False)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.select("settings")
+
+    seen = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": seen.append((msg, kind)))
+    app.save_st()
+    assert seen, "保存失败时应当弹出提示"
+    assert seen[-1][1] == "err"
+    assert "设置" in seen[-1][0]
     root.destroy()
