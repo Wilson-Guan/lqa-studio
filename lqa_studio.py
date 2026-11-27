@@ -46,7 +46,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 
 from audio import AudioCapture
-from i18n import t, set_lang
+from i18n import t, tr, set_lang
 from osutil import IS_MAC
 import index as history
 
@@ -538,7 +538,7 @@ class Studio:
             self.txt_a.configure(state="disabled", fg=T.text)
             self._last_txt = paths[idx]
         except Exception as e:
-            self.toast.show("加载失败：%s" % e, "err")
+            self.toast.show(tr("加载失败：%s") % e, "err")
 
     def _open_selected_audio(self):
         sel = self.audio_list.curselection()
@@ -589,10 +589,10 @@ class Studio:
     def _retranscribe_selected(self):
         sel = self.audio_list.curselection()
         if not sel or not getattr(self, "_audio_paths", []):
-            self.toast.show("先选一条录音", "warn")
+            self.toast.show(tr("先选一条录音"), "warn")
             return
         path = self._audio_paths[sel[0]]
-        self.status("重新转写中…")
+        self.status(tr("重新转写中…"))
         self.txt_a.configure(state="normal")
         self.txt_a.delete("1.0", "end")
         self.txt_a.configure(state="disabled")
@@ -912,7 +912,7 @@ class Studio:
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
         if not q:
-            self.toast.show("先输入关键词", "warn")
+            self.toast.show(tr("先输入关键词"), "warn")
             return
         hist = self.st.get("lang_search_history", [])
         if q not in hist:
@@ -988,7 +988,7 @@ class Studio:
     def _export_term_csv(self):
         results = getattr(self, "_term_results", None)
         if not results:
-            self.toast.show("先跑一次术语比对", "warn")
+            self.toast.show(tr("先跑一次术语比对"), "warn")
             return
         path = os.path.join(HERE, "term_check_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1030,17 +1030,17 @@ class Studio:
         zh = self.var_lt_zh.get().strip()
         en = self.var_lt_en.get().strip()
         if not zh or not en:
-            self.toast.show("中文和英文都要填", "warn")
+            self.toast.show(tr("中文和英文都要填"), "warn")
             return
         try:
             import terminology
             n = terminology.add_local_term(zh, en)
-            self.toast.show("已加本地术语，共 %d 条" % n, "ok")
+            self.toast.show(tr("已加本地术语，共 %d 条") % n, "ok")
             self.var_lt_zh.set("")
             self.var_lt_en.set("")
             self._refresh_local_terms()
         except Exception as e:
-            self.toast.show("添加失败：%s" % e, "err")
+            self.toast.show(tr("添加失败：%s") % e, "err")
 
     def _refresh_local_terms(self):
         try:
@@ -1054,12 +1054,12 @@ class Studio:
         try:
             import terminology
             if terminology.clear_local_terms():
-                self.toast.show("本地术语已清空", "ok")
+                self.toast.show(tr("本地术语已清空"), "ok")
                 self._refresh_local_terms()
             else:
-                self.toast.show("清空失败", "err")
+                self.toast.show(tr("清空失败"), "err")
         except Exception as e:
-            self.toast.show("清空失败：%s" % e, "err")
+            self.toast.show(tr("清空失败：%s") % e, "err")
 
     def _export_local_terms(self):
         try:
@@ -1067,7 +1067,7 @@ class Studio:
             import csv as _csv
             local = terminology.load_local_terms()
             if not local:
-                self.toast.show("没有本地术语", "warn")
+                self.toast.show(tr("没有本地术语"), "warn")
                 return
             path = os.path.join(HERE, "local_terms_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -1123,7 +1123,7 @@ class Studio:
     def _copy_lang_idx(self):
         text = self.txt_lang.get("1.0", "end").strip()
         if not text or getattr(self.txt_lang, "_ph", True):
-            self.toast.show("先搜索", "warn")
+            self.toast.show(tr("先搜索"), "warn")
             return
         idxs = []
         for line in text.splitlines():
@@ -1131,15 +1131,15 @@ class Studio:
             if m and m.group(1) not in idxs:
                 idxs.append(m.group(1))
         if not idxs:
-            self.toast.show("没解析到 idx", "warn")
+            self.toast.show(tr("没解析到 idx"), "warn")
             return
-        self.toast.show("已复制 %d 个 idx" % len(idxs),
+        self.toast.show(tr("已复制 %d 个 idx") % len(idxs),
                         "ok" if copy_text(",".join(idxs)) else "err")
 
     def _show_judgment_stats(self):
         rows, total = history.judgment_stats(20)
         if not rows:
-            self.toast.show("还没有判读记录，先跑一次校验/扫描", "warn")
+            self.toast.show(tr("还没有判读记录，先跑一次校验/扫描"), "warn")
             return
         lines = ["判读台账：共 %d 条问题" % total]
         for issue_type, detail, count in rows:
@@ -1149,7 +1149,7 @@ class Studio:
     def _export_lang_csv(self):
         rows = getattr(self, "_lang_rows", None)
         if not rows:
-            self.toast.show("先搜索", "warn")
+            self.toast.show(tr("先搜索"), "warn")
             return
         path = os.path.join(HERE, "lang_search_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1166,7 +1166,7 @@ class Studio:
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)
         if not results:
-            self.toast.show("先跑一次全量扫描", "warn")
+            self.toast.show(tr("先跑一次全量扫描"), "warn")
             return
         path = os.path.join(HERE, "term_scan_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1184,7 +1184,7 @@ class Studio:
     def _export_match_csv(self):
         results = getattr(self, "_match_results", None)
         if not results:
-            self.toast.show("先跑一次「匹配语言包」", "warn")
+            self.toast.show(tr("先跑一次「匹配语言包」"), "warn")
             return
         path = os.path.join(HERE, "match_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1202,11 +1202,11 @@ class Studio:
         """把匹配结果导出成「语言包更新建议」CSV（idx + 建议 en + 差异），供外部工具导入。"""
         results = getattr(self, "_match_results", None)
         if not results:
-            self.toast.show("先跑一次「匹配语言包」", "warn")
+            self.toast.show(tr("先跑一次「匹配语言包」"), "warn")
             return
         rows = [(idx, en, line) for line, idx, en, sc, _tb in results if idx]
         if not rows:
-            self.toast.show("没有匹配成功的条目", "warn")
+            self.toast.show(tr("没有匹配成功的条目"), "warn")
             return
         path = os.path.join(HERE, "lang_update_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1253,7 +1253,7 @@ class Studio:
         prefix = self.var_qprefix.get().strip()
         lang = self.cb_q_lang.get()
         if not path or not prefix:
-            self.toast.show("填录音路径和前缀", "warn")
+            self.toast.show(tr("填录音路径和前缀"), "warn")
             return
         self.st["q_prefix"] = prefix
         save_settings(self.st)
@@ -1270,7 +1270,7 @@ class Studio:
     def _export_quotes_csv(self):
         results = getattr(self, "_quote_results", None)
         if not results:
-            self.toast.show("先跑一次语录体检", "warn")
+            self.toast.show(tr("先跑一次语录体检"), "warn")
             return
         path = os.path.join(HERE, "quotes_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1549,14 +1549,14 @@ class Studio:
         idx = sel[0]
         texts = getattr(self, "_hist_texts", [])
         if idx >= len(texts) or not texts[idx]:
-            self.toast.show("这条没有 OCR/转写文本", "warn")
+            self.toast.show(tr("这条没有 OCR/转写文本"), "warn")
             return
-        self.toast.show("已复制内容", "ok" if copy_text(texts[idx]) else "err")
+        self.toast.show(tr("已复制内容"), "ok" if copy_text(texts[idx]) else "err")
 
     def _export_hist_csv(self):
         rows = history.search("", 10000)
         if not rows:
-            self.toast.show("没有历史记录", "warn")
+            self.toast.show(tr("没有历史记录"), "warn")
             return
         path = os.path.join(HERE, "history_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
         try:
@@ -1595,7 +1595,7 @@ class Studio:
             top.bind("<Double-Button-1>", lambda e: top.destroy())
             top.focus_set()
         except Exception as ex:
-            self.toast.show("预览失败（可能不是图片）：%s" % ex, "err")
+            self.toast.show(tr("预览失败（可能不是图片）：%s") % ex, "err")
 
     # ---------- 设置页 ----------
     def _page_settings(self):
@@ -2227,7 +2227,7 @@ class Studio:
             text = self.txt_a.get("1.0", "end").strip()
             if text and not getattr(self.txt_a, "_ph", False):
                 if copy_text(text):
-                    self.toast.show("已自动复制转写结果", "ok")
+                    self.toast.show(tr("已自动复制转写结果"), "ok")
         elif kind == "auto_open_txt":
             self._open_last_txt()
         elif kind == "log_v":
@@ -2334,7 +2334,7 @@ class Studio:
     def _copy_widget(self, w):
         text = w.get("1.0", "end").strip()
         if not text:
-            self.toast.show("没有可复制的内容", "warn")
+            self.toast.show(tr("没有可复制的内容"), "warn")
             return
         self.toast.show(t("msg_copied") % len(text), "ok" if copy_text(text) else "err")
 
@@ -2346,18 +2346,18 @@ class Studio:
         if p and os.path.exists(p):
             open_path(p)
         else:
-            self.toast.show("还没有转写结果 txt", "warn")
+            self.toast.show(tr("还没有转写结果 txt"), "warn")
 
     def _match_transcript_to_lang(self):
         text = self.txt_t.get("1.0", "end").strip()
         if not text or getattr(self.txt_t, "_ph", False):
-            self.toast.show("先转写或粘贴文本", "warn")
+            self.toast.show(tr("先转写或粘贴文本"), "warn")
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             return
-        self.status("匹配语言包中…")
+        self.status(tr("匹配语言包中…"))
         threading.Thread(target=self._ocr_match_worker, args=(text, db, "log_t"), daemon=True).start()
 
     def _play_media(self):
@@ -2402,7 +2402,7 @@ class Studio:
     def _export_csv_from(self, widget):
         text = widget.get("1.0", "end").strip()
         if not text:
-            self.toast.show("没有可导出的转写结果", "warn")
+            self.toast.show(tr("没有可导出的转写结果"), "warn")
             return
         rows = []
         for line in text.splitlines():
@@ -2410,7 +2410,7 @@ class Studio:
             if m:
                 rows.append((float(m.group(1)), float(m.group(2)), m.group(3).strip()))
         if not rows:
-            self.toast.show("没解析到带时间戳的行", "warn")
+            self.toast.show(tr("没解析到带时间戳的行"), "warn")
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv",
                                             filetypes=[("CSV", "*.csv")],
@@ -2519,7 +2519,7 @@ class Studio:
             when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(path)))
             self.toast.show("%s · %s · %s" % (dim, size, when), "ok")
         except Exception as ex:
-            self.toast.show("读取信息失败：%s" % ex, "err")
+            self.toast.show(tr("读取信息失败：%s") % ex, "err")
 
     def _del_gal(self, path):
         try:
@@ -2572,7 +2572,7 @@ class Studio:
         fn = os.path.basename(path)
         cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
                '--sheet-id %s --range %s%s --image "./%s"' % (tok, sheet, col, row, fn))
-        self.status("插图到飞书 %s%s…" % (col, row))
+        self.status(tr("插图到飞书 %s%s…") % (col, row))
         try:
             r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True,
                                text=True, encoding="utf-8", timeout=90)
@@ -2585,8 +2585,8 @@ class Studio:
         except Exception:
             ok = False
         if ok:
-            self.toast.show("已插入 %s%s" % (col, row), "ok")
-            self.status("已插入 %s%s" % (col, row))
+            self.toast.show(tr("已插入 %s%s") % (col, row), "ok")
+            self.status(tr("已插入 %s%s") % (col, row))
         else:
             err = ((r.stdout or "") + (r.stderr or "")).strip()
             self.toast.show(t("msg_push_failed"), "err")
@@ -2595,12 +2595,12 @@ class Studio:
     def _batch_push_feishu(self):
         start = self.var_feishu_row.get().strip()
         if not start.isdigit():
-            self.toast.show("先填起始行号（数字）", "warn")
+            self.toast.show(tr("先填起始行号（数字）"), "warn")
             return
         start = int(start)
         paths = getattr(self, "_gal_paths", []) or []
         if not paths:
-            self.toast.show("画廊里没有截图", "warn")
+            self.toast.show(tr("画廊里没有截图"), "warn")
             return
         ordered = list(reversed(paths))  # 最旧 → 最新
         col = (self.st.get("feishu_col", "I") or "I").upper()
@@ -2645,7 +2645,7 @@ class Studio:
     def _copy_shot_path(self):
         path = getattr(self, "_gal_cur", None)
         if path and copy_text(path):
-            self.toast.show("已复制路径", "ok")
+            self.toast.show(tr("已复制路径"), "ok")
         else:
             self.toast.show(t("msg_pick_shot"), "warn")
 
@@ -2686,7 +2686,7 @@ class Studio:
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
             return
-        self.status("判读圈注中…")
+        self.status(tr("判读圈注中…"))
         threading.Thread(target=self._annotate_worker, args=(path,), daemon=True).start()
 
     def _do_full_check(self):
@@ -2715,9 +2715,9 @@ class Studio:
             history.add("shot", out_path)
             self._load_gallery()
             self._show_gal(out_path)
-            self.toast.show("差异图已生成：%s" % os.path.basename(out_path), "ok")
+            self.toast.show(tr("差异图已生成：%s") % os.path.basename(out_path), "ok")
         except Exception as e:
-            self.toast.show("对比失败：%s" % e, "err")
+            self.toast.show(tr("对比失败：%s") % e, "err")
 
     def _annotate_worker(self, path):
         try:
@@ -2772,7 +2772,7 @@ class Studio:
             top.bind("<Double-Button-1>", lambda e: top.destroy())
             top.focus_set()
         except Exception as ex:
-            self.toast.show("放大失败：%s" % ex, "err")
+            self.toast.show(tr("放大失败：%s") % ex, "err")
 
     def _zoom_wheel(self, e):
         if not getattr(self, "_gal_cur", None) or getattr(self, "_annotate_mode", False):
@@ -2879,7 +2879,7 @@ class Studio:
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             return
-        self.status("匹配语言包中…")
+        self.status(tr("匹配语言包中…"))
         threading.Thread(target=self._ocr_match_worker, args=(text, db), daemon=True).start()
 
     def _ocr_match_worker(self, text, db, sink="ocr"):
@@ -3005,7 +3005,7 @@ class Studio:
             secs = 3
         secs = max(1, min(30, secs))
         for i in range(secs, 0, -1):
-            self.root.after((secs - i) * 1000, lambda n=i: self.status("%d 秒后截图…" % n))
+            self.root.after((secs - i) * 1000, lambda n=i: self.status(tr("%d 秒后截图…") % n))
         self.root.after(secs * 1000, self.shot_full)
 
     def _do_burst(self):
@@ -3086,7 +3086,7 @@ class Studio:
             self.root.deiconify()
             box = (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
             if box[2] - box[0] < 6 or box[3] - box[1] < 6:
-                self.status("已取消")
+                self.status(tr("已取消"))
                 return
             try:
                 self._save_shot(img.crop(box), "_area")
@@ -3096,7 +3096,7 @@ class Studio:
         cv.bind("<ButtonPress-1>", press)
         cv.bind("<B1-Motion>", drag)
         cv.bind("<ButtonRelease-1>", release)
-        top.bind("<Escape>", lambda e: (top.destroy(), self.root.deiconify(), self.status("已取消")))
+        top.bind("<Escape>", lambda e: (top.destroy(), self.root.deiconify(), self.status(tr("已取消"))))
         top.focus_force()
 
     # ---------- 转写 ----------
@@ -3232,7 +3232,7 @@ class Studio:
     def _paste_path(self):
         data = get_clipboard_text()
         if not data.strip():
-            self.toast.show("剪贴板里没有可用的文本", "warn")
+            self.toast.show(tr("剪贴板里没有可用的文本"), "warn")
             return
         self._path_focus_in()
         if self.entry_path.selection_present():
@@ -3248,7 +3248,7 @@ class Studio:
         raw = self.var_path.get()
         path = "" if raw == getattr(self, "_ph_path", None) else clean_path(raw)
         if not path:
-            self.toast.show("先粘贴一个文件路径", "warn")
+            self.toast.show(tr("先粘贴一个文件路径"), "warn")
             return
         if not os.path.exists(path):
             self.toast.show(t("msg_path_missing") % shorten(path, 42), "err")
@@ -3422,8 +3422,8 @@ class Studio:
             return
         self._draw_rec_button(True)
         self.lb_adev.configure(text=dev)
-        self.status("录音中")
-        self.toast.show("开始录音", "ok")
+        self.status(tr("录音中"))
+        self.toast.show(tr("开始录音"), "ok")
         try:
             auto = int(self.cb_a_autostop.get())
         except Exception:
@@ -3442,7 +3442,7 @@ class Studio:
         self.cap.stop()
         path = self.cap_path
         self._draw_rec_button(False)
-        self.status("已停止")
+        self.status(tr("已停止"))
         self.lb_adev.configure(text="处理中…")
         self._load_audio_list()
         # 开关必须在主线程读：后台线程里 self.sw_xxx.get() 会抛
@@ -3565,7 +3565,7 @@ class Studio:
             return
         m = re.match(r"(\d{2,5})\s*[xX×]\s*(\d{2,5})", s)
         if not m:
-            self.toast.show("格式不对，如 1280x720", "warn")
+            self.toast.show(tr("格式不对，如 1280x720"), "warn")
             self._set_res(self.st.get("video_w"), self.st.get("video_h"),
                           self.st.get("video_res"))
             return
@@ -3682,7 +3682,7 @@ class Studio:
             vx, vy, vw, vh = virtual_screen()
             if vw > 0 and vh > 0 and (ox + w > vx + vw or oy + h > vy + vh):
                 self.toast.show(t("msg_area_out") % (w, h, vw, vh), "err")
-                self.status("录屏区域超出桌面")
+                self.status(tr("录屏区域超出桌面"))
                 return
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
                    "-framerate", str(fps)]
@@ -3706,7 +3706,7 @@ class Studio:
                 self.start_video()
                 return
             self.toast.show(t("msg_enc_unavailable"), "err")
-            self.status("录屏失败")
+            self.status(tr("录屏失败"))
             return
         self.q.put(("log_v", t("msg_encoder_area") % (enc, area_label)))
         self.video_t0 = time.time()
@@ -3715,7 +3715,7 @@ class Studio:
         self.btn_vid._icon = I_STOP
         self.btn_vid._draw()
         self.lb_vpath.configure(text=os.path.basename(self.video_path))
-        self.status("录屏中")
+        self.status(tr("录屏中"))
         if self.sw_va.get():
             self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                     lambda t: self.q.put(("atime", t)))
@@ -3794,13 +3794,13 @@ class Studio:
         self.btn_vid._kind = "primary"
         self.btn_vid._icon = I_PLAY
         self.btn_vid._draw()
-        self.status("已停止")
+        self.status(tr("已停止"))
         try:
             vinfo = "（%s）" % human_size(os.path.getsize(self.video_path))
         except Exception:
             vinfo = ""
         self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
-        self.toast.show("录屏已保存：%s" % os.path.basename(self.video_path), "ok")
+        self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
         history.add("video", self.video_path)
         if self.st.get("video_copy_path", False):
             try:
@@ -4063,7 +4063,7 @@ class Studio:
                 self._rebuild_ui()
                 self.toast.show(t("msg_visual_applied"), "ok")
         else:
-            self.toast.show("设置已保存", "ok")
+            self.toast.show(tr("设置已保存"), "ok")
 
     def reset_settings(self):
         if not messagebox.askyesno(APP_NAME, t("msg_reset_confirm")):

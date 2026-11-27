@@ -1431,3 +1431,70 @@ def t(key):
             or STRINGS["en"].get(key)
             or STRINGS["zh"].get(key)
             or key)
+
+# 旧代码里直接写死的中文界面文案：以中文原文为 key，缺译文时英文界面会露中文。
+# 新代码请用 t("key")；这张表只用于收口历史文案（tests/test_i18n_source.py 会检查）。
+EN_BY_ZH = {
+    '%d 秒后截图…': '%d s to capture…',
+    '中文和英文都要填': 'Fill in both Chinese and English',
+    '先填起始行号（数字）': 'Enter the start row number first',
+    '先搜索': 'Search first',
+    '先粘贴一个文件路径': 'Paste a file path first',
+    '先跑一次「匹配语言包」': 'Run "Match lang pack" first',
+    '先跑一次全量扫描': 'Run a full scan first',
+    '先跑一次术语比对': 'Run a terminology check first',
+    '先跑一次语录体检': 'Run a quote check first',
+    '先转写或粘贴文本': 'Transcribe or paste text first',
+    '先输入关键词': 'Type a keyword first',
+    '先选一条录音': 'Select a recording first',
+    '判读圈注中…': 'Annotating…',
+    '剪贴板里没有可用的文本': 'No usable text in the clipboard',
+    '加载失败：%s': 'Load failed: %s',
+    '匹配语言包中…': 'Matching lang pack…',
+    '填录音路径和前缀': 'Fill in the recording path and prefix',
+    '对比失败：%s': 'Compare failed: %s',
+    '差异图已生成：%s': 'Diff image saved: %s',
+    '已停止': 'Stopped',
+    '已加本地术语，共 %d 条': 'Local term added, %d total',
+    '已取消': 'Cancelled',
+    '已复制 %d 个 idx': 'Copied %d idx values',
+    '已复制内容': 'Content copied',
+    '已复制路径': 'Path copied',
+    '已插入 %s%s': 'Inserted into %s%s',
+    '已自动复制转写结果': 'Transcript copied automatically',
+    '开始录音': 'Recording started',
+    '录屏中': 'Recording screen',
+    '录屏区域超出桌面': 'Capture area exceeds the desktop',
+    '录屏失败': 'Screen recording failed',
+    '录屏已保存：%s': 'Recording saved: %s',
+    '录音中': 'Recording audio',
+    '插图到飞书 %s%s…': 'Inserting into Feishu %s%s…',
+    '放大失败：%s': 'Zoom failed: %s',
+    '本地术语已清空': 'Local terms cleared',
+    '格式不对，如 1280x720': 'Bad format, e.g. 1280x720',
+    '没有匹配成功的条目': 'No matched entries',
+    '没有历史记录': 'No history yet',
+    '没有可复制的内容': 'Nothing to copy',
+    '没有可导出的转写结果': 'No transcript to export',
+    '没有本地术语': 'No local terms',
+    '没解析到 idx': 'No idx parsed',
+    '没解析到带时间戳的行': 'No timestamped lines parsed',
+    '添加失败：%s': 'Add failed: %s',
+    '清空失败': 'Clear failed',
+    '清空失败：%s': 'Clear failed: %s',
+    '画廊里没有截图': 'No screenshots in the gallery',
+    '设置已保存': 'Settings saved',
+    '读取信息失败：%s': 'Failed to read info: %s',
+    '还没有判读记录，先跑一次校验/扫描': 'No judgment records yet — run a check/scan first',
+    '还没有转写结果 txt': 'No transcript txt yet',
+    '这条没有 OCR/转写文本': 'This entry has no OCR/transcript text',
+    '重新转写中…': 'Re-transcribing…',
+    '预览失败（可能不是图片）：%s': 'Preview failed (not an image?): %s',
+}
+
+
+def tr(text):
+    """把写死的中文界面文案翻成当前语言（中文界面原样返回，日韩回退英文）。"""
+    if _LANG == "zh":
+        return text
+    return EN_BY_ZH.get(text, text)

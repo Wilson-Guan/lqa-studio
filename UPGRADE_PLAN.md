@@ -96,7 +96,13 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 20:50）
+## 最近一次升级（2026-11-27 21:00）
+- 主题：提示文案英文化收口。界面里还有 55 条 toast / 状态栏文案是**直接写死中文**（术语比对、判读统计、录音列表、语言包导出等较新功能），切英文后照样露中文。新增 `i18n.tr("中文原文")`：以中文原文为 key 查 `EN_BY_ZH`（中文界面原样返回，日韩回退英文），把 61 处调用全部改成 `tr(...)`，补 55 条英文译文。
+- 新增 `tests/test_i18n_source.py`：① `toast.show(`/`status(` 实参里不许再出现裸中文字面量；② 代码里每个 `tr("…")` 源串都必须在 `EN_BY_ZH` 里有译文；③ 译文里不能夹中文；④ `tr()` 在 zh/en/ja 下的行为。
+- 验证：英文界面实测——没有 txt 时提示 `No transcript txt yet`、状态栏 `Stopped`、未填行号提示 `Enter a Buglist row number first`；**48 个 pytest 全绿**（63.6s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.37。
+- 遗留：Label/占位符里仍有约 30 处硬编码中文（不是 toast/状态栏），下轮可继续收。
+
+## 上一批升级（2026-11-27 20:50）
 - 主题：「恢复默认」真的把界面恢复默认。`reset_settings()` 原来只手写回填 12 项控件，主题/界面语言/缩放/飞书 token·sheet·列/自动 OCR/切段灵敏度/说话人分离/LLM 判读/监听目录等**全都留在旧值**，与刚写回的 settings.json 对不上（下次启动又是另一副样子）。现在重置后直接 `_rebuild_ui()`，一切以 `default_settings()` 重建。顺带补两个 GUI 测试：`test_settings_roundtrip`（改 14 项保存→用保存值重启→控件逐项对上，防字段名写错静默丢配置）与 `test_reset_settings_resets_every_control`。
 - 验证：改主题 light / 界面语言 en / 缩放 150% / 自动 OCR 开 / 填 feishu token 后点「恢复默认」→ 控件与 `app.st` 都回到 dark / zh / auto / False / 空，写回的 dict 也是默认值；**44 个 pytest 全绿**（64.3s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.36。
 

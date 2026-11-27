@@ -1,0 +1,58 @@
+# -*- coding: utf-8 -*-
+"""界面文案 i18n 收口检查。
+
+历史代码里有一批直接写死中文的提示（toast / 状态栏），英文界面下会露中文。
+现在统一走 `i18n.tr("中文原文")`（以中文原文为 key，见 `i18n.EN_BY_ZH`）。
+本文件盯三件事：
+
+1. `toast.show(` / `status(` 的实参里不许再出现裸中文字面量（必须经 tr/t）；
+2. 代码里用到的每个 `tr("…")` 源串都必须在 `EN_BY_ZH` 里有译文；
+3. 译文里不能夹中文。
+"""
+import io
+import os
+import re
+
+import i18n
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TARGET = os.path.join(ROOT, "lqa_studio.py")
+CJK = re.compile(r"[\u4e00-\u9fff]")
+# 直接以中文字面量开头 => 没走 tr/t
+RAW_CALL = re.compile(r'(?:toast\.show|self\.status)\(\s*"([^"]*)"')
+TR_CALL = re.compile(r'\btr\(\s*"([^"]+)"')
+
+
+def _src():
+    with io.open(TARGET, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_no_raw_chinese_in_toast_or_status():
+    bad = []
+    for lineno, line in enumerate(_src().splitlines(), 1):
+        for m in RAW_CALL.finditer(line):
+            if CJK.search(m.group(1)):
+                bad.append((lineno, m.group(1)))
+    assert not bad, "这些提示没走 i18n：%r" % bad[:5]
+
+
+def test_every_tr_source_has_translation():
+    missing = sorted({m for m in TR_CALL.findall(_src()) if m not in i18n.EN_BY_ZH})
+    assert not missing, "缺少英文译文（英文界面会露中文）：%r" % missing[:5]
+
+
+def test_translations_are_not_chinese():
+    bad = [zh for zh, en in i18n.EN_BY_ZH.items() if CJK.search(en)]
+    assert not bad, "译文里还有中文：%r" % bad[:5]
+
+
+def test_tr_behaviour():
+    i18n.set_lang("zh")
+    assert i18n.tr("已取消") == "已取消"
+    i18n.set_lang("en")
+    assert i18n.tr("已取消") == "Cancelled"
+    assert i18n.tr("没有这句") == "没有这句"      # 未收录时原样返回
+    i18n.set_lang("ja")
+    assert i18n.tr("已取消") == "Cancelled"      # 日韩回退英文
+    i18n.set_lang("zh")
