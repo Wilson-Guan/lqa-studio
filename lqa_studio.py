@@ -4010,6 +4010,10 @@ class Studio:
             self.q.put(("log_v", "点击高亮失败，保留原视频"))
 
     def stop_video(self):
+        # 双击停止、自动停与手停撞一起，都会进两次：第二次没有 video 可停，
+        # 若继续往下走会重复提示「已保存」、重复登记历史、重复起一个合流线程
+        if not self.video:
+            return
         try:
             self.video.stdin.write(b"q")
             self.video.stdin.flush()
@@ -4027,19 +4031,25 @@ class Studio:
         self.btn_vid._draw()
         self.status(tr("已停止"))
         try:
-            vinfo = "（%s）" % human_size(os.path.getsize(self.video_path))
+            size = os.path.getsize(self.video_path)
         except Exception:
-            vinfo = ""
-        self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
-        self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
-        history.add("video", self.video_path)
-        if self.st.get("video_copy_path", False):
+            size = 0
+        empty = size < 1024          # 编码器没起来 / 秒停，正文没有内容
+        if empty:
+            self.q.put(("log_v", t("msg_video_empty") % os.path.basename(self.video_path)))
+            self.toast.show(t("msg_video_empty") % os.path.basename(self.video_path), "warn")
+        else:
+            vinfo = "（%s）" % human_size(size)
+            self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
+            self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
+            history.add("video", self.video_path)
+        if not empty and self.st.get("video_copy_path", False):
             try:
                 copy_text(self.video_path)
                 self.q.put(("log_v", "已复制视频路径"))
             except Exception:
                 pass
-        if self.st.get("video_open_dir", False):
+        if not empty and self.st.get("video_open_dir", False):
             try:
                 open_path(self.out_screen)
             except Exception:
@@ -4059,8 +4069,14 @@ class Studio:
                     if mapped:
                         threading.Thread(target=self._overlay_clicks_bg,
                                          args=(self.video_path, mapped, out), daemon=True).start()
-        if self.cap and self.cap.capturing:
+        if not empty and self.cap and self.cap.capturing:
             threading.Thread(target=self._mux, daemon=True).start()
+        elif self.cap and self.cap.capturing:
+            # 空录屏也要把抓声停掉，否则 wav 一直写下去
+            try:
+                self.cap.stop()
+            except Exception:
+                pass
 
     def _mux(self):
         self.cap.stop()

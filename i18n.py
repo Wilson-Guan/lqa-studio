@@ -373,6 +373,7 @@ STRINGS = {
         "msg_auto_stop": "定时到，自动停止录屏",
         "msg_capture_audio_from": "同时抓声音 ← %s",
         "msg_video_saved": "视频已保存 %s%s",
+        "msg_video_empty": "录屏没有内容，未登记：%s（编码器可能没启动）",
         "msg_video_muxed": "带声音的视频 → %s%s",
         # 状态
         "status_ready": "就绪",
@@ -738,6 +739,7 @@ STRINGS = {
         "msg_auto_stop": "Timer reached, auto-stopping",
         "msg_capture_audio_from": "Capturing audio ← %s",
         "msg_video_saved": "Video saved %s%s",
+        "msg_video_empty": "Recording has no content, not saved: %s (encoder may not have started)",
         "msg_video_muxed": "Video with audio → %s%s",
         "status_ready": "Ready",
         "status_recording": "Recording",

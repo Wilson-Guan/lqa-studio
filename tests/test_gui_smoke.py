@@ -1076,3 +1076,71 @@ def test_batch_push_guards_and_reports_failures(monkeypatch, tmp_path):
     assert seen and "还在" in seen[-1]
     app._push_busy = False
     root.destroy()
+
+
+class _FakeProc:
+    """假 ffmpeg 进程：stop_video 只需要 stdin/wait/kill/poll。"""
+
+    def __init__(self):
+        import io as _io
+        self.stdin = _io.BytesIO()
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        return None
+
+    def poll(self):
+        return 0
+
+
+def test_stop_video_is_idempotent(monkeypatch, tmp_path):
+    """双击停止会进来两次：不能重复提示、重复登记历史、重复起合流线程。"""
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    added = []
+    monkeypatch.setattr(L.history, "add", lambda kind, path: added.append((kind, path)))
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
+    monkeypatch.setattr(app.host, "winfo_width", lambda: 100)
+    monkeypatch.setattr(app.host, "winfo_height", lambda: 100)
+
+    vid = tmp_path / "screen.mp4"
+    vid.write_bytes(b"x" * 4096)
+    app.video = _FakeProc()
+    app.video_path = str(vid)
+    app.cap = None
+    app._click_stop = None
+
+    app.stop_video()
+    app.stop_video()          # 第二次应当直接返回
+
+    assert len(added) == 1, "历史只该登记一次"
+    assert len(toasts) == 1 and toasts[0][1] == "ok"
+    assert app.video is None
+    root.destroy()
+
+
+def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path):
+    """编码器没起来时文件是空的，不能谎报「已保存」并写进历史。"""
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    added = []
+    monkeypatch.setattr(L.history, "add", lambda kind, path: added.append((kind, path)))
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
+
+    vid = tmp_path / "empty.mp4"
+    vid.write_bytes(b"")
+    app.video = _FakeProc()
+    app.video_path = str(vid)
+    app.cap = None
+    app._click_stop = None
+
+    app.stop_video()
+    assert added == [], "空录屏不该进历史"
+    assert toasts and toasts[-1][1] == "warn", toasts
+    root.destroy()
