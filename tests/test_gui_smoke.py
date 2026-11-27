@@ -1526,3 +1526,35 @@ def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path):
     from pathlib import Path      # os.path.exists 在本用例里被桩掉了，用 Path.stat
     assert not Path("-i").exists(), "别在仓库根目录写出名叫 -i 的临时文件"
     root.destroy()
+
+
+def test_update_flow_is_not_reentrant(monkeypatch):
+    """连点「检查更新」不能开两个下载线程/两个 update.bat。"""
+    app, root = _batch_app(monkeypatch)
+    started = []
+    monkeypatch.setattr(app, "_update_worker",
+                        lambda: started.append("worker"))
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
+
+    import threading as _th
+    spawned = []
+    real_thread = _th.Thread
+
+    class Rec(_th.Thread):
+        def __init__(self, *a, **k):
+            spawned.append(k.get("target"))
+            super().__init__(*a, **k)
+
+    monkeypatch.setattr(_th, "Thread", Rec)
+
+    app._do_update()
+    app._do_update()          # 第二次应被挡下
+    assert len(spawned) == 1, spawned
+    assert toasts and toasts[-1][1] == "warn" and "更新" in toasts[-1][0]
+
+    # 流程结束后应当能再次检查
+    app._update_busy = False
+    app._do_update()
+    assert len(spawned) == 2
+    root.destroy()

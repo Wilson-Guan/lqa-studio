@@ -2247,10 +2247,26 @@ class Studio:
         self.status(t("msg_update_available") % latest)
 
     def _do_update(self):
+        # 连点会把同一个 _update.zip 交给两个下载线程，甚至拉出两个 update.bat
+        # 各拷一遍文件再各重启一次
+        if getattr(self, "_update_busy", False):
+            self.toast.show(t("msg_update_busy"), "warn")
+            return
+        self._update_busy = True
         self.status(t("msg_checking_update"))
-        threading.Thread(target=self._update_worker, daemon=True).start()
+        try:
+            threading.Thread(target=self._update_worker, daemon=True).start()
+        except Exception as e:
+            self._update_busy = False
+            self.toast.show(t("msg_update_fail_reason") % e, "err")
 
     def _update_worker(self):
+        try:
+            self._update_worker_inner()
+        finally:
+            self._update_busy = False
+
+    def _update_worker_inner(self):
         r = check_update(APP_VER, self.st.get("update_repo") or None)
         if not r.get("ok"):
             # 查不到 ≠ 已是最新：把原因说出来，否则用户会以为检查过了
