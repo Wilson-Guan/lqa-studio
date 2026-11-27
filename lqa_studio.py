@@ -1146,25 +1146,31 @@ class Studio:
                 len_bad = lr > 10 or lr < 0.2
                 if z or e or zn != en_ or zs or es or len_bad:
                     bad.append((idx, zh, en, z, e, zn, en_, zs, es, lr))
-            lines = []
+            lines, rows_j = [], []
             for idx, zh, en, z, e, zn, en_, zs, es, lr in bad:
                 parts = []
                 if z or e:
                     detail = "zh缺:%s en缺:%s" % ("、".join(e), "、".join(z))
                     parts.append(detail)
-                    history.add_judgment(idx, "占位符", detail)
+                    rows_j.append((idx, "占位符", detail))
                 if zn != en_:
                     detail = "zh%d/en%d" % (zn, en_)
                     parts.append("换行 " + detail)
-                    history.add_judgment(idx, "换行", detail)
+                    rows_j.append((idx, "换行", detail))
                 if zs or es:
                     parts.append("首尾空格 zh%s/en%s" % ("有" if zs else "无", "有" if es else "无"))
                 if lr > 10 or lr < 0.2:
                     detail = "%.1f" % lr
                     parts.append("长度比 " + detail)
-                    history.add_judgment(idx, "长度", detail)
+                    rows_j.append((idx, "长度", detail))
                 lines.append("%s | %s | %s" % (idx, "；".join(parts), en[:36]))
-            self.q.put(("log_lang", "\n".join(lines) or "(格式全部一致)"))
+            # 逐条写库实测 10ms/项，本机真实语言包一次就有上千项
+            written = history.add_judgments(rows_j)
+            shown = lines[:300]
+            head = t("msg_ph_summary") % (len(bad), written, len(rows))
+            if len(lines) > len(shown):
+                head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
+            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or "(格式全部一致)")))
             self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:

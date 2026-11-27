@@ -137,3 +137,60 @@ def test_export_match_csv_writes_where_user_asked(monkeypatch, tmp_path):
     monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **kw: "")
     app._export_match_csv()
     root.destroy()
+
+
+def test_format_check_batches_db_writes(monkeypatch, tmp_path):
+    """格式检查：上千条问题不能逐条写库（10ms/条），且结果要有汇总。"""
+    import sqlite3
+    import tkinter as tk
+
+    import lqa_studio as L
+    import utils
+
+    db = tmp_path / "pack.db"
+    con = sqlite3.connect(str(db))
+    con.executescript("CREATE TABLE lp (idx TEXT, zh TEXT, en TEXT);")
+    con.executemany("INSERT INTO lp VALUES (?,?,?)", [
+        ("1001", "你好 {0}", "Hello"),          # 占位符缺失
+        ("1002", "第二行" + chr(10) + "换行", "Line one"),   # 换行数不一致
+        ("1003", "正常", "Normal"),
+    ])
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    calls = []
+    monkeypatch.setattr(L.history, "add_judgment", lambda *a: calls.append("single"))
+    monkeypatch.setattr(L.history, "add_judgments",
+                        lambda rows: calls.append(("batch", len(rows))) or len(rows))
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    app._ph_worker(str(db))
+    out = []
+    while not app.q.empty():
+        kind, val = app.q.get()
+        if kind == "log_lang":
+            out.append(val)
+    text = chr(10).join(out)
+    assert "格式检查完成" in text, text[:200]
+    assert "1001" in text and "1002" in text, text[:200]
+    assert "1003" not in text, "没有占位符/换行/长度问题的条目不该列出"
+    # 1001 缺 {0}、1002 的换行既算「占位符」又算「换行」，共 3 条记录；
+    # 但必须是一次批量写入（原来逐条 10ms/项）
+    assert calls == [("batch", 3)], calls
+    root.destroy()
