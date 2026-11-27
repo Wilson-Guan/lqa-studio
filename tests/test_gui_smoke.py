@@ -1609,10 +1609,17 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     assert len(spawned) == 4, spawned
     app._finish_job("ph")
 
-    # 刷新术语表（网络）与判读圈注（tesseract 排队）同样只认一次
+    # 刷新术语表（网络）与判读圈注（tesseract 排队）同样只认一次。
+    # 必须把 load_terms 打桩：否则每次跑测试都会真的去拉一遍飞书术语表
+    import terminology as _term
+    monkeypatch.setattr(_term, "load_terms", lambda force_refresh=False: {"测试": "test"})
+    app._jobs_running.add("terms")          # 手动占位：桩太快，等不到它变忙
+    before = len(spawned)
     app._refresh_terms()
-    app._refresh_terms()
-    assert len(spawned) == 5, spawned
+    assert len(spawned) == before, "任务在跑时不该再起线程"
+    app._finish_job("terms")
+    app._refresh_terms()                    # 释放后可以正常再起
+    assert len(spawned) == before + 1
     app._finish_job("terms")
 
     from PIL import Image
@@ -1621,7 +1628,7 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     app._gal_cur = shot
     app._do_annotate()
     app._do_annotate()
-    assert len(spawned) == 6, spawned
+    assert len(spawned) == before + 2, spawned
     app._finish_job("annotate")
     root.destroy()
 
