@@ -73,6 +73,9 @@ class Studio:
         self.q = queue.Queue()
         self._trans_cancel = threading.Event()
         self._trans_busy = False
+        # 所有转写共用同一个 WhisperModel，它不保证线程安全：转写页 / 批量 /
+        # 监听目录 / 录音流水线可能同时开跑，必须串起来
+        self._trans_lock = threading.Lock()
         self.cap = None
         self.cap_path = None
         self.video = None
@@ -3125,6 +3128,9 @@ class Studio:
         model = model or self.st["model"]
         if cancel is None:
             cancel = self._trans_cancel
+        if getattr(self, "_trans_lock", None) is None:
+            self._trans_lock = threading.Lock()
+        self._trans_lock.acquire()
         try:
             self._trans_t0 = time.time()
             self.q.put((sink, t("msg_transcribing") % model))
@@ -3216,6 +3222,11 @@ class Studio:
             self.q.put(("progress", sink, 100))
             self.q.put(("toast", (t("msg_transcribe_fail"), "err")))
             return False
+        finally:
+            try:
+                self._trans_lock.release()
+            except Exception:
+                pass
 
     def _claim_transcribe(self):
         if self._trans_busy:

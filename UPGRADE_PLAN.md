@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 21:30）
+## 最近一次升级（2026-11-27 21:40）
+- 主题：转写全局串行化。转写页、批量转写、监听目录、录音流水线共用同一个 `WhisperModel`，而它不保证线程安全——上一轮只把监听目录内部串起来了，跨入口仍可能并发（例如手动转写时又拖文件进监听目录）。现在 `_transcribe` 全程持 `self._trans_lock`，`finally` 释放。
+- 验证：三个线程同时调 `_transcribe`（桩掉解码与模型）→ 峰值并发 **1**、全部完成、锁已释放；**真实转写**（SAPI 合成语音 + medium 模型）仍正常：ok=True、1 段、30.8s、锁释放；新增 GUI 测试 `test_transcription_is_serialised`；**52 个 pytest 全绿**（77.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.41。
+
+## 上一批升级（2026-11-27 21:30）
 - 主题：监听目录的两个坑。① **并发转写**：多文件同时落进监听目录时，`_on_watch_file` 给每个文件起一个线程直接调 `_transcribe`，多个线程抢同一个 `WhisperModel`（它不保证线程安全）。现在改成队列 + 单工作线程串行处理。② **开关不即时生效**：`watch_enabled` / `watch_dir` 改完要重启才起作用，`pick_watch` 换目录也不生效；现在 `_apply_watch_setting()` 按设置即时启停（换目录会先停旧的再起新的），`save_st` 与选目录都调用它。
 - 验证：桩掉 `_transcribe` 同时投 3 个文件 → 峰值并发 **1**、3 个全部处理完；开关打开 → 监听线程启动，关掉 → stop event 置位且句柄清空；新增 GUI 测试 `test_watch_serialises_transcription_and_toggles`；**51 个 pytest 全绿**（76.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.40。
 

@@ -354,3 +354,66 @@ def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path):
     app._apply_watch_setting()
     assert running.is_set(), "关掉开关应停止监听"
     root.destroy()
+
+
+def test_transcription_is_serialised(monkeypatch, tmp_path):
+    """所有转写共用同一个 WhisperModel，不许并发（转写页/批量/监听/录音流水线）。"""
+    import threading
+    import types
+    import tkinter as tk
+    import numpy as np
+    import faster_whisper
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    state = {"active": 0, "peak": 0}
+    lock = threading.Lock()
+
+    class FakeModel:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, audio, **kw):
+            with lock:
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+            time.sleep(0.15)
+            with lock:
+                state["active"] -= 1
+            seg = types.SimpleNamespace(start=0.0, end=1.0, text="hello")
+            return iter([seg]), types.SimpleNamespace(duration=1.0)
+
+    monkeypatch.setattr(faster_whisper, "WhisperModel", FakeModel)
+    monkeypatch.setattr(L, "decode_16k", lambda path, cancel=None: np.zeros(16000, "float32"))
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    paths = []
+    for i in range(2):
+        f = tmp_path / ("clip%d.wav" % i)
+        f.write_bytes(b"x")
+        paths.append(str(f))
+    threads = [threading.Thread(target=app._transcribe,
+                                args=(p, "log_t"),
+                                kwargs={"cancel": threading.Event()}) for p in paths]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    assert state["peak"] == 1, "转写并发度应为 1，实际 %d" % state["peak"]
+    assert not app._trans_lock.locked(), "锁没释放"
+    root.destroy()
