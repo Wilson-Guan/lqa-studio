@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 21:40）
+## 最近一次升级（2026-11-27 21:50）
+- 主题：语录体检复用模型并纳入转写锁。`_quotes_worker` 原先自己 `WhisperModel(...)` 新建一份模型：medium 约 1.5GB，与转写同时跑就是两份（8G 机器的现实风险），还要多等一次加载。现在抽出 `_get_model(name)` 统一缓存/复用（转写与体检共用），体检整段跑在 `_trans_lock` 里。
+- 验证：`_get_model()` 同名字返回同一实例（构造计数 1）、换名字才新建；桩测 `_quotes_worker` —— `quotes_done` 正常产出、模型构造计数仍为 1（复用缓存）、`transcribe` 期间锁处于持有状态、结束后锁已释放；新增 GUI 测试 `test_quotes_check_reuses_model_and_lock`；**53 个 pytest 全绿**（79.1s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.42。
+
+## 上一批升级（2026-11-27 21:40）
 - 主题：转写全局串行化。转写页、批量转写、监听目录、录音流水线共用同一个 `WhisperModel`，而它不保证线程安全——上一轮只把监听目录内部串起来了，跨入口仍可能并发（例如手动转写时又拖文件进监听目录）。现在 `_transcribe` 全程持 `self._trans_lock`，`finally` 释放。
 - 验证：三个线程同时调 `_transcribe`（桩掉解码与模型）→ 峰值并发 **1**、全部完成、锁已释放；**真实转写**（SAPI 合成语音 + medium 模型）仍正常：ok=True、1 段、30.8s、锁释放；新增 GUI 测试 `test_transcription_is_serialised`；**52 个 pytest 全绿**（77.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.41。
 

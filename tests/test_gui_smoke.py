@@ -417,3 +417,67 @@ def test_transcription_is_serialised(monkeypatch, tmp_path):
     assert state["peak"] == 1, "转写并发度应为 1，实际 %d" % state["peak"]
     assert not app._trans_lock.locked(), "锁没释放"
     root.destroy()
+
+
+def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path):
+    """语录体检要和转写共用同一个模型（省内存），并且跑在转写锁里。"""
+    import sqlite3
+    import types
+    import tkinter as tk
+    import numpy as np
+    import faster_whisper
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(str(db))
+    con.executescript("CREATE TABLE lp (idx TEXT, key TEXT, zh TEXT, en TEXT);")
+    con.execute("INSERT INTO lp VALUES ('chap1_01', 'k', '你好', 'Hello world')")
+    con.commit()
+    con.close()
+
+    built = {"n": 0}
+    lock_seen = {"ok": False}
+    app_ref = {}
+
+    class FakeModel:
+        def __init__(self, *a, **k):
+            built["n"] += 1
+
+        def transcribe(self, audio, **kw):
+            lock_seen["ok"] = app_ref["app"]._trans_lock.locked()
+            seg = types.SimpleNamespace(text="Hello world")
+            return iter([seg]), types.SimpleNamespace(duration=1.0)
+
+    monkeypatch.setattr(faster_whisper, "WhisperModel", FakeModel)
+    monkeypatch.setattr(L, "decode_16k", lambda path, cancel=None: np.zeros(16000 * 2, "float32"))
+    monkeypatch.setattr(L, "segment_quotes", lambda audio, **k: [(0.0, 1.0)])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app_ref["app"] = app
+
+    model = app._get_model()          # 先加载一次，模拟已经在用
+    app._quotes_worker("dummy.wav", "chap1", str(db), "en")
+    kinds = []
+    while not app.q.empty():
+        kinds.append(app.q.get_nowait()[0])
+    assert "quotes_done" in kinds, kinds
+    assert built["n"] == 1, "语录体检不应再新建模型（应复用缓存）"
+    assert lock_seen["ok"], "语录体检应在转写锁内运行"
+    assert app._get_model() is model
+    assert not app._trans_lock.locked(), "体检结束要释放锁"
+    root.destroy()

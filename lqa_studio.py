@@ -1310,31 +1310,40 @@ class Studio:
             if not quotes:
                 self.q.put(("log_lang", "前缀没有匹配到台词，检查前缀是否正确"))
                 return
-            from faster_whisper import WhisperModel
-            m = WhisperModel(self.st["model"], device="cpu", compute_type="int8")
             self.q.put(("log_lang", "模型加载中…"))
+            lock = getattr(self, "_trans_lock", None)
+            if lock is not None:
+                lock.acquire()          # 与转写共用同一个模型，不能同时跑
             hit = 0
             results = []
-            for k, (s, e) in enumerate(segs, 1):
-                clip = audio[int(s * 16000):int(e * 16000)]
-                if len(clip) < int(0.2 * 16000):
-                    continue
-                peak = float(np.abs(clip).max()) or 1.0
-                clip = clip / peak * 0.9
-                out, _ = m.transcribe(clip, language=lang, beam_size=8, vad_filter=False,
-                                      condition_on_previous_text=False, temperature=0.0)
-                text = " ".join(x.text.strip() for x in out).strip()
-                n = normalize_quotes(text)
-                ranked = sorted(((score_quotes(n, normalize_quotes(en)), idx, en)
-                                 for idx, _zh, en in quotes), reverse=True)[:3]
-                best = ranked[0] if ranked else (0.0, "", "")
-                verdict = ("一致" if best[0] >= 0.55 else
-                           ("部分" if best[0] >= 0.3 else ("存疑" if text else "无匹配")))
-                if verdict == "一致":
-                    hit += 1
-                results.append((s, e, verdict, best[0], best[1] or "", text))
-                self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %-6s %.2f %s | %s" %
-                            (k, s, e, verdict, best[0], best[1] or "-", text[:80])))
+            try:
+                m = self._get_model()
+                for k, (s, e) in enumerate(segs, 1):
+                    clip = audio[int(s * 16000):int(e * 16000)]
+                    if len(clip) < int(0.2 * 16000):
+                        continue
+                    peak = float(np.abs(clip).max()) or 1.0
+                    clip = clip / peak * 0.9
+                    out, _ = m.transcribe(clip, language=lang, beam_size=8, vad_filter=False,
+                                          condition_on_previous_text=False, temperature=0.0)
+                    text = " ".join(x.text.strip() for x in out).strip()
+                    n = normalize_quotes(text)
+                    ranked = sorted(((score_quotes(n, normalize_quotes(en)), idx, en)
+                                     for idx, _zh, en in quotes), reverse=True)[:3]
+                    best = ranked[0] if ranked else (0.0, "", "")
+                    verdict = ("一致" if best[0] >= 0.55 else
+                               ("部分" if best[0] >= 0.3 else ("存疑" if text else "无匹配")))
+                    if verdict == "一致":
+                        hit += 1
+                    results.append((s, e, verdict, best[0], best[1] or "", text))
+                    self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %-6s %.2f %s | %s" %
+                                (k, s, e, verdict, best[0], best[1] or "-", text[:80])))
+            finally:
+                if lock is not None:
+                    try:
+                        lock.release()
+                    except Exception:
+                        pass
             self.q.put(("quotes_done", results))
             self.q.put(("log_lang", t("msg_quotes_done") % (hit, len(segs))))
             self.q.put(("toast", ("语录体检完成", "ok")))
@@ -3123,6 +3132,15 @@ class Studio:
         top.focus_force()
 
     # ---------- 转写 ----------
+    def _get_model(self, name=None):
+        """取（或加载）缓存里的模型。语录体检与转写共用同一个实例，省内存也省加载时间。"""
+        name = name or self.st["model"]
+        if getattr(self, "_wm", None) is None or getattr(self, "_wm_key", None) != name:
+            from faster_whisper import WhisperModel
+            self._wm = WhisperModel(name, device="cpu", compute_type="int8")
+            self._wm_key = name
+        return self._wm
+
     def _transcribe(self, path, sink, model=None, lang=None, cancel=None):
         """跑一次转写。cancel 被置位时尽早收手；返回 True 表示跑完了。"""
         model = model or self.st["model"]
@@ -3145,12 +3163,9 @@ class Studio:
                 self.q.put(("progress", sink, 100))
                 return False
             self.q.put((sink, t("msg_audio_len") % (len(audio) / 16000.0)))
-            from faster_whisper import WhisperModel
             if getattr(self, "_wm", None) is None or getattr(self, "_wm_key", None) != model:
                 self.q.put((sink, "加载模型中…"))
-                self._wm = WhisperModel(model, device="cpu", compute_type="int8")
-                self._wm_key = model
-            m = self._wm
+            m = self._get_model(model)
             self.q.put((sink, "开始识别…"))
             kw = dict(beam_size=int(self.st.get("beam_size", 5)),
                       vad_filter=bool(self.st.get("vad_filter", True)),
