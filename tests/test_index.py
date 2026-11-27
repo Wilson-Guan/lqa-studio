@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+"""历史索引（index.py，SQLite）单元测试。
+
+这一层驱动历史页的搜索/过滤/统计/清理，参数多、易出错（此前就出现过
+「标签说最多 200 条、SQL 实际 LIMIT 100」的对不上），先把行为钉住。
+"""
+import os
+
+import pytest
+
+import index
+
+
+@pytest.fixture()
+def db(monkeypatch, tmp_path):
+    path = tmp_path / "history.db"
+    monkeypatch.setattr(index, "DB_PATH", str(path))
+    index.init()
+    return path
+
+
+def _mk(tmp_path, name, kind="shot", text="", age=0.0, size=None):
+    p = tmp_path / name
+    p.write_bytes(b"x" * (size if size is not None else 10))
+    index.add(kind, str(p), text)
+    if age:
+        import sqlite3
+        import time
+        con = sqlite3.connect(index.DB_PATH)
+        con.execute("UPDATE items SET created=? WHERE path=?", (time.time() - age, str(p)))
+        con.commit()
+        con.close()
+    return str(p)
+
+
+def test_add_and_search_by_name_and_text(db, tmp_path):
+    _mk(tmp_path, "shot_a.png", text="damage tooltip")
+    _mk(tmp_path, "audio_b.wav", kind="audio", text="voice line")
+    assert len(index.search("")) == 2
+    assert len(index.search("shot_a")) == 1
+    assert len(index.search("tooltip")) == 1
+    assert index.search("tooltip")[0][2] == "shot_a.png"
+
+
+def test_search_kind_filter_and_limit(db, tmp_path):
+    for i in range(5):
+        _mk(tmp_path, "shot_%d.png" % i, kind="shot")
+    _mk(tmp_path, "clip.mp4", kind="video")
+    assert len(index.search("", kind="shot")) == 5
+    assert len(index.search("", kind="video")) == 1
+    assert len(index.search("", limit=3)) == 3
+    assert index.count_matches("", kind="shot") == 5
+    assert index.count_matches("", kind="video") == 1
+
+
+def test_search_date_range(db, tmp_path):
+    import time
+    now = time.time()
+    _mk(tmp_path, "old.png", age=3 * 86400)
+    _mk(tmp_path, "new.png")
+    got = index.search("", date_from=now - 86400)
+    assert [r[2] for r in got] == ["new.png"]
+    got = index.search("", date_to=now - 2 * 86400)
+    assert [r[2] for r in got] == ["old.png"]
+    # 结束日按整天算：当天中午的记录不能被漏掉
+    got = index.search("", date_to=now + 1)
+    assert len(got) == 2
+
+
+def test_search_order_by_size(db, tmp_path):
+    _mk(tmp_path, "small.png", size=10)
+    _mk(tmp_path, "big.png", size=5000)
+    by_size = index.search("", order="size")
+    assert by_size[0][2] == "big.png"
+
+
+def test_stats_and_today_count(db, tmp_path):
+    _mk(tmp_path, "a.png", kind="shot", size=100)
+    _mk(tmp_path, "b.png", kind="shot", size=200)
+    _mk(tmp_path, "c.wav", kind="audio", size=50)
+    per_kind, total = index.stats()
+    assert per_kind["shot"] == (2, 300)
+    assert per_kind["audio"] == (1, 50)
+    assert total == (3, 350)
+    assert index.today_count() >= 3
+
+
+def test_delete_by_path_and_missing(db, tmp_path):
+    keep = _mk(tmp_path, "keep.png")
+    gone = _mk(tmp_path, "gone.png")
+    os.remove(gone)
+    assert index.delete_missing() == 1
+    names = [r[2] for r in index.search("")]
+    assert names == ["keep.png"]
+    index.delete_by_path(keep)
+    assert index.search("") == []
+    assert index.count() == 0
+
+
+def test_judgment_stats(db):
+    index.add_judgment("k1", "missing_term", "CD")
+    index.add_judgment("k2", "missing_term", "CD")
+    index.add_judgment("k3", "word_order", "")
+    rows, total = index.judgment_stats()
+    assert total == 3
+    assert rows[0][2] == 2, "高频问题应排在最前"
+
+
+def test_search_on_broken_db_returns_empty(monkeypatch, tmp_path):
+    """数据库文件坏掉时不能抛异常，界面应拿到空结果。"""
+    bad = tmp_path / "broken.db"
+    bad.write_bytes(b"not a sqlite database")
+    monkeypatch.setattr(index, "DB_PATH", str(bad))
+    assert index.search("x") == []
+    assert index.count_matches("x") == 0
+    assert index.stats() == ({}, (0, 0))
+
+
+def test_same_file_added_twice_keeps_single_row(db, tmp_path):
+    """同一路径重复登记不能变成两条历史记录（旧条目的文本还是过期的）。"""
+    p = tmp_path / "dup.png"
+    p.write_bytes(b"x")
+    index.add("shot", str(p), "old text")
+    index.add("shot", str(p), "new text")
+    rows = index.search("")
+    assert len(rows) == 1
+    assert rows[0][4] == "new text"

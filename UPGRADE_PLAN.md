@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 20:30）
+## 最近一次升级（2026-11-27 20:40）
+- 主题：历史索引加固 + 补单测。`index.add()` 原来纯 INSERT，同一个文件被登记两次就出现**两条同名历史记录**（旧的那条文本还是过期的）——实测 `add()` 两次得到 2 行；现在先按路径删旧行再插入，一个文件只留一条。另新增 `tests/test_index.py`（9 个用例）钉住数据层行为：按名称/文本搜索、类型过滤、LIMIT 与总数、日期区间（含「结束日算整天、当天中午的记录不能漏」）、按大小排序、stats/today_count、delete_by_path/delete_missing、judgment_stats 排序、坏库文件返回空结果不抛异常。
+- 验证：同一路径 add 两次 → 1 条记录且文本为最新；**42 个 pytest 全绿**（39.5s）；真实 `history.db`（33 条）无重复路径，未被改动；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.35。
+
+## 上一批升级（2026-11-27 20:30）
 - 主题：输出目录不可用时回落到默认目录。实测把 `out_root` 指成一个**已存在的文件**或**不存在的盘符**（U 盘拔了、网络盘掉线、手改设置），`_dirs()` 里 `os.makedirs` 直接抛 `FileNotFoundError`，**程序启动即崩**、双击没反应。现在 `_dirs()` 包一层：建目录失败就记下原因、把 `out_root` 换回 `workspace/captures` 并写回设置，`after(900)` 弹出「输出目录不可用（原因），已改用 …」；两个启动提示函数加了窗口存活判断，避免关窗瞬间的 after 回调报错。
 - 验证：路径是文件 / 盘符不存在 两种情形都能正常启动，`out_shot` 落到 `workspace/captures/screenshots`，toast 文案正确，settings.json 被改成可用路径；新增 GUI 测试 `test_unusable_out_root_falls_back` 固定该行为；33 个 pytest 全绿（40.2s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.34。
 

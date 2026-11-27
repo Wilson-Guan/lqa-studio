@@ -43,6 +43,9 @@ def add(kind, path, text=""):
         init()
         con = sqlite3.connect(DB_PATH)
         size = os.path.getsize(path) if os.path.exists(path) else 0
+        # 一个文件只留一条记录：同一个路径重复登记时先清掉旧的，
+        # 否则历史页会出现两条同名条目（旧的那条文本还是过期的）
+        con.execute("DELETE FROM items WHERE path=?", (path,))
         con.execute(
             "INSERT INTO items (kind, path, name, size, text, created) VALUES (?,?,?,?,?,?)",
             (kind, path, os.path.basename(path), size, text, time.time()))
