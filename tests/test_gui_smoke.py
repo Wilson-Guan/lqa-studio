@@ -1428,7 +1428,9 @@ def test_mux_uses_captured_paths_not_live_ones(monkeypatch, tmp_path):
 
     def fake_run(cmd, **kw):
         calls.append(cmd)
-        out = cmd[cmd.index("-y") + 1]
+        # 合流命令形如 [... -y, -i, vid, -i, wav, ..., out]，输出是最后一个参数
+        out = cmd[-1]
+        assert out.endswith(".mp4"), cmd
         open(out, "wb").write(b"muxed")
         return R()
 
@@ -1484,4 +1486,43 @@ def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path):
     app.cap = same
     app._check_audio_flow(same)
     assert toasts and "还没采集到音频" in toasts[-1]
+    root.destroy()
+
+
+def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path):
+    """守住上一条测试的坑：桩里把「-y 的下一个参数」当输出，会写出名为 -i 的文件。"""
+    import subprocess as _sp
+
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    vid = tmp_path / "v.mp4"
+    wav = tmp_path / "a.wav"
+    vid.write_bytes(b"v" * 2048)
+    wav.write_bytes(b"a" * 2048)
+    seen = []
+
+    class Cap:
+        frames = 16000
+
+        def stop(self):
+            pass
+
+    class R:
+        returncode = 0
+        stdout = b""
+        stderr = b""
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd[-1])
+        open(cmd[-1], "wb").write(b"x")
+        return R()
+
+    monkeypatch.setattr(L, "run_hidden", fake_run)
+    monkeypatch.setattr(L.os.path, "exists", lambda p: True)
+    monkeypatch.setattr(L.os.path, "getsize", lambda p: 4096)
+    app._mux(Cap(), str(vid), str(wav))
+    assert seen and seen[0].endswith("_av.mp4"), seen
+    from pathlib import Path      # os.path.exists 在本用例里被桩掉了，用 Path.stat
+    assert not Path("-i").exists(), "别在仓库根目录写出名叫 -i 的临时文件"
     root.destroy()
