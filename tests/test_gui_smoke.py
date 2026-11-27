@@ -297,3 +297,60 @@ def test_audio_flow_hint_when_no_frames(monkeypatch):
     root.update()
     assert app.toast._label.cget("text") == seen, "有数据时不该再弹提示"
     root.destroy()
+
+
+def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path):
+    """监听目录：多文件同时落地要串行转写（同一模型不能并发），开关即时生效。"""
+    import threading
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    state = {"active": 0, "peak": 0, "done": []}
+    lock = threading.Lock()
+
+    def fake_transcribe(path, sink, **kw):
+        with lock:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+        time.sleep(0.2)
+        with lock:
+            state["active"] -= 1
+            state["done"].append(path)
+        return True
+
+    app._transcribe = fake_transcribe
+    for i in range(3):
+        app._watch_transcribe(str(tmp_path / ("f%d.wav" % i)))
+    deadline = time.time() + 5
+    while time.time() < deadline and len(state["done"]) < 3:
+        root.update()
+        time.sleep(0.02)
+    assert state["peak"] == 1, "并发度应为 1，实际 %d" % state["peak"]
+    assert len(state["done"]) == 3
+
+    app.st["watch_dir"] = str(tmp_path)
+    app.st["watch_enabled"] = True
+    app._apply_watch_setting()
+    running = app._watch_stop
+    assert running is not None and not running.is_set()
+    app.st["watch_enabled"] = False
+    app._apply_watch_setting()
+    assert running.is_set(), "关掉开关应停止监听"
+    root.destroy()

@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 21:20）
+## 最近一次升级（2026-11-27 21:30）
+- 主题：监听目录的两个坑。① **并发转写**：多文件同时落进监听目录时，`_on_watch_file` 给每个文件起一个线程直接调 `_transcribe`，多个线程抢同一个 `WhisperModel`（它不保证线程安全）。现在改成队列 + 单工作线程串行处理。② **开关不即时生效**：`watch_enabled` / `watch_dir` 改完要重启才起作用，`pick_watch` 换目录也不生效；现在 `_apply_watch_setting()` 按设置即时启停（换目录会先停旧的再起新的），`save_st` 与选目录都调用它。
+- 验证：桩掉 `_transcribe` 同时投 3 个文件 → 峰值并发 **1**、3 个全部处理完；开关打开 → 监听线程启动，关掉 → stop event 置位且句柄清空；新增 GUI 测试 `test_watch_serialises_transcription_and_toggles`；**51 个 pytest 全绿**（76.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.40。
+
+## 上一批升级（2026-11-27 21:20）
 - 主题：录音健壮性两处——COM 初始化 + 空录提醒。① `AudioCapture.run()` 里现在先 `pythoncom.CoInitialize()`：之前在本线程偶发 `录音中断：Error 0x800401f0 (CO_E_NOTINITIALIZED)`，录出来的 wav 只有 44 字节（只剩头）。② `AudioCapture` 记录已采帧数 `frames`，开录 3 秒后仍为 0 就提示「还没采集到音频：确认游戏/播放器正在出声，或换一个端点」，状态栏「已开始，但还没收到声音」——WASAPI loopback 在端点没声音时会一直阻塞，否则用户只会看到「录音中」却在存空文件。
 - 验证：直接调用 `AudioCapture` 连跑 3 次（每次 1.2s）均拿到 52800/57600 帧、无 error；桩掉 `cap.frames=0` 触发提示、`frames=48000` 不再提示、`cap=None` 不崩（新增 GUI 测试 `test_audio_flow_hint_when_no_frames`）；**50 个 pytest 全绿**（67.2s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.39。
 

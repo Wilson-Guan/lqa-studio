@@ -243,7 +243,12 @@ class Studio:
         self._page_history()
         self._page_settings()
         self._page_about()
-        self._start_watch()
+        self._watch_q = queue.Queue()
+        self._watch_worker = None
+        self._watch_lock = threading.Lock()
+        self._watch_stop = None
+        self._watch_dir_current = ""
+        self._apply_watch_setting()
         self._update_root_size()
 
     # ---------- 页面切换 ----------
@@ -3920,10 +3925,12 @@ class Studio:
             self.lb_langdb.configure(text=shorten(f, 50))
 
     def pick_watch(self):
-        d = filedialog.askdirectory(title="选择监听目录（拖文件进去自动处理）")
+        d = filedialog.askdirectory(title=tr("选择监听目录（拖文件进去自动处理）"))
         if d:
             self.st["watch_dir"] = d
             self.lb_watch.configure(text=shorten(d, 40))
+            save_settings(self.st)
+            self._apply_watch_setting()     # 换目录即刻生效，不用重启
 
     def pick_txt_out(self):
         d = filedialog.askdirectory(title=tr("选择转写输出目录（留空=和媒体同目录）"))
@@ -3931,13 +3938,22 @@ class Studio:
             self.st["txt_out_dir"] = d
             self.lb_txt_out.configure(text=shorten(d, 40))
 
-    def _start_watch(self):
-        if not self.st.get("watch_enabled", False):
-            return
+    def _apply_watch_setting(self):
+        """按当前设置启停「监听目录」，改完设置立刻生效，不用重启。"""
+        want = bool(self.st.get("watch_enabled", False))
         d = self.st.get("watch_dir", "")
-        if not d or not os.path.isdir(d):
-            return
-        self._watch_stop = watch_directory(d, self._on_watch_file)
+        running = self._watch_stop is not None and not self._watch_stop.is_set()
+        if running and (not want or not d or d != self._watch_dir_current):
+            try:
+                self._watch_stop.set()
+            except Exception:
+                pass
+            self._watch_stop = None
+            self._watch_dir_current = ""
+            running = False
+        if want and d and os.path.isdir(d) and not running:
+            self._watch_stop = watch_directory(d, self._on_watch_file)
+            self._watch_dir_current = d
 
     def _on_watch_file(self, path):
         ext = os.path.splitext(path)[1].lower()
@@ -3959,7 +3975,24 @@ class Studio:
             self.q.put(("log_lang", "OCR 失败 %s：%s" % (os.path.basename(path), e)))
 
     def _watch_transcribe(self, path):
-        self._transcribe(path, "log_t")
+        """排队串行转写：同时落地多个音频时，别让多个线程抢同一个模型。"""
+        self._watch_q.put(path)
+        with self._watch_lock:
+            if self._watch_worker is not None and self._watch_worker.is_alive():
+                return
+            self._watch_worker = threading.Thread(target=self._watch_worker_loop, daemon=True)
+            self._watch_worker.start()
+
+    def _watch_worker_loop(self):
+        while True:
+            try:
+                path = self._watch_q.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self._transcribe(path, "log_t")
+            except Exception as e:
+                self.q.put(("log_t", "监听转写失败 %s：%s" % (os.path.basename(path), e)))
 
     def _task_busy(self):
         """正在录屏/录音/转写时不能重建界面：会丢掉按钮状态和进行中的提示。"""
@@ -4083,6 +4116,10 @@ class Studio:
         set_lang(self.st["ui_lang"])
         save_settings(self.st)
         self._dirs()
+        try:
+            self._apply_watch_setting()
+        except Exception:
+            pass
         if (self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme
                 or self.st["ui_scale"] != old_scale):
             if self._task_busy():

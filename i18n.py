@@ -1518,6 +1518,7 @@ EN_BY_ZH = {
     '今日 %d': 'today %d',
     '还没采集到音频：确认游戏/播放器正在出声，或换一个端点': 'No audio received yet: make sure the game/player is making sound, or pick another endpoint',
     '已开始，但还没收到声音': 'Started, but no sound received yet',
+    '选择监听目录（拖文件进去自动处理）': 'Choose the watch folder (drop files in to process them)',
 }
 
 
