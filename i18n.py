@@ -1525,6 +1525,7 @@ EN_BY_ZH = {
     '录屏已保存（无声）': 'Recording saved (no audio)',
     '合流超时（15 分钟），已保留原始视频与音频': 'Mux timed out after 15 minutes; raw video and audio kept',
     '合流超时': 'Mux timed out',
+    '复制失败': 'Copy failed',
 }
 
 

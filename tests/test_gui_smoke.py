@@ -578,3 +578,44 @@ def test_mux_skipped_when_no_audio(monkeypatch, tmp_path):
     assert vid.exists(), "视频要留着"
     assert app.video_path == str(vid)
     root.destroy()
+
+
+def test_audio_context_menu_items(monkeypatch, tmp_path):
+    """录音列表右键要和历史页一致：打开文件 / 打开所在目录 / 复制路径 / 重转 / 删除。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"x")
+    items = app._audio_menu_items(str(wav))
+    labels = [lb for lb, _ in items]
+    assert labels[0] and labels[1] and labels[2]
+    assert None in labels, "应有分隔线"
+
+    opened, revealed, copied = [], [], []
+    monkeypatch.setattr(L, "open_path", lambda p: opened.append(p))
+    monkeypatch.setattr(L, "reveal_in_folder", lambda p: revealed.append(p))
+    monkeypatch.setattr(L, "copy_text", lambda t: copied.append(t) or True)
+    for label, cmd in items[:3]:      # 只看新增的三项，重转/删除不触发
+        cmd()
+    assert opened == [str(wav)]
+    assert revealed == [str(wav)]
+    assert copied == [str(wav)]
+    root.destroy()

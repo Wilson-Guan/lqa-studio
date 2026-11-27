@@ -555,16 +555,32 @@ class Studio:
             return
         open_path(self._audio_paths[sel[0]])
 
+    def _audio_menu_items(self, path):
+        """右键菜单项（抽出来方便测试，不用真的弹菜单）。"""
+        return [
+            (t("btn_open_file"), lambda: open_path(path)),
+            (t("btn_open_dir"), lambda: reveal_in_folder(path)),
+            (t("btn_copy_path"), lambda: self._copy_audio_path(path)),
+            (t("btn_retranscribe"), self._retranscribe_selected),
+            (None, None),
+            (t("btn_del_file"), lambda: self._del_audio(path)),
+        ]
+
+    def _copy_audio_path(self, path):
+        ok = copy_text(path)
+        self.toast.show(t("已复制路径") if ok else t("msg_copy_failed"), "ok" if ok else "err")
+
     def _audio_menu(self, e):
         sel = self.audio_list.curselection()
         if not sel or not getattr(self, "_audio_paths", []):
             return
         path = self._audio_paths[sel[0]]
         menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
-        menu.add_command(label=t("btn_retranscribe"), command=self._retranscribe_selected)
-        menu.add_separator()
-        menu.add_command(label=t("btn_del_file"), command=lambda: self._del_audio(path))
+        for label, cmd in self._audio_menu_items(path):
+            if label is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=label, command=cmd)
         try:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
