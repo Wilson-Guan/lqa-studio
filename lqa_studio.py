@@ -460,7 +460,7 @@ class Studio:
         except Exception:
             pass
         files.sort(reverse=True)
-        files = files[:10]
+        files = files[:20]
         self._audio_paths = [p for _, _, p in files]
         self.audio_list.delete(0, "end")
         for _, fn, p in files:
