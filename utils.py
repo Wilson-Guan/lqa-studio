@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.91"
+APP_VER = "1.8.92"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -60,6 +60,7 @@ def default_settings():
         "feishu_sheet": secrets.get("feishu_sheet", ""),
         "feishu_col": secrets.get("feishu_col", "I"),
         "beam_size": 5,
+        "trans_window": 20,          # 分块转写每块目标秒数：越小「停止」响应越快
         "vad_filter": True,
         "win_w": 1000,
         "win_h": 680,

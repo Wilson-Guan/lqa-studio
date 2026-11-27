@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 06:20）
+## 最近一次升级（2026-11-28 06:30）
+- 主题：把蓝图「待做」里最后一条做掉——**分块转写的停止延迟可调**。原来 `plan_windows(audio)` 用写死的 target=20s / min_len=8 / max_len=32，本机 medium 一块 20s 音频要解码 10-20s，也就是说点了「停止」最坏要等这么久才有反应。设置页新增「分块秒数」下拉（6/10/20/32，默认 20），`_transcribe` 按它算 `target`，`min_len = min(8, target/2)`、`max_len = max(12, target*1.6)`（保持原有比例），并夹在 4–60 秒之间。
+- 验证：120 秒静音音频 —— target=6s → 24 块、最长 **9.6s**；target=20s → 7 块、最长 24.0s（默认行为与改动前一致）；新增 1 个测试（`_transcribe` 真的把 6.0/3.0/12.0 传给 `plan_windows`）；**130 passed**（248.6s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.92。
+- 蓝图「待做」现在只剩「其余等实际使用反馈真实痛点」。
+
+## 上一批升级（2026-11-28 06:20）
 - 主题：导入配置现在会「校验 + 当场生效」。`import_settings()` 原来直接 `self.st.update(data)` 再存盘：别人的 `settings.json` 里若有非法枚举（`video_quality: "ultra"`）、错类型（`beam_size: "abc"`），坏值会原样进设置；换主题/语言/缩放也不会立刻生效，界面还是旧的，且没有任何提示（要等下次重启）。
 - 改法：合并后过 `sanitize_settings()`（坏值回落默认，并统计修了几项）；主题/语言/缩放变化时——没有任务在跑就 `_rebuild_ui()` 立刻换肤，有任务在跑就提示「下次启动生效」；顺带刷新输出目录与监听目录（`_dirs()` / `_apply_watch_setting()`）；保存失败照旧红条。顶层不是对象的 JSON 会明确报「不是设置文件」。
 - 验证：新增 1 个测试——导入 `theme=light / ui_lang=en / video_quality=ultra / beam_size=abc` → `theme/ui_lang` 生效、`video_quality` 回落 `medium`、`_rebuild_ui()` 被调用、提示里带「2 项无效值已回落默认」；**129 passed**（237.1s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.91。

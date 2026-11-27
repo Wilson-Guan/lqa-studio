@@ -1654,3 +1654,27 @@ def test_import_settings_validates_and_applies(monkeypatch, tmp_path):
     # 导入的语言是英文，提示也是英文
     assert ("无效值" in toasts[-1][0]) or ("invalid values" in toasts[-1][0]), toasts[-1][0]
     root.destroy()
+
+
+def test_transcribe_window_setting_is_used(monkeypatch):
+    """「分块秒数」要真的传给 plan_windows：块越小，停止响应越快。"""
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    app.st["trans_window"] = 6
+    seen = {}
+
+    def fake_plan(audio, **kw):
+        seen.update(kw)
+        return []
+
+    monkeypatch.setattr(L, "plan_windows", fake_plan)
+    monkeypatch.setattr(L, "decode_16k", lambda path, cancel=None: __import__("numpy").zeros(16000 * 10, "float32"))
+    monkeypatch.setattr(app, "_get_model", lambda model=None: type("M", (), {
+        "transcribe": staticmethod(lambda chunk, **kw: ([], None))})())
+    monkeypatch.setattr(L.history, "update_text", lambda *a, **k: None)
+
+    app._transcribe("C:/tmp/x.wav", "log_t")
+    assert seen.get("target") == 6.0
+    assert seen.get("min_len") == 3.0 and seen.get("max_len") == 12.0
+    root.destroy()

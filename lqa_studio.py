@@ -1753,6 +1753,17 @@ class Studio:
         tk.Label(r4, text=tr("VAD 滤静音"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
+        r4b = tk.Frame(c1.inner, bg=T.surface)
+        r4b.pack(fill="x", pady=3)
+        tk.Label(r4b, text=t("label_trans_window"), width=8, anchor="w", bg=T.surface,
+                 fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        self.cb_trans_window = ttk.Combobox(
+            r4b, values=["6", "10", "20", "32"], state="readonly", width=8)
+        self.cb_trans_window.set(str(self.st.get("trans_window", 20)))
+        self.cb_trans_window.pack(side="left", padx=8)
+        tk.Label(r4b, text=t("hint_trans_window"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
         r5 = tk.Frame(c1.inner, bg=T.surface)
         r5.pack(fill="x", pady=3)
         tk.Label(r5, text=t("label_seg_sens"), width=8, anchor="w", bg=T.surface, fg=T.dim,
@@ -3499,7 +3510,16 @@ class Studio:
             lang = lang or self.st["lang"]
             if lang != "auto":
                 kw["language"] = lang
-            wins = plan_windows(audio)
+            # 块越小，「停止」最多只需等一块解码完：medium 一块 20s 约 10-20s，
+            # 调成 6s 就只等几秒（代价是段边界更碎、总耗时略增）
+            try:
+                target = float(self.st.get("trans_window", 20) or 20)
+            except Exception:
+                target = 20.0
+            target = min(60.0, max(4.0, target))
+            wins = plan_windows(audio, target=target,
+                                min_len=min(8.0, target / 2.0),
+                                max_len=max(12.0, target * 1.6))
             lines = []
             stopped = False
             total = len(audio) / float(SR16)
@@ -4609,6 +4629,10 @@ class Studio:
         self.st["feishu_sheet"] = self.var_feishu_sheet.get().strip()
         self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
         self.st["beam_size"] = int(self.cb_beam.get())
+        try:
+            self.st["trans_window"] = int(self.cb_trans_window.get())
+        except Exception:
+            self.st["trans_window"] = int(self.st.get("trans_window", 20))
         self.st["vad_filter"] = self.sw_vad.get()
         self.st["seg_sens"] = self.cb_seg.get()
         self.st["diarize"] = self.sw_diarize.get()
