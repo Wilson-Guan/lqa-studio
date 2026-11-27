@@ -714,3 +714,45 @@ def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
     assert len(third) == 4
     assert set(map(id, first)) <= set(map(id, third))
     root.destroy()
+
+
+def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):
+    """截图动作不该等画廊重建；但 _gal_cur 必须立刻指向新图（自动 OCR 靠它）。"""
+    import tkinter as tk
+    from PIL import Image
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    monkeypatch.setattr(L, "copy_image", lambda img: True)
+    monkeypatch.setattr(L, "copy_text", lambda t: True)
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.out_shot = str(tmp_path)
+
+    calls = []
+    monkeypatch.setattr(app, "_load_gallery", lambda: calls.append(1))
+
+    app._save_shot(Image.new("RGB", (60, 40), (5, 5, 5)))
+    saved = next(tmp_path.glob("*.png"))
+    assert app._gal_cur == str(saved), "存完要立刻指向新截图"
+    assert calls == [], "画廊刷新应推迟，不阻塞截图"
+
+    deadline = time.time() + 2
+    while time.time() < deadline and not calls:
+        root.update()
+        time.sleep(0.02)
+    assert calls == [1]
+    root.destroy()

@@ -2516,7 +2516,10 @@ class Studio:
             self._last_shot_win = ""
         history.add("shot", path)
         ok = copy_image(img)
-        self._load_gallery()
+        # 画廊刷新要重建缩略图（约 0.2s），别压在截图动作上；但先指好当前截图，
+        # 否则「存完自动 OCR」会去读上一张
+        self._gal_cur = path
+        self.root.after(150, self._load_gallery)
         self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
                                                      " · 已复制" if ok else ""))
         self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
