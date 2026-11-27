@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 19:40）
+## 最近一次升级（2026-11-27 19:50）
+- 主题：切主题/语言/缩放不再被画廊与标题栏拖住。`_rebuild_ui()` 末尾原先是同步 `_load_gallery()`（要解码 2K 截图做缩略图，约 1.5s）和 `dark_titlebar()`（内部 `update_idletasks` 触发一次全量布局，约 0.95s），profile 显示重建共 5.1s。现在两件事都改到新界面出来后再做（`after(300)` / `after(60)`），`_load_gallery` 增加存活判断，界面已销毁时不报错。
+- 验证：同机实测 `_rebuild_ui()` 5.08s → **3.03s / 2.49s**（连续两次），推迟 2 秒后画廊仍正常加载、标题栏仍按主题设置；28 个 pytest 全绿（36.7s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.30。
+- 遗留：重建本身仍要销毁并重建约 600 个控件（destroy 1.7s + 新建 1.7s），要再快只能改成「只改颜色不重建」，属更大的改造。
+
+## 上一批升级（2026-11-27 19:40）
 - 主题：启动不再卡在关于页体检。关于页原先在 `_build()` 里同步跑 `quick_check()`（ffmpeg/tesseract 子进程，本机 ffmpeg -version 就要 3.5s）再 `_deps()`（还会 import faster-whisper 1.3s），**启动路径被拖到 20s**。现在：页面先放「环境体检中…」占位，`root.after(120)` 起后台线程算结果，算完经队列回填标签与依赖清单（结果缓存进 `_about_env`，主题重建时直接复用）；`utils.tool_version()` 缓存 `-version` 输出、`utils.module_present()` 用 `find_spec` 查装没装（不 import）；画廊缩略图（8 张 2K 截图约 1.8s 解码）推迟到 900ms 后再加载；`_pump` 在窗口销毁后不再排下一轮（消除测试里的 TclError 噪声）。
 - 验证：同机实测 `Studio()` 构造 20.0s → **1.1s**，窗口在 **2.2s** 内可见；后台 6.2s 填好「环境就绪」+ 6 行依赖清单；`quick_check()` 首次 2.84s、第二次 0.003s（缓存生效）；新增 `tests/test_gui_smoke.py`（构造→逐页切换→重建→主题切换→后台回填）与 `tool_version` 缓存 / `module_present` 单测，**28 个 pytest 全绿**（耗时 61s → 39s）；zh/en 键集合一致；版本 1.8.29。
 

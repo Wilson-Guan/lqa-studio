@@ -2386,6 +2386,11 @@ class Studio:
         self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
 
     def _load_gallery(self):
+        try:
+            if not self.root.winfo_exists() or not self.gal_frame.winfo_exists():
+                return
+        except Exception:
+            return
         d = self.out_shot
         files = []
         try:
@@ -3898,8 +3903,11 @@ class Studio:
             self.var_feishu_row.set(keep_row)
         except Exception:
             pass
-        self._load_gallery()
-        dark_titlebar(self.root, dark=(self.st.get("theme", "dark") != "light"))
+        # 画廊缩略图要解码 2K 截图（约 1.5s）、标题栏要跑一次全量布局，
+        # 都别压在这条切换动作上：先让新界面出来，再补这两件。
+        self.root.after(300, self._load_gallery)
+        dark = self.st.get("theme", "dark") != "light"
+        self.root.after(60, lambda: dark_titlebar(self.root, dark=dark))
 
     def export_settings(self):
         path = filedialog.asksaveasfilename(
