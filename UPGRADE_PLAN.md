@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 00:50）
+## 最近一次升级（2026-11-28 01:00）
+- 主题：自检报告带上「关键设置」。行为不对时最费时间的一环是让用户复述配置；现在「关于页 → 运行自检」的报告里多一段：模型/语种、主题/语言/缩放、录屏参数（区域、帧率、质量、抓声）、自动项（自动 OCR、存后复制、监听目录）、LLM（后端/模型/判读开关/key 打码）、密钥（飞书/HF 打码）。凭证只露前 4 位。
+- 顺带修一个测试里的时序坑：`_warn_out_root` 原来在提示后把 `_out_root_error` 清空，而它的 `after(900)` 可能在建完界面第一次 `update()` 时就到期（构造慢时），导致「回落到默认目录」这个状态被抹掉、测试随机失败。现在只标记 `_out_root_warned`，错误状态保留（后面自检报告也能用）。
+- 验证：报告含「关键设置」段（示例 `模型 medium / 语种 en`、`自动 OCR 开 / 监听目录 D:/watch`、`LLM ollama … key sk-1***`）；三个真实凭证串（`sk-super-secret-value`/`hf_abcdefghijkl`/`FeishuToken123456`）**均未出现在报告里**；新增 1 个单测；**84 passed / 1 skipped**（111.9s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.60。
+
+## 上一批升级（2026-11-28 00:50）
 - 主题：**修我自己引入的回归**——设置项重启后丢失。07:20 那次加 `sanitize_settings()` 时，它只按 `default_settings()` 的键重建字典，于是**任何没在 defaults 里声明的键都会被丢掉**。实测有 13 个键中招：`auto_ocr`、`watch_enabled`、`watch_dir`、`txt_out_dir`、`q_prefix`、`seg_sens`、`diarize`、`hf_token`、`llm_judge`、`llm_model`、`custom_res`、`custom_res_list`、`lang_search_history` —— 也就是说这几小时里，自动 OCR、监听目录、语料前缀、LLM 判读等在重启后都会悄悄失效。修法：把这些键补进 `default_settings()`（含列表类型）、`sanitize_settings` 支持列表并**原样保留未知键**；顺带补上被漏掉的 `llm_backend/llm_endpoint/llm_api_key` 三项——它们此前既没进 defaults 也没写回 save_st，等于设置页的 LLM 配置区是装饰品。
 - 验证：写入 22 个自定义键（含未知键 `my_custom_key`）→ 读回 **零丢失**，二次保存再读仍一致；`llm_backend/seg_sens/click_hl_color` 非法值回落默认、`custom_res_list` 类型错误回落空列表；GUI 测 `save_st` 真的写入 `llm_backend=openai / endpoint / api key`；新增 3 个测试；**84 个 pytest 全绿**（103.6s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.59。
 - 教训：给设置层加校验时，默认键表就是「合法键全集」——扩展校验必须同时扩展键表，否则等价于静默删配置。以后改 `default_settings()`/`sanitize_settings()` 必须成对检查（测试 `test_all_saved_settings_survive_roundtrip` 已钉住）。

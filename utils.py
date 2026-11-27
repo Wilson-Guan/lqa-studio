@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.59"
+APP_VER = "1.8.60"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -762,6 +762,33 @@ def self_check_report(st, out_dirs=None):
     except Exception:
         cli = None
     add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"))
+
+    # 关键设置（token 打码）：行为怪的时侯先看这一段，比让用户复述设置有用来得多
+    def _mask(v):
+        s = str(v or "")
+        if not s:
+            return "空"
+        return (s[:4] + "***") if len(s) > 6 else "***"
+
+    try:
+        add("关键设置", "模型 %s / 语种 %s" % (st.get("model"), st.get("lang")))
+        add("  界面", "主题 %s / 语言 %s / 缩放 %s" % (
+            st.get("theme"), st.get("ui_lang"), st.get("ui_scale")))
+        add("  录屏", "%s %sx%s@%sfps 质量 %s 抓声 %s" % (
+            st.get("video_res") or "-", st.get("video_w"), st.get("video_h"),
+            st.get("fps"), st.get("video_quality"),
+            "开" if st.get("video_audio") else "关"))
+        add("  自动", "自动 OCR %s / 存后复制 %s / 监听目录 %s" % (
+            "开" if st.get("auto_ocr") else "关",
+            "开" if st.get("shot_copy_after", True) else "关",
+            shorten(st.get("watch_dir") or "", 36) or "未设"))
+        add("  LLM", "%s %s 判读 %s key %s" % (
+            st.get("llm_backend"), st.get("llm_model"),
+            "开" if st.get("llm_judge") else "关", _mask(st.get("llm_api_key"))))
+        add("  密钥", "飞书 %s / HF %s" % (
+            _mask(tok), _mask(st.get("hf_token"))))
+    except Exception as e:
+        add("关键设置", "读取失败：%s" % e)
     if cli:
         try:
             r = run_hidden([cli, "auth", "status"], capture_output=True, text=True,

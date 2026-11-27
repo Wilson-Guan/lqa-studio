@@ -2018,8 +2018,9 @@ class Studio:
 
     def _warn_out_root(self):
         err = getattr(self, "_out_root_error", "")
-        if not err:
+        if not err or getattr(self, "_out_root_warned", False):
             return
+        self._out_root_warned = True      # 只提示一次，但错误状态留着（自检报告要用）
         try:
             if not self.root.winfo_exists():
                 return
@@ -2028,7 +2029,6 @@ class Studio:
         msg = t("msg_out_root_fallback") % (err[:60], shorten(self.st.get("out_root", ""), 40))
         self.toast.show(msg, "warn")
         self.status(msg)
-        self._out_root_error = ""
 
     def _warn_repaired_settings(self):
         keys = getattr(self, "_settings_repaired", [])

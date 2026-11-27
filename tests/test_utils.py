@@ -353,3 +353,17 @@ def test_all_saved_settings_survive_roundtrip(tmp_path, monkeypatch):
     st2 = utils.load_settings()
     for key, val in wanted.items():
         assert st2[key] == val, key
+
+
+def test_self_check_reports_key_settings_without_secrets():
+    """自检报告要带关键设置，但凭证必须打码。"""
+    st = dict(utils.default_settings())
+    st.update(llm_api_key="sk-super-secret-value", hf_token="hf_abcdefghijkl",
+              feishu_token="FeishuToken123456", auto_ocr=True, watch_dir="D:/watch")
+    text = chr(10).join(utils.self_check_report(st))
+    assert "关键设置" in text
+    assert "自动 OCR 开" in text
+    assert "D:/watch" in text
+    for secret in ("sk-super-secret-value", "hf_abcdefghijkl", "FeishuToken123456"):
+        assert secret not in text, "凭证泄漏到报告里：%s" % secret
+    assert "sk-s" in text and "***" in text
