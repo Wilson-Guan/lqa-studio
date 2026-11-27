@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 03:00）
+## 最近一次升级（2026-11-28 03:10）
+- 主题：两个导出按钮不再往安装目录写。`_export_match_csv` / `_export_lang_update_csv` 原来直接写 `HERE/match_*.csv`、`HERE/lang_update_*.csv`——打包版装在 `Program Files` 下没有写权限，点导出只会弹一句「导出失败」，用户拿不到任何文件；同一秒点两次还会互相覆盖。现在都走「另存为」，默认文件名带时间戳、默认目录是输出根目录（`_set_out_dirs()` 顺手记下 `self.out_root`），取消保存就安静返回。
+- 验证：新增 1 个测试（`asksaveasfilename` 被调用时带 `initialdir`、写出的 CSV 含表头与 idx `9001`、取消保存不报错）；导出链路其余部分沿用上轮的端到端夹具。**104 passed**（163.0s，中途两次 skip 是本机 `tk.Tk()` 偶发 TclError，`-rs` 重跑即全绿）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.73。
+
+## 上一批升级（2026-11-28 03:00）
 - 主题：给核心链路补一条端到端测试 + 修一个 i18n 漏网按钮。
   - 新增 `tests/test_end_to_end.py`：合成一张英文截图（arial 34pt）+ 只有 3 行的临时 sqlite 当语言包，走真实的 `_do_full_check()`（OCR → 匹配），断言输出里出现正确 idx 与分数。此前这条链路只有零件级单测（normalize/score/plan_windows…），没有一处验证「一张图进去、一行匹配出来」。实测 **2.7s** 出结果（本机真实语言包 56k 行时同样是这个量级），测试本身 6.3s 跑完，没 tesseract 时自动 skip。
   - 修：截图页「导出匹配 CSV」按钮写死了中文（`Button(self.ocr_bar, "导出匹配 CSV", …)`），英文/日文界面下会突然冒出中文；改用已有的 `t("btn_export_match")`。

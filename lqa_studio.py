@@ -141,6 +141,7 @@ class Studio:
             self._set_out_dirs(root)
 
     def _set_out_dirs(self, root):
+        self.out_root = root          # 导出/另存默认位置，打包后安装目录不可写
         self.out_shot = os.path.join(root, "screenshots")
         self.out_audio = os.path.join(root, "audio")
         self.out_screen = os.path.join(root, "videos")
@@ -1221,7 +1222,16 @@ class Studio:
         if not results:
             self.toast.show(tr("先跑一次「匹配语言包」"), "warn")
             return
-        path = os.path.join(HERE, "match_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        # 原来直接写安装目录：打包后装在 Program Files 下没有写权限，
+        # 点导出只会弹「失败」。这里改成让用户自己选位置，默认落输出目录
+        default = os.path.join(self.out_root,
+                               "match_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = filedialog.asksaveasfilename(
+            title=t("btn_export_match"), defaultextension=".csv",
+            initialfile=os.path.basename(default), initialdir=self.out_root,
+            filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -1243,7 +1253,14 @@ class Studio:
         if not rows:
             self.toast.show(tr("没有匹配成功的条目"), "warn")
             return
-        path = os.path.join(HERE, "lang_update_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        default = os.path.join(self.out_root,
+                               "lang_update_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = filedialog.asksaveasfilename(
+            title=t("btn_export_update"), defaultextension=".csv",
+            initialfile=os.path.basename(default), initialdir=self.out_root,
+            filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:

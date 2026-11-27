@@ -92,3 +92,48 @@ def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path):
     assert "=>" in text and "分" in text, "结果格式不对：%r" % text[:300]
     assert "once upon a time" in text.lower()
     root.destroy()
+
+
+def test_export_match_csv_writes_where_user_asked(monkeypatch, tmp_path):
+    """导出按钮不能往安装目录写（打包后没权限），要走「另存为」。"""
+    import tkinter as tk
+
+    import lqa_studio as L
+    import utils
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    target = tmp_path / "out.csv"
+    asked = {}
+
+    def fake_save(**kw):
+        asked.update(kw)
+        return str(target)
+
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", fake_save)
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    app._match_results = [("Once upon a time", "9001", "Once upon a time", 1.0, [])]
+    app._export_match_csv()
+
+    assert asked.get("initialdir"), "应把默认目录设在输出目录"
+    text = open(str(target), encoding="utf-8-sig").read()
+    assert "OCR文本" in text and "9001" in text
+    # 取消保存时不能报错也不能生成文件
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **kw: "")
+    app._export_match_csv()
+    root.destroy()
