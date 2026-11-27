@@ -261,6 +261,13 @@ class Studio:
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
+        self.sw_ocr_after = Switch(
+            row, bool(self.st.get("auto_ocr", False)),
+            command=lambda v: (self.st.__setitem__("auto_ocr", v), save_settings(self.st)),
+            bg=T.surface)
+        self.sw_ocr_after.pack(side="left", padx=(16, 6))
+        tk.Label(row, text=t("label_auto_ocr"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
 
         wrow = tk.Frame(c1.inner, bg=T.surface)
         wrow.pack(fill="x", pady=(8, 0))
@@ -2384,6 +2391,9 @@ class Studio:
         self.lb_shot.configure(text="%s · %dx%d%s" % (os.path.basename(path), img.size[0], img.size[1],
                                                      " · 已复制" if ok else ""))
         self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
+        if self.sw_ocr_after.get():
+            # 截图页开关：存完自动做一次 OCR，省掉再点一次按钮
+            self.root.after(60, self._do_ocr)
 
     def _load_gallery(self):
         try:
@@ -2770,13 +2780,18 @@ class Studio:
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
             return
-        self.status(t("msg_ocr_running"))
-        threading.Thread(target=self._ocr_worker, args=(path,), daemon=True).start()
-
-    def _ocr_worker(self, path):
+        # 语言必须在这里（主线程）读出来再传进线程：Tk 控件方法从后台线程调用会
+        # 抛 "main thread is not in main loop"，之前 OCR 因此一直直接失败。
+        cb = getattr(self, "cb_ocr_lang", None)
         try:
-            langs = getattr(self, "cb_ocr_lang", None)
-            langs = langs.get() if langs else "eng+chi_sim"
+            langs = cb.get() if cb is not None else "eng+chi_sim"
+        except Exception:
+            langs = "eng+chi_sim"
+        self.status(t("msg_ocr_running"))
+        threading.Thread(target=self._ocr_worker, args=(path, langs), daemon=True).start()
+
+    def _ocr_worker(self, path, langs="eng+chi_sim"):
+        try:
             r = subprocess.run(["tesseract", path, "stdout", "-l", langs],
                                capture_output=True, text=True, encoding="utf-8", timeout=180)
             text = (r.stdout or "").strip()
@@ -3948,6 +3963,10 @@ class Studio:
             self.st["video_w"], self.st["video_h"], _ox, _oy = self._cur_res()
             self.st["video_res"] = self.cb_res.get()
             self.st["fps"] = int(self.cb_fps.get())
+        except Exception:
+            pass
+        try:
+            self.st["auto_ocr"] = bool(self.sw_ocr_after.get())
         except Exception:
             pass
         self.st["keep_raw_video"] = self.sw_keep_raw.get()

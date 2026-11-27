@@ -218,6 +218,7 @@ STRINGS = {
         # 标签
         "label_ready": "就绪",
         "label_auto_copy": "存完自动复制",
+        "label_auto_ocr": "存完自动 OCR",
         "label_auto_copy_t": "自动复制转写",
         "label_auto_open": "自动打开 txt",
         "label_module": "模块",
@@ -570,6 +571,7 @@ STRINGS = {
         "msg_hotkey_conflict": "%d/%d global hotkeys available, the rest are taken by other apps",
         "label_ready": "Ready",
         "label_auto_copy": "Auto copy after save",
+        "label_auto_ocr": "Auto OCR after save",
         "label_auto_copy_t": "Auto copy transcript",
         "label_auto_open": "Auto open txt",
         "label_module": "Module",

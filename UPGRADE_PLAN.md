@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 19:50）
+## 最近一次升级（2026-11-27 20:00）
+- 主题：修「OCR 必失败」+ 新增「存完自动 OCR」开关。`_ocr_worker` 在后台线程里读 `cb_ocr_lang.get()`（Tk 控件），从非主线程调用必抛 `RuntimeError: main thread is not in main loop`，于是每次 OCR 都直接失败、文本区只显示这句英文报错。现在语言在主线程读好再传进线程。顺带在截图页加「存完自动 OCR」开关（持久化到 `auto_ocr`，切换即保存），截完图自动跑一次 OCR 并写同名 txt。
+- 验证：桩掉 `_do_ocr` 可见开关关时 0 次调用、开时 1 次；真实 OCR 端到端——存一张带 “HELLO LQA 123” 的白底图，自动 OCR 后文本框读出 `HELLO LQA 123` 并生成同名 `.txt`；另在后台线程读控件复现出 `RuntimeError: main thread is not in main loop`，证明修复前该路径 100% 失败；28 个 pytest 全绿；深浅两套冒烟 `SMOKE_OK`；版本 1.8.31。
+
+## 上一批升级（2026-11-27 19:50）
 - 主题：切主题/语言/缩放不再被画廊与标题栏拖住。`_rebuild_ui()` 末尾原先是同步 `_load_gallery()`（要解码 2K 截图做缩略图，约 1.5s）和 `dark_titlebar()`（内部 `update_idletasks` 触发一次全量布局，约 0.95s），profile 显示重建共 5.1s。现在两件事都改到新界面出来后再做（`after(300)` / `after(60)`），`_load_gallery` 增加存活判断，界面已销毁时不报错。
 - 验证：同机实测 `_rebuild_ui()` 5.08s → **3.03s / 2.49s**（连续两次），推迟 2 秒后画廊仍正常加载、标题栏仍按主题设置；28 个 pytest 全绿（36.7s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.30。
 - 遗留：重建本身仍要销毁并重建约 600 个控件（destroy 1.7s + 新建 1.7s），要再快只能改成「只改颜色不重建」，属更大的改造。
