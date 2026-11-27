@@ -3006,10 +3006,34 @@ class Studio:
         except Exception as ex:
             self.toast.show(t("msg_annotate_fail") % ex, "err")
 
+    def _ocr_guard(self):
+        """惰性初始化 OCR 串行锁；同一张图正在识别时返回 False。"""
+        if getattr(self, "_ocr_lock", None) is None:
+            self._ocr_lock = threading.Lock()
+            self._ocr_inflight = set()
+        return self._ocr_lock
+
+    def _ocr_claim(self, path):
+        self._ocr_guard()
+        with self._ocr_lock:
+            if path in self._ocr_inflight:
+                return False
+            self._ocr_inflight.add(path)
+        return True
+
+    def _ocr_release(self, path):
+        self._ocr_guard()
+        with self._ocr_lock:
+            self._ocr_inflight.discard(path)
+
     def _do_ocr(self):
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
+            return
+        if not self._ocr_claim(path):
+            # 自动 OCR 每存一张就触发一次；同一张图上重复点/连点没必要再起一个进程
+            self.status(t("msg_ocr_dup"))
             return
         # 语言必须在这里（主线程）读出来再传进线程：Tk 控件方法从后台线程调用会
         # 抛 "main thread is not in main loop"，之前 OCR 因此一直直接失败。
@@ -3023,8 +3047,10 @@ class Studio:
 
     def _ocr_worker(self, path, langs="eng+chi_sim"):
         try:
-            r = run_hidden(["tesseract", path, "stdout", "-l", langs],
-                           capture_output=True, text=True, encoding="utf-8", timeout=180)
+            with self._ocr_guard():
+                r = run_hidden(["tesseract", path, "stdout", "-l", langs],
+                               capture_output=True, text=True, encoding="utf-8",
+                               timeout=180)
             text = (r.stdout or "").strip()
             if r.returncode != 0 or not text:
                 self.q.put(("ocr", t("msg_ocr_fail") % (r.stderr or "")[:200]))
@@ -3046,6 +3072,8 @@ class Studio:
                         self._ocr_match_worker(text, db)
         except Exception as e:
             self.q.put(("ocr", t("msg_ocr_fail") % e))
+        finally:
+            self._ocr_release(path)
 
     def _match_ocr_to_lang(self):
         text = self.txt_ocr.get("1.0", "end").strip()
@@ -4219,14 +4247,20 @@ class Studio:
             threading.Thread(target=self._watch_transcribe, args=(path,), daemon=True).start()
 
     def _watch_ocr(self, path):
+        if not self._ocr_claim(path):
+            return
         try:
-            r = run_hidden(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
-                           capture_output=True, text=True, encoding="utf-8", timeout=180)
+            with self._ocr_guard():
+                r = run_hidden(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+                               capture_output=True, text=True, encoding="utf-8",
+                               timeout=180)
             text = (r.stdout or "").strip()
             history.add("shot", path, text)
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
         except Exception as e:
             self.q.put(("log_lang", "OCR 失败 %s：%s" % (os.path.basename(path), e)))
+        finally:
+            self._ocr_release(path)
 
     def _watch_transcribe(self, path):
         """排队串行转写：同时落地多个音频时，别让多个线程抢同一个模型。"""

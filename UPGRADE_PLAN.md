@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 02:10）
+## 最近一次升级（2026-11-28 02:20）
+- 主题：OCR 全局串行 + 同图去重。转写早就有全局锁，**OCR 一直没有**：`_do_ocr`（手动点 + 存完自动 OCR）和监听目录的 `_watch_ocr` 各自起线程直接调 tesseract。连拍三张就是三个 tesseract 同时啃 CPU/内存（每个几百 MB），机器变慢、单张反而更久；同一张图连点按钮也会重复识别。现在加 `_ocr_lock` 串行，并用 `_ocr_inflight` 集合去重：同一张图正在识别时再请求直接返回（提示「这张图正在识别，稍等」），结束后在 `finally` 里释放。
+- 验证：桩一个每次睡 0.25s 的 tesseract，三张图并发请求 → **峰值并发 1**（串行）；同一路径连续 `_ocr_claim` 第二次为 False，`release` 后可再次领取；新增 1 个测试；**96 passed / 1 skipped**（144.8s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.68。
+
+## 上一批升级（2026-11-28 02:10）
 - 主题：点「停止录音」不再假死，且只处理一次。① `stop_audio()` 在主线程里调 `cap.stop()`，而 `AudioCapture.stop()` 会 `join` 录音线程（`timeout=15`）——设备卡住时窗口最长冻结 15 秒，Windows 直接标「未响应」，用户会再点几下。② 没有防重入：`self.cap` 停止后不为 None，连点两次会把同一段 wav 往 `_audio_pipeline` 里送两遍（转写两遍、历史两条）。现在先判 `cap.capturing`、再上 `_audio_stopping` 标志，然后把「停采 → 处理」整体挪进后台线程 `_audio_finish`；开关值仍在主线程读取（否则 `sw_xxx.get()` 会抛 `main thread is not in main loop`）。
 - 验证：桩一个 `stop()` 睡 0.4s 的录音设备 → `stop_audio()` 返回耗时 **< 0.15s**（原先必然 ≥0.4s）；连点两下只跑 1 次 pipeline、设备只 stop 1 次；新增 1 个测试；**96 passed**（137.8s，中途两次 skip 是本机 `tk.Tk()` 偶发 TclError，重跑即过）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.67。
 

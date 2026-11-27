@@ -1185,3 +1185,54 @@ def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path):
     assert len(runs) == 1, "只该处理一次，实际 %d 次" % len(runs)
     assert cap.stopped == 1
     root.destroy()
+
+
+def test_ocr_runs_serially(monkeypatch, tmp_path):
+    """连拍/监听会同时触发多次 OCR：不能真的并发起多个 tesseract。"""
+    import threading as _th
+    import time as _time
+    app, root = _batch_app(monkeypatch)
+    import lqa_studio as L
+
+    peak = {"now": 0, "max": 0}
+    lock = _th.Lock()
+
+    class _R:
+        returncode = 0
+        stdout = "hello"
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        with lock:
+            peak["now"] += 1
+            peak["max"] = max(peak["max"], peak["now"])
+        _time.sleep(0.25)
+        with lock:
+            peak["now"] -= 1
+        return _R()
+
+    monkeypatch.setattr(L, "run_hidden", fake_run)
+    monkeypatch.setattr(L.history, "update_text", lambda *a, **k: None)
+
+    imgs = []
+    for i in range(3):
+        p = tmp_path / ("s%d.png" % i)
+        p.write_bytes(b"x")
+        imgs.append(str(p))
+
+    threads = [_th.Thread(target=app._ocr_worker, args=(p, "eng")) for p in imgs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert peak["max"] == 1, "tesseract 必须排队跑，实测并发 %d" % peak["max"]
+
+    # 同一张图重复请求：第二次直接跳过，不再起进程
+    app._do_ocr = app._do_ocr  # 保持原方法
+    app._gal_cur = imgs[0]
+    assert app._ocr_claim(imgs[0]) is True
+    assert app._ocr_claim(imgs[0]) is False, "同一张图不该重复识别"
+    app._ocr_release(imgs[0])
+    assert app._ocr_claim(imgs[0]) is True
+    app._ocr_release(imgs[0])
+    root.destroy()
