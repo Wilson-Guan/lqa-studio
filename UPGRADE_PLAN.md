@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 23:40）
+## 最近一次升级（2026-11-27 23:50）
+- 主题：修「判读圈注」其实什么都没圈。`annotate.ocr_lines` 只取 `level==4` 且 `text` 非空的行，但本机 tesseract（5.4.0）**level=4 的 `text` 全是空的，文字挂在 level=5（词）上** —— 实测一张 2K 截图 1511 行 TSV、215 个 line 行全部空文本 → 函数返回 0 行，圈注、可疑行统计于是永远为 0。现在按 `block/par/line` 把 level=5 的词拼回行（行框优先用 level=4 坐标，缺行时用词的包围盒合成），并改用 `run_hidden` 避免打包版闪黑框。
+- 验证：同一张截图——修复前 **0 行**，修复后 **170 行**（示例 `Museum of Finance`/`Gold` 正确还原）；`annotate_suspicious` 从「0 可疑」变成真实输出（该截图是浏览器桌面，报出 4 行，属预期噪声）；OCR 耗时 12.7s（全屏 2K，符合预期）；新增 `tests/test_annotate.py` 4 个用例（拼行、无行行时合成、脏数据不崩、空输出）；**74 个 pytest 全绿**（101.2s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.53。
+
+## 上一批升级（2026-11-27 23:40）
 - 主题：打包前先跑单测。`build.py` / `build_mac.py` 原来一上来就 `rmtree(build/dist)` 然后直接 PyInstaller —— 单测挂了照样能打出 exe 发出去。现在 `main()` 先跑 `python -m pytest -q`，不通过就打印「测试未通过，已中止打包（确认无误可加 --skip-tests）」并返回 1，**连 build/dist 都不动**；确实要跳过时用 `--skip-tests`。
 - 验证：桩测三条路径——测试失败 → 返回 1、`rmtree` 调用为 0、只跑过 pytest；`--skip-tests` → 不跑 pytest、第一条命令就是 PyInstaller；测试通过 → pytest 后接 PyInstaller。新增 `tests/test_build.py`（3 个）；**70 个 pytest 全绿**（92.6s）；深浅两套冒烟 `SMOKE_OK`；现有 `dist/LQA Studio` 与 spec 文件未被改动；版本 1.8.52。
 

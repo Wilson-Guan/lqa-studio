@@ -46,24 +46,53 @@ def highlight_boxes(img, boxes, color=(235, 72, 72), width=3):
 
 
 def ocr_lines(path, langs="eng+chi_sim"):
-    """tesseract TSV 提取文本行（含坐标）。返回 [(x, y, w, h, text)]。"""
+    """tesseract TSV 提取文本行（含坐标）。返回 [(x, y, w, h, text)]。
+
+    注意：很多 tesseract 构建的 level=4（行）行里 `text` 是空的，文字在
+    level=5（词）行上。原来只取 level=4 且 text 非空 → 永远返回 0 行，
+    「判读圈注」等于完全没生效。这里按 block/par/line 把词拼回行。
+    """
     import csv
-    import io
-    import subprocess
-    r = subprocess.run(["tesseract", path, "stdout", "-l", langs, "tsv"],
-                       capture_output=True, text=True, encoding="utf-8", timeout=180)
-    lines = []
-    for row in csv.DictReader(io.StringIO(r.stdout), delimiter="\t"):
+    import io as _io
+    from osutil import run_hidden
+    r = run_hidden(["tesseract", path, "stdout", "-l", langs, "tsv"],
+                   capture_output=True, text=True, encoding="utf-8", timeout=180)
+    rows = list(csv.DictReader(_io.StringIO(r.stdout or ""), delimiter="	"))
+    order, groups = [], {}
+    for row in rows:
         try:
-            txt = (row.get("text") or "").strip()
-            if not txt or int(row.get("level", 0)) != 4:
-                continue
-            x, y = int(row["left"]), int(row["top"])
-            w, h = int(row["width"]), int(row["height"])
-            lines.append((x, y, w, h, txt))
+            level = int(row.get("level") or 0)
         except Exception:
             continue
-    return lines
+        if level not in (4, 5):
+            continue
+        key = (row.get("block_num"), row.get("par_num"), row.get("line_num"))
+        try:
+            bx, by = int(row["left"]), int(row["top"])
+            bw, bh = int(row["width"]), int(row["height"])
+        except Exception:
+            continue
+        g = groups.get(key)
+        if g is None:
+            g = [bx, by, bw, bh, []]
+            groups[key] = g
+            order.append(key)
+        elif level == 4:          # 行框优先用 line 级的整体坐标
+            g[0], g[1], g[2], g[3] = bx, by, bw, bh
+        txt = (row.get("text") or "").strip()
+        if level == 5 and txt:
+            g[4].append(txt)
+            x1 = max(g[0] + g[2], bx + bw)
+            y1 = max(g[1] + g[3], by + bh)
+            g[0], g[1] = min(g[0], bx), min(g[1], by)
+            g[2], g[3] = x1 - g[0], y1 - g[1]
+    out = []
+    for key in order:
+        x, y, w, h, words = groups[key]
+        text = " ".join(words).strip()
+        if text:
+            out.append((x, y, w, h, text))
+    return out
 
 
 def annotate_suspicious(img, path, terms, langs="eng+chi_sim"):
