@@ -1915,6 +1915,8 @@ class Studio:
         Button(crow, t("btn_copy_report"), "ghost",
                lambda: self._copy_widget(self.txt_check), width=120,
                height=30).pack(side="left", padx=8)
+        Button(crow, t("btn_open_logs"), "ghost", self._open_log_dir, width=120,
+               height=30).pack(side="left")
         self.txt_check = tk.Text(ck.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                  font=(T.f_num, 8), padx=10, pady=8, wrap="none", height=14)
         self.txt_check.pack(fill="x", pady=(10, 0))
@@ -1966,6 +1968,21 @@ class Studio:
                lambda: open_path("https://github.com/xindong/lqa-studio"),
                width=140, height=32).pack(side="left", padx=8)
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
+
+    def _open_log_dir(self):
+        """崩溃提示都说「日志在 logs/」，但界面上一直没地方能打开它。"""
+        d = os.path.join(HERE, "logs")
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception as ex:
+            self.toast.show(tr("打开日志目录失败：%s") % ex, "err")
+            return
+        err = os.path.join(d, "error.log")
+        if os.path.isfile(err):
+            reveal_in_folder(err)
+        else:
+            open_path(d)
+            self.status(t("msg_no_crash_log"))
 
     def _run_self_check(self):
         self.txt_check.configure(state="normal")

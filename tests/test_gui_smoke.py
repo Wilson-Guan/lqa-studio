@@ -905,3 +905,43 @@ def test_save_st_surfaces_write_failure(monkeypatch):
     assert seen[-1][1] == "err"
     assert "设置" in seen[-1][0]
     root.destroy()
+
+
+def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path):
+    """关于页要有「打开日志目录」，且优先定位到 error.log。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    calls = []
+    monkeypatch.setattr(L, "reveal_in_folder", lambda path: calls.append(("reveal", path)))
+    monkeypatch.setattr(L, "open_path", lambda path: calls.append(("open", path)))
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+
+    # 没有日志时：建目录并打开它
+    app._open_log_dir()
+    assert calls[-1][0] == "open"
+    assert os.path.isdir(os.path.join(str(tmp_path), "logs"))
+
+    # 有日志时：直接在资源管理器里选中 error.log
+    err = os.path.join(str(tmp_path), "logs", "error.log")
+    open(err, "w", encoding="utf-8").write("boom")
+    app._open_log_dir()
+    assert calls[-1] == ("reveal", err)
+    root.destroy()

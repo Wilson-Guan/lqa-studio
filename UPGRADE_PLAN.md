@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 01:20）
+## 最近一次升级（2026-11-28 01:30）
+- 主题：关于页加「打开日志目录」。所有崩溃提示都写着「日志已存到 logs/…」，但界面里**从来没有一处能打开它**——用户要么自己去翻安装目录，要么根本不知道 logs 在哪（而且没崩过时这个目录还不存在）。现在自检卡片一排三个按钮：运行自检 / 复制报告 / 打开日志目录；点了先 `makedirs`，有 `error.log` 就在资源管理器里直接选中它，没有就打开目录并提示「还没有崩溃日志」。
+- 验证：无日志时新建 `logs/` 并 `open_path`；写入 `error.log` 后改为 `reveal_in_folder(err)`（选中文件）；新增 1 个 GUI 测试；**90 passed**（130.4s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.63。
+- 踩到的小坑：i18n 新文案第一次插到了 `STRINGS["zh"]` 里，而历史硬编码文案走的是 `EN_BY_ZH`，`test_i18n_source` 立刻报「缺英文译文」——这条静态测试确实拦住了。
+
+## 上一批升级（2026-11-28 01:20）
 - 主题：后台线程崩了要留证据。原先只挂了 `sys.excepthook` 和 `root.report_callback_exception`，**线程里的未捕获异常只打到 stderr**——打包成 `--windowed` 后 stderr 不存在，用户看到的现象是「转写一直转圈 / 录屏没反应 / 监听没动静」，日志里一个字都没有。现在加 `threading.excepthook`：写 `logs/error.log` 并带 `thread: <线程名>`，弹一次提示（同一线程同一类异常只弹一次，避免连炸刷屏）；`MainThread` 交给原有钩子，不重复。
 - 顺带把写日志的片段抽成 `_crash_log_write(log_dir, …)`，可单测。
 - 验证：`_crash_log_write` 落盘含 `thread: transcribe-worker` 与 `ValueError: boom`；装钩子后模拟 `ocr-worker` 抛两次 `RuntimeError` → 只弹 1 次、日志含线程名、`MainThread` 未混入；新增 2 个测试；**88 passed / 1 skipped**（119.0s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.62。

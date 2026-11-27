@@ -78,6 +78,8 @@ STRINGS = {
         "btn_file_info": "文件信息",
         "btn_more": "更多",
         "msg_clean_done": "已清理 %d 条失效记录",
+        "btn_open_logs": "打开日志目录",
+        "msg_no_crash_log": "还没有崩溃日志，已打开日志目录",
         "btn_run_check": "运行自检",
         "btn_copy_report": "复制报告",
         "btn_annotate": "判读圈注",
@@ -441,6 +443,8 @@ STRINGS = {
         "btn_file_info": "File info",
         "btn_more": "More",
         "msg_clean_done": "Cleaned %d missing",
+        "btn_open_logs": "Open log folder",
+        "msg_no_crash_log": "No crash log yet — opened the log folder",
         "btn_run_check": "Run check",
         "btn_copy_report": "Copy report",
         "btn_annotate": "Highlight issues",
@@ -1443,6 +1447,7 @@ def t(key):
 # 旧代码里直接写死的中文界面文案：以中文原文为 key，缺译文时英文界面会露中文。
 # 新代码请用 t("key")；这张表只用于收口历史文案（tests/test_i18n_source.py 会检查）。
 EN_BY_ZH = {
+    "打开日志目录失败：%s": "Could not open the log folder: %s",
     '%d 秒后截图…': '%d s to capture…',
     '中文和英文都要填': 'Fill in both Chinese and English',
     '先填起始行号（数字）': 'Enter the start row number first',
