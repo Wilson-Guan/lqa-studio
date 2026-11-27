@@ -1624,3 +1624,33 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     assert len(spawned) == 6, spawned
     app._finish_job("annotate")
     root.destroy()
+
+
+def test_import_settings_validates_and_applies(monkeypatch, tmp_path):
+    """导入别人的 settings.json：坏值要回落默认，主题/语言要当场生效。"""
+    app, root = _batch_app(monkeypatch)
+    import json
+
+    cfg = tmp_path / "s.json"
+    cfg.write_text(json.dumps({
+        "theme": "light", "ui_lang": "en", "ui_scale": "2.0",
+        "video_quality": "ultra",          # 非法值
+        "beam_size": "abc",                # 类型不对
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(app.__class__.__module__ and __import__("lqa_studio").filedialog,
+                        "askopenfilename", lambda **kw: str(cfg))
+    rebuilt = []
+    monkeypatch.setattr(app, "_rebuild_ui", lambda: rebuilt.append("ui"))
+    monkeypatch.setattr(app, "_task_busy", lambda: False)
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
+
+    app.import_settings()
+    assert app.st["theme"] == "light" and app.st["ui_lang"] == "en"
+    assert app.st["video_quality"] == "medium", "非法枚举应回落默认"
+    assert rebuilt == ["ui"], "换了主题/语言要立刻重建界面"
+    assert toasts and toasts[-1][1] == "ok"
+    # 导入的语言是英文，提示也是英文
+    assert ("无效值" in toasts[-1][0]) or ("invalid values" in toasts[-1][0]), toasts[-1][0]
+    root.destroy()

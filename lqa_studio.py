@@ -4548,12 +4548,45 @@ class Studio:
         try:
             with open(path, encoding="utf-8") as fh:
                 data = json.load(fh)
+            if not isinstance(data, dict):
+                raise ValueError(tr("不是设置文件（顶层应为键值表）"))
             for k in ("feishu_token", "feishu_sheet"):
                 if not data.get(k) and self.st.get(k):
                     data[k] = self.st[k]
-            self.st.update(data)
-            save_settings(self.st)
-            self.toast.show(t("msg_cfg_imported"), "ok")
+            old_theme = self.st.get("theme", "dark")
+            old_lang = self.st.get("ui_lang", "zh")
+            old_scale = self.st.get("ui_scale", "auto")
+            merged = dict(self.st)
+            merged.update(data)
+            # 别人的 settings.json 可能来自旧版本、手改过、或有拼错的键：
+            # 先过一遍校验，坏值回落默认，而不是原样写进设置再让界面读不动
+            clean, fixed = utils_mod.sanitize_settings(merged)
+            self.st = clean
+            ok_saved = save_settings(self.st)
+            visual_changed = (self.st.get("theme") != old_theme
+                              or self.st.get("ui_lang") != old_lang
+                              or self.st.get("ui_scale") != old_scale)
+            if visual_changed:
+                set_lang(self.st.get("ui_lang", "zh"))
+            self._dirs()
+            try:
+                self._apply_watch_setting()
+            except Exception:
+                pass
+            if ok_saved is False:
+                self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
+                return
+            if visual_changed:
+                if self._task_busy():
+                    msg = t("msg_cfg_imported_restart")
+                else:
+                    self._rebuild_ui()
+                    msg = t("msg_cfg_imported")
+            else:
+                msg = t("msg_cfg_imported")
+            if fixed:
+                msg += " · " + (t("msg_cfg_fixed") % len(fixed))
+            self.toast.show(msg, "ok")
         except Exception as e:
             self.toast.show(t("msg_cfg_import_fail") % e, "err")
 

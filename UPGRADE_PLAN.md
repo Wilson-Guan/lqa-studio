@@ -96,7 +96,12 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-28 06:10）
+## 最近一次升级（2026-11-28 06:20）
+- 主题：导入配置现在会「校验 + 当场生效」。`import_settings()` 原来直接 `self.st.update(data)` 再存盘：别人的 `settings.json` 里若有非法枚举（`video_quality: "ultra"`）、错类型（`beam_size: "abc"`），坏值会原样进设置；换主题/语言/缩放也不会立刻生效，界面还是旧的，且没有任何提示（要等下次重启）。
+- 改法：合并后过 `sanitize_settings()`（坏值回落默认，并统计修了几项）；主题/语言/缩放变化时——没有任务在跑就 `_rebuild_ui()` 立刻换肤，有任务在跑就提示「下次启动生效」；顺带刷新输出目录与监听目录（`_dirs()` / `_apply_watch_setting()`）；保存失败照旧红条。顶层不是对象的 JSON 会明确报「不是设置文件」。
+- 验证：新增 1 个测试——导入 `theme=light / ui_lang=en / video_quality=ultra / beam_size=abc` → `theme/ui_lang` 生效、`video_quality` 回落 `medium`、`_rebuild_ui()` 被调用、提示里带「2 项无效值已回落默认」；**129 passed**（237.1s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.91。
+
+## 上一批升级（2026-11-28 06:10）
 - 主题：把剩下三个长任务也接上防重入（上一轮只挂了自检/全量扫描/格式检查）。**刷新术语表**走 lark-cli 网络请求，卡住时连点会叠好几层；**语录体检**要跑 whisper（分钟级）；**判读圈注**虽然是 tesseract 串行，但连点会让排队翻倍、半天看不到结果。三处入口都改用同一个 `_claim_job()`，worker 在 `finally` 里释放。
 - 验证：`_claim_job` 现在覆盖 6 个任务（selfcheck / scan / ph / terms / quotes / annotate）；测试里把「Studio 自己起的线程」计数后断言：每个任务连点两次只起 1 个，释放后可再起；**127 passed / 1 skipped**（212.6s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.90。
 - 测试本身也踩了个坑：一开始统计所有 `threading.Thread`，结果 lark-cli 的 Popen 内部线程把计数带偏（8 个），改成只统计 `target.__self__ is app` 的线程。
