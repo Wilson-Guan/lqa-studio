@@ -1025,3 +1025,54 @@ def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path):
             toasts.append(val)
     assert toasts[-1][1] == "warn", "取消应当报 warn，而不是 err"
     root.destroy()
+
+
+def test_batch_push_guards_and_reports_failures(monkeypatch, tmp_path):
+    """连点会开两个线程写同一列（图片错位）；失败原因也不能被吞掉。"""
+    app, root = _batch_app(monkeypatch)
+    L = __import__("lqa_studio")
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+
+    shots = []
+    for name in ("a.png", "b.png"):
+        p = tmp_path / name
+        p.write_bytes(b"x")
+        shots.append(str(p))
+
+    import json as _json
+
+    class _R:
+        def __init__(self, ok):
+            self.stdout = _json.dumps({"ok": True}) if ok else '{"ok": false}'
+            self.stderr = "" if ok else "invalid token"
+
+    def fake_run(cmd, **kw):
+        return _R("a.png" in cmd)
+
+    monkeypatch.setattr(L, "run_hidden", fake_run)
+
+    app._batch_worker(shots, 5)
+    assert app._push_busy is False, "跑完必须解锁"
+
+    msgs = []
+    while not app.q.empty():
+        kind, val = app.q.get()
+        if kind == "toast":
+            msgs.append(val[0])
+    assert any("b.png" in m and "invalid token" in m for m in msgs), msgs
+    assert "{" not in msgs[0], "别把 stdout 的 JSON 当原因贴给用户"
+    assert msgs[-1].startswith("批量插图") and "失败" in msgs[-1]
+    log = open(str(tmp_path / "logs" / "push.log"), encoding="utf-8").read()
+    assert "I6 b.png -> invalid token" in log
+    assert "a.png" not in log, "成功的不该进失败日志"
+
+    # 已在跑时再点：不应开新线程
+    app._push_busy = True
+    seen = []
+    monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": seen.append(msg))
+    app.var_feishu_row.set("5")
+    app._gal_paths = shots
+    app._batch_push_feishu()
+    assert seen and "还在" in seen[-1]
+    app._push_busy = False
+    root.destroy()

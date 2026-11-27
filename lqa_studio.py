@@ -2727,6 +2727,10 @@ class Studio:
             self.status(t("msg_push_fail") % err[:60])
 
     def _batch_push_feishu(self):
+        # 连点两次会开两个线程往同一列写图，行号错位很难擦——直接挡住
+        if getattr(self, "_push_busy", False):
+            self.toast.show(t("msg_push_busy"), "warn")
+            return
         start = self.var_feishu_row.get().strip()
         if not start.isdigit():
             self.toast.show(tr("先填起始行号（数字）"), "warn")
@@ -2749,32 +2753,68 @@ class Studio:
             return
         self.status(t("msg_batch_pushing") % (col, start, end))
         self.toast.show(t("msg_batch_pushing") % (col, start, end), "ok")
-        threading.Thread(target=self._batch_worker, args=(ordered, start), daemon=True).start()
+        self._push_busy = True
+        try:
+            threading.Thread(target=self._batch_worker, args=(ordered, start),
+                             daemon=True).start()
+        except Exception as e:
+            self._push_busy = False
+            self.toast.show(t("msg_batch_done") % (0, len(ordered)) + " · %s" % e, "err")
 
     def _batch_worker(self, paths, start):
         tok = self.st.get("feishu_token", "")
         sheet = self.st.get("feishu_sheet", "")
         col = (self.st.get("feishu_col", "I") or "I").upper()
-        if not tok or not sheet:
-            self.q.put(("toast", (t("msg_no_feishu"), "err")))
-            return
-        ok = 0
-        for i, path in enumerate(paths):
-            row = start + i
-            d = os.path.dirname(path)
-            fn = os.path.basename(path)
-            cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
-                   '--sheet-id %s --range %s%d --image "./%s"' % (tok, sheet, col, row, fn))
-            try:
-                r = run_hidden(cmd, shell=True, cwd=d, capture_output=True,
-                                   text=True, encoding="utf-8", timeout=90)
-                if json.loads(r.stdout or "{}").get("ok"):
-                    ok += 1
-            except Exception:
-                pass
-            self.q.put(("status", t("msg_batch_progress") % (i + 1, len(paths))))
-        self.q.put(("toast", (t("msg_batch_done") % (ok, len(paths)), "ok" if ok else "err")))
-        self.q.put(("status", t("msg_ready")))
+        ok, failed = 0, []
+        try:
+            if not tok or not sheet:
+                self.q.put(("toast", (t("msg_no_feishu"), "err")))
+                return
+            for i, path in enumerate(paths):
+                row = start + i
+                d = os.path.dirname(path)
+                fn = os.path.basename(path)
+                cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
+                       '--sheet-id %s --range %s%d --image "./%s"' % (tok, sheet, col, row, fn))
+                reason = ""
+                try:
+                    r = run_hidden(cmd, shell=True, cwd=d, capture_output=True,
+                                       text=True, encoding="utf-8", timeout=90)
+                    if json.loads(r.stdout or "{}").get("ok"):
+                        ok += 1
+                    else:
+                        # 优先用 stderr：stdout 往往只是那行 {"ok": false} 的 JSON
+                        reason = ((r.stderr or "").strip()
+                                  or (r.stdout or "").strip())[:160]
+                except Exception as e:
+                    reason = str(e)[:160]
+                if reason:
+                    # 失败原因得留下：lark-cli 的报错原来被 except: pass 全吞了
+                    failed.append(fn)
+                    self._push_log("%s%d %s -> %s" % (col, row, fn, reason.replace("\n", " ")))
+                    self.q.put(("toast", (t("msg_push_one_fail") % (fn, reason[:80]), "err")))
+                self.q.put(("status", t("msg_batch_progress") % (i + 1, len(paths))
+                            + " · %s · 成功 %d%s" % (fn, ok,
+                                                     (" 失败 %d" % len(failed)) if failed else "")))
+            if failed:
+                head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
+                self.q.put(("toast", (t("msg_batch_done") % (ok, len(paths))
+                                      + " · " + t("msg_push_failed_list") % head, "err")))
+            else:
+                self.q.put(("toast", (t("msg_batch_done") % (ok, len(paths)), "ok")))
+            self.q.put(("status", t("msg_ready")))
+        finally:
+            self._push_busy = False
+
+    def _push_log(self, line):
+        """批量插图的失败明细：logs/push.log（自检/排查用，不含 token）。"""
+        try:
+            d = os.path.join(HERE, "logs")
+            os.makedirs(d, exist_ok=True)
+            with io.open(os.path.join(d, "push.log"), "a", encoding="utf-8") as fh:
+                fh.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), line))
+        except Exception:
+            pass
 
     def _copy_shot_path(self):
         path = getattr(self, "_gal_cur", None)
