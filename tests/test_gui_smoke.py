@@ -126,3 +126,131 @@ def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
     assert os.path.isdir(app.out_shot)
     assert "captures" in app.out_shot
     root.destroy()
+
+
+def test_settings_roundtrip(monkeypatch):
+    """设置页存进去的值，重启后必须原样读回来（字段名写错会静默丢配置）。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    saved = {}
+
+    def fake_save(st):
+        saved.clear()
+        saved.update(st)
+
+    def fake_load():
+        base = dict(utils.default_settings())
+        base.update(saved)
+        return base
+
+    monkeypatch.setattr(L, "save_settings", fake_save)
+    monkeypatch.setattr(L, "load_settings", fake_load)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.select("settings")
+
+    app.cb_model.set("small")
+    app.cb_lang.set("zh")
+    app.cb_beam.set("8")
+    app.sw_vad.set(False)
+    app.cb_fps.set("60")
+    app.sw_keep_raw.set(True)
+    app.sw_va_default.set(False)
+    app.var_feishu_token.set("tok-123")
+    app.var_feishu_sheet.set("sheet-9")
+    app.var_feishu_col.set("j")
+    app.cb_ui_lang.set("en")
+    app.cb_theme.set("light")
+    app.cb_scale.set("125%")
+    app.sw_ocr_after.set(True)
+    app.save_st()
+    root.update()
+    root.destroy()
+
+    assert saved["model"] == "small"
+    assert saved["lang"] == "zh"
+    assert saved["beam_size"] == 8
+    assert saved["vad_filter"] is False
+    assert saved["fps"] == 60
+    assert saved["keep_raw_video"] is True
+    assert saved["video_audio"] is False
+    assert saved["feishu_token"] == "tok-123"
+    assert saved["feishu_sheet"] == "sheet-9"
+    assert saved["feishu_col"] == "J"
+    assert saved["ui_lang"] == "en"
+    assert saved["theme"] == "light"
+    assert saved["ui_scale"] == "1.25"
+    assert saved["auto_ocr"] is True
+
+    # 用保存下来的设置重启，控件应显示同样的值
+    root2 = tk.Tk()
+    root2.withdraw()
+    app2 = L.Studio(root2)
+    root2.update()
+    assert app2.cb_model.get() == "small"
+    assert app2.cb_lang.get() == "zh"
+    assert app2.cb_beam.get() == "8"
+    assert app2.sw_vad.get() is False
+    assert app2.cb_fps.get() == "60"
+    assert app2.var_feishu_col.get() == "J"
+    assert app2.cb_theme.get() == "light"
+    assert app2.sw_ocr_after.get() is True
+    root2.destroy()
+
+
+def test_reset_settings_resets_every_control(monkeypatch):
+    """「恢复默认」后界面必须真的回到默认值（旧实现只回填了少数几项）。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    saved = {}
+    monkeypatch.setattr(L, "save_settings", lambda st: saved.update(st))
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.select("settings")
+
+    app.cb_theme.set("light")
+    app.cb_ui_lang.set("en")
+    app.cb_scale.set("150%")
+    app.sw_ocr_after.set(True)
+    app.var_feishu_token.set("tok")
+
+    app.reset_settings()
+    root.update()
+
+    defaults = utils.default_settings()
+    assert app.cb_theme.get() == defaults["theme"]
+    assert app.cb_ui_lang.get() == defaults["ui_lang"]
+    assert app.st["theme"] == defaults["theme"]
+    assert app.st["ui_lang"] == defaults["ui_lang"]
+    assert app.var_feishu_token.get() == defaults.get("feishu_token", "")
+    assert app.sw_ocr_after.get() is bool(defaults.get("auto_ocr", False))
+    assert saved["theme"] == defaults["theme"]
+    root.destroy()

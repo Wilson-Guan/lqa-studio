@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 20:40）
+## 最近一次升级（2026-11-27 20:50）
+- 主题：「恢复默认」真的把界面恢复默认。`reset_settings()` 原来只手写回填 12 项控件，主题/界面语言/缩放/飞书 token·sheet·列/自动 OCR/切段灵敏度/说话人分离/LLM 判读/监听目录等**全都留在旧值**，与刚写回的 settings.json 对不上（下次启动又是另一副样子）。现在重置后直接 `_rebuild_ui()`，一切以 `default_settings()` 重建。顺带补两个 GUI 测试：`test_settings_roundtrip`（改 14 项保存→用保存值重启→控件逐项对上，防字段名写错静默丢配置）与 `test_reset_settings_resets_every_control`。
+- 验证：改主题 light / 界面语言 en / 缩放 150% / 自动 OCR 开 / 填 feishu token 后点「恢复默认」→ 控件与 `app.st` 都回到 dark / zh / auto / False / 空，写回的 dict 也是默认值；**44 个 pytest 全绿**（64.3s）；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.36。
+
+## 上一批升级（2026-11-27 20:40）
 - 主题：历史索引加固 + 补单测。`index.add()` 原来纯 INSERT，同一个文件被登记两次就出现**两条同名历史记录**（旧的那条文本还是过期的）——实测 `add()` 两次得到 2 行；现在先按路径删旧行再插入，一个文件只留一条。另新增 `tests/test_index.py`（9 个用例）钉住数据层行为：按名称/文本搜索、类型过滤、LIMIT 与总数、日期区间（含「结束日算整天、当天中午的记录不能漏」）、按大小排序、stats/today_count、delete_by_path/delete_missing、judgment_stats 排序、坏库文件返回空结果不抛异常。
 - 验证：同一路径 add 两次 → 1 条记录且文本为最新；**42 个 pytest 全绿**（39.5s）；真实 `history.db`（33 条）无重复路径，未被改动；深浅两套 `main()` 冒烟 `SMOKE_OK`；版本 1.8.35。
 

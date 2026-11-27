@@ -4069,23 +4069,13 @@ class Studio:
         if not messagebox.askyesno(APP_NAME, t("msg_reset_confirm")):
             return
         self.st = default_settings()
+        set_lang(self.st.get("ui_lang", "zh"))
         save_settings(self.st)
-        try:
-            self.cb_model.set(self.st["model"])
-            self.cb_lang.set(self.st["lang"])
-            self.cb_beam.set(str(self.st["beam_size"]))
-            self.sw_vad.set(self.st["vad_filter"])
-            self._set_res(self.st["video_w"], self.st["video_h"], self.st.get("video_res"))
-            self.cb_fps.set(str(self.st["fps"]))
-            self.sw_keep_raw.set(self.st["keep_raw_video"])
-            self.sw_va_default.set(self.st["video_audio"])
-            self.cb_quality.set("中")
-            self.lb_root.configure(text=shorten(self.st["out_root"], 62))
-            self.lb_langdb.configure(text=shorten(self.st["langpack_db"], 50))
-            self._dirs()
-        except Exception:
-            pass
-        self.toast.show("已恢复默认设置", "ok")
+        self._dirs()
+        # 旧实现只手工回填了几项控件，主题/语言/缩放/飞书/自动 OCR 等都还是旧值，
+        # 界面与刚写回的 settings.json 会对不上。直接重建界面最稳。
+        self._rebuild_ui()
+        self.toast.show(t("msg_reset_done"), "ok")
 
 
 def apply_ttk_style(root):
