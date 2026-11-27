@@ -35,7 +35,8 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    tool_version,
                    diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
-                   reveal_in_folder, claim_single_instance, activate_window, message_box)
+                   reveal_in_folder, claim_single_instance, activate_window, message_box,
+                   foreground_window_title)
 
 from theme import (T, I_SHOT, I_MIC, I_VIDEO, I_DOC, I_GEAR, I_INFO, I_COPY,
                    I_FOLDER, I_PLAY, I_STOP, I_SEARCH, I_HISTORY)
@@ -2471,6 +2472,10 @@ class Studio:
         if fmt == "jpg":
             img = img.convert("RGB")
         img.save(path)
+        try:
+            self._last_shot_win = foreground_window_title()
+        except Exception:
+            self._last_shot_win = ""
         history.add("shot", path)
         ok = copy_image(img)
         self._load_gallery()
@@ -2703,6 +2708,9 @@ class Studio:
         if not getattr(self.txt_ocr, "_ph", True):
             ocr = self.txt_ocr.get("1.0", "end").strip()
         lines = [t("rep_shot") % path, t("rep_time") % when, t("rep_size") % size]
+        win = getattr(self, "_last_shot_win", "")
+        if win:
+            lines.append(t("rep_window") % win)
         lines.append(t("rep_ocr"))
         lines.append("```")
         lines.append(ocr or t("rep_no_ocr"))

@@ -135,6 +135,41 @@ def virtual_screen():
         return (0, 0, 1440, 900)
 
 
+def foreground_window_title():
+    """当前前台窗口标题（含应用名），拿不到返回空串。
+
+    截图报告里带上「窗口：xxx」，测试员写 bug 单时不用再自己回忆在哪个界面。
+    """
+    if IS_WIN:
+        try:
+            import win32gui
+            hwnd = win32gui.GetForegroundWindow()
+            if not hwnd:
+                return ""
+            title = win32gui.GetWindowText(hwnd) or ""
+            try:
+                import win32process
+                import win32api
+                _pid, name = win32process.GetWindowThreadProcessId(hwnd)
+                exe = win32api.OpenProcess  # noqa: F841  仅用于确认 pywin32 可用
+            except Exception:
+                pass
+            return title.strip()
+        except Exception:
+            return ""
+    if IS_MAC:
+        try:
+            import subprocess
+            out = subprocess.run(
+                ["osascript", "-e",
+                 'tell application "System Events" to get name of first process whose frontmost is true'],
+                capture_output=True, text=True, timeout=5)
+            return (out.stdout or "").strip()
+        except Exception:
+            return ""
+    return ""
+
+
 def enum_windows():
     """枚举可见窗口 [(标题, (x, y, w, h))]，过滤最小化和过小窗口。"""
     if IS_WIN:

@@ -96,7 +96,11 @@
 - 分块转写的最坏停止延迟受单块解码时间限制（本机 medium 单块 20–32s 音频约 10–20s），要再短可调小 `utils.plan_windows` 的 target/min_len。
 - 其余等实际使用反馈真实痛点
 
-## 最近一次升级（2026-11-27 21:50）
+## 最近一次升级（2026-11-27 22:00）
+- 主题：截图报告带上「窗口」。新增 `osutil.foreground_window_title()`（Windows 走 `GetForegroundWindow` + `GetWindowText`，Mac 用 osascript 取前台应用名）；`_save_shot` 存盘时记下当时的前台窗口，`_copy_shot_report` 多输出一行「窗口：xxx」。写 bug 单时不用再自己回忆"在哪一屏/哪个窗口出的问题"。
+- 验证：本机 `foreground_window_title()` 返回 `JianyingPro`（真实前台窗口）；桩掉窗口标题与剪贴板后，存一张图 → `_last_shot_win` 为 `Silver City - Battle`，复制的报告里含「窗口：Silver City - Battle」；新增 GUI 测试 `test_bug_report_includes_window_title`；**54 个 pytest 全绿**（80.2s）；深浅两套冒烟 `SMOKE_OK`；zh/en 键集合一致；版本 1.8.43。
+
+## 上一批升级（2026-11-27 21:50）
 - 主题：语录体检复用模型并纳入转写锁。`_quotes_worker` 原先自己 `WhisperModel(...)` 新建一份模型：medium 约 1.5GB，与转写同时跑就是两份（8G 机器的现实风险），还要多等一次加载。现在抽出 `_get_model(name)` 统一缓存/复用（转写与体检共用），体检整段跑在 `_trans_lock` 里。
 - 验证：`_get_model()` 同名字返回同一实例（构造计数 1）、换名字才新建；桩测 `_quotes_worker` —— `quotes_done` 正常产出、模型构造计数仍为 1（复用缓存）、`transcribe` 期间锁处于持有状态、结束后锁已释放；新增 GUI 测试 `test_quotes_check_reuses_model_and_lock`；**53 个 pytest 全绿**（79.1s）；深浅两套冒烟 `SMOKE_OK`；版本 1.8.42。
 

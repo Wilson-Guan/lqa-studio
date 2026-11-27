@@ -481,3 +481,49 @@ def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path):
     assert app._get_model() is model
     assert not app._trans_lock.locked(), "体检结束要释放锁"
     root.destroy()
+
+
+def test_bug_report_includes_window_title(monkeypatch, tmp_path):
+    """截图存盘记住前台窗口，复制报告时带上「窗口：…」（写 bug 单不用再回忆）。"""
+    import tkinter as tk
+    from PIL import Image
+    import lqa_studio as L
+    import i18n
+
+    monkeypatch.setattr(L, "save_settings", lambda st: None)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    monkeypatch.setattr(L, "foreground_window_title", lambda: "Silver City - Battle")
+    monkeypatch.setattr(L, "copy_image", lambda img: True)
+    monkeypatch.setattr(L, "copy_text", lambda s: True)
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    root.update()
+    app.out_shot = str(tmp_path)
+
+    app._save_shot(Image.new("RGB", (40, 30), (1, 2, 3)))
+    assert app._last_shot_win == "Silver City - Battle"
+
+    app._gal_cur = str(next(tmp_path.glob("*.png")))
+    app.txt_ocr.configure(state="normal")
+    app.txt_ocr.delete("1.0", "end")
+    app.txt_ocr.configure(state="disabled")
+    app.txt_ocr._ph = True
+    captured = {}
+    monkeypatch.setattr(L, "copy_text", lambda text: captured.setdefault("t", text) is None)
+    app._copy_shot_report()
+    text = captured.get("t") or ""
+    i18n.set_lang("zh")
+    assert "窗口：Silver City - Battle" in text
+    i18n.set_lang("zh")
+    root.destroy()

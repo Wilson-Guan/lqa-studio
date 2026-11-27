@@ -13,6 +13,7 @@ import time
 import numpy as np
 
 from osutil import (open_path, reveal_in_folder, claim_single_instance, activate_window,
+                    foreground_window_title,
                     message_box, virtual_screen, enum_windows, enum_monitors,
                     grab_all, copy_image, copy_text, get_clipboard_text,
                     dark_titlebar, run_global_hotkeys, run_click_recorder, HOTKEY_BINDINGS)
@@ -22,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.42"
+APP_VER = "1.8.43"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
