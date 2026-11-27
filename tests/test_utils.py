@@ -435,3 +435,20 @@ def test_thread_hook_installed_and_throttled(tmp_path, monkeypatch):
         assert "MainThread" not in log
     finally:
         threading.excepthook = original
+
+
+def test_text_out_path_does_not_clobber_same_name(tmp_path):
+    """共享输出目录里同名 txt 不能互相覆盖；同一份内容重跑仍写原路径。"""
+    out = tmp_path / "txt_out"
+    out.mkdir()
+    a = utils.text_out_path(str(tmp_path / "a" / "audio_1.wav"), str(out), "第一份")
+    open(a, "w", encoding="utf-8").write("第一份" + chr(10))
+    # 另一个目录下同名媒体、内容不同 -> 另存
+    b = utils.text_out_path(str(tmp_path / "b" / "audio_1.wav"), str(out), "第二份")
+    assert os.path.basename(b) == "audio_1-1.txt"
+    # 同样内容重跑 -> 还是原路径（不堆副本）
+    again = utils.text_out_path(str(tmp_path / "a" / "audio_1.wav"), str(out), "第一份")
+    assert again == a
+    # 不设输出目录时就落在媒体旁边
+    assert utils.text_out_path(str(tmp_path / "c" / "audio_2.wav"), "", "x").endswith(
+        os.path.join("c", "audio_2.txt"))

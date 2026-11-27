@@ -29,7 +29,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
-                   sibling_with_suffix, make_icon, check_update,
+                   sibling_with_suffix, text_out_path, make_icon, check_update,
                    download_release, apply_update, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
@@ -3382,20 +3382,28 @@ class Studio:
                 return None
             if not lines:
                 self.q.put((sink, "(没识别出语音)"))
-            out_txt = os.path.splitext(path)[0] + ".txt"
+            body = "\n".join(lines) or "(没识别出语音)"
             out_dir = self.st.get("txt_out_dir", "")
-            if out_dir and os.path.isdir(out_dir):
-                out_txt = os.path.join(out_dir, os.path.basename(out_txt))
+            plain = os.path.splitext(path)[0] + ".txt"
+            # 共享输出目录里同名文件会互相覆盖（a/audio_1.wav 与 b/audio_1.wav
+            # 都写 audio_1.txt）；内容不同就另存一份，内容相同则照旧覆盖
+            out_txt = text_out_path(path, out_dir, body)
             try:
                 with open(out_txt, "w", encoding="utf-8") as fh:
-                    fh.write(("\n".join(lines) or "(没识别出语音)") + "\n")
+                    fh.write(body + "\n")
+                if out_txt != plain:
+                    self.q.put((sink, "同名结果已存在，另存为 %s"
+                                % os.path.basename(out_txt)))
                 self.q.put((sink, t("msg_saved_txt") % os.path.basename(out_txt)))
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
                 self.q.put((sink, "共 %d 行 · %d 字" % (len(lines), nchars)))
                 self.q.put(("txt_path", out_txt))
                 history.update_text(path, "\n".join(lines))
-            except Exception:
-                pass
+            except Exception as e:
+                # 原来这里 except: pass —— 框里有结果、说「已保存」，磁盘上其实什么都没有
+                self.q.put((sink, t("msg_txt_save_fail") % (os.path.basename(out_txt), e)))
+                self.q.put(("toast", (t("msg_txt_save_fail") % (
+                    os.path.basename(out_txt), e), "err")))
             self.q.put(("progress", sink, 100))
             if not quiet:
                 self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
