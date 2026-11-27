@@ -268,3 +268,27 @@ def test_run_hidden_keeps_caller_flags(monkeypatch):
     osutil.run_hidden(["x"], creationflags=0x1234, timeout=5)
     assert seen["creationflags"] == 0x1234
     assert seen["timeout"] == 5
+
+
+def test_extract_placeholders_covers_common_forms():
+    """游戏文本常见占位符：%1$s、{name}、{0:F1} 都必须识别，否则会漏报。"""
+    from utils import extract_placeholders
+
+    assert extract_placeholders("%1$s") == {"%1$s"}
+    assert extract_placeholders("%-5.2f") == {"%-5.2f"}
+    assert extract_placeholders("%02d") == {"%02d"}
+    assert extract_placeholders("{playerName}") == {"{playerName}"}
+    assert extract_placeholders("{0:F1}") == {"{0:F1}"}
+    assert extract_placeholders("{ name }") == {"{name}"}
+    # 纯百分号 / 转义的 %% 不是占位符
+    assert extract_placeholders("伤害提升 15%") == set()
+    assert extract_placeholders("%%") == set()
+    assert extract_placeholders("") == set()
+
+
+def test_check_placeholders_flags_missing_named_brace():
+    from utils import check_placeholders
+
+    zh_only, en_only = check_placeholders("你好{playerName}，造成 %1$s 点", "Deals %1$s damage")
+    assert zh_only == ["{playerName}"]
+    assert en_only == []

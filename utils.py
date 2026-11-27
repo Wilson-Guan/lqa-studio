@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.49"
+APP_VER = "1.8.50"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -753,8 +753,11 @@ def extract_placeholders(s):
     if not s:
         return set()
     ph = set()
-    ph.update(re.findall(r"%[-+0-9.]*[sdfc]", s))
-    ph.update(re.findall(r"\{\d+\}", s))
+    # C 风格：%s / %d / %1$s / %-5.2f / %02d
+    ph.update(re.findall(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifxXeEgGc]", s))
+    # 花括号：{0} / {name} / {0:F1} / { name }（内部空白归一到无空格）
+    ph.update(re.sub(r"\s+", "", m)
+              for m in re.findall(r"\{\s*[A-Za-z0-9_]+\s*(?::[^{}]*)?\}", s))
     ph.update(re.findall(r"</?[a-zA-Z][^>]*>", s))
     ph.update(re.findall(r"@[A-Za-z_][A-Za-z0-9_]*", s))
     if "\\n" in s or "\n" in s:
