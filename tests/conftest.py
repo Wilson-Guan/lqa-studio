@@ -1,0 +1,30 @@
+# -*- coding: utf-8 -*-
+"""测试隔离：绝不让用例写进仓库里的真实状态文件。
+
+起因：2026-11-28 这一轮跑测试时，`index.add()` / `add_judgments()` 直接写
+仓库根目录的 `history.db`，一次完整跑下来往真实历史里塞了 236 条指向
+`%TEMP%\pytest-of-…` 的条目和 11560 行判读台账（已备份后清理）。
+术语缓存/本地术语同理。这里统一重定向到每个用例自己的临时目录。
+"""
+import importlib
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolate_state_files(tmp_path, monkeypatch):
+    """把 index / terminology 的落盘路径全部指到 tmp_path。"""
+    index = importlib.import_module("index")
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.setattr(index, "LAST_REPAIR", "")
+
+    try:
+        terminology = importlib.import_module("terminology")
+    except ImportError:      # 某些用例环境可能没有这个模块
+        terminology = None
+    if terminology is not None:
+        monkeypatch.setattr(terminology, "CACHE_PATH", str(tmp_path / "terms_cache.json"))
+        monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(tmp_path / "local_terms.json"))
+        monkeypatch.setattr(terminology, "LAST_LOAD_ERROR", "")
+        monkeypatch.setattr(terminology, "LAST_FETCH_ERROR", "")
+    yield

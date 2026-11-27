@@ -51,3 +51,5 @@ __pycache__/
 !.cindy/memory/*.md
 !.cindy/memory/.cindy-memory-migration-v1.json
 .cindy/memory/MEMORY.md
+*.bak-*
+*.bad-*
