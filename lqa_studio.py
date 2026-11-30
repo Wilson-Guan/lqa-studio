@@ -97,8 +97,12 @@ class Studio:
         self._dirs()
         self._build()
         try:
-            w = int(self.st.get("win_w", 1000))
-            h = int(self.st.get("win_h", 680))
+            w = int(self.st.get("win_w", 1180 if not self.is_lite else 1000))
+            h = int(self.st.get("win_h", 820 if not self.is_lite else 700))
+            if not self.is_lite and h < 720:
+                h = 820   # 旧设置存了偏矮的窗口，Pro 会压没底部按钮
+            if w < 1000:
+                w = 1000
             self.root.geometry("%dx%d" % (w, h))
         except Exception:
             pass
@@ -179,8 +183,9 @@ class Studio:
         if not hasattr(self, "_shot_once"):
             self._shot_once = "--shot-once" in sys.argv
         self.root.title("%s · v%s" % (APP_NAME, APP_VER))
-        self.root.geometry("1000x680")
-        self.root.minsize(900, 620)
+        # Pro 卡片多（判读按钮两行 + OCR 框 + 底部栏），680 高装不下会把底部按钮压没
+        self.root.geometry("1180x820" if not self.is_lite else "1000x700")
+        self.root.minsize(1000, 700 if not self.is_lite else 660)
         self.root.configure(bg=T.bg)
 
         body = tk.Frame(self.root, bg=T.bg)
@@ -301,21 +306,26 @@ class Studio:
         self.cb_delay = ttk.Combobox(row, values=["1", "3", "5", "10"], state="readonly", width=4)
         self.cb_delay.set("3")
         self.cb_delay.pack(side="left")
-        Button(row, t("btn_burst"), "ghost", self._do_burst, width=80).pack(side="left", padx=(12, 0))
+
+        # 第二行：连拍 + 自动开关（一行放不下，拆行避免被卡片裁掉）
+        row2 = tk.Frame(c1.inner, bg=T.surface)
+        row2.pack(fill="x", pady=(8, 0))
+        Button(row2, t("btn_burst"), "ghost", self._do_burst, width=80).pack(side="left")
         self.sw_after = Switch(
-            row, bool(self.st.get("shot_copy_after", True)),
+            row2, bool(self.st.get("shot_copy_after", True)),
             command=lambda v: (self.st.__setitem__("shot_copy_after", v), save_settings(self.st)),
             bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
-        tk.Label(row, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
+        tk.Label(row2, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
-        self.sw_ocr_after = Switch(
-            row, bool(self.st.get("auto_ocr", False)),
-            command=lambda v: (self.st.__setitem__("auto_ocr", v), save_settings(self.st)),
-            bg=T.surface)
-        self.sw_ocr_after.pack(side="left", padx=(16, 6))
-        tk.Label(row, text=t("label_auto_ocr"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+        if not self.is_lite:
+            self.sw_ocr_after = Switch(
+                row2, bool(self.st.get("auto_ocr", False)),
+                command=lambda v: (self.st.__setitem__("auto_ocr", v), save_settings(self.st)),
+                bg=T.surface)
+            self.sw_ocr_after.pack(side="left", padx=(16, 6))
+            tk.Label(row2, text=t("label_auto_ocr"), bg=T.surface, fg=T.dim,
+                     font=(T.f_ui, 9)).pack(side="left")
 
         wrow = tk.Frame(c1.inner, bg=T.surface)
         wrow.pack(fill="x", pady=(8, 0))
@@ -347,8 +357,9 @@ class Studio:
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
         c2.pack(fill="both", expand=True, pady=10)
+        # height 给个很小的自然值：卡片按剩余空间伸缩，不会把下面的画廊/按钮挤掉
         self.shot_prev = tk.Canvas(c2.inner, bg=T.surface2, highlightthickness=0, bd=0,
-                                   cursor="arrow")
+                                   cursor="arrow", height=120)
         self.shot_prev.pack(fill="both", expand=True)
         self.shot_prev.create_text(20, 20, anchor="nw", text=t("ph_shot_empty"),
                                    fill=T.dim2, font=(T.f_ui, 10))
@@ -361,36 +372,41 @@ class Studio:
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
         self.gal_frame.pack(fill="x", pady=(10, 0))
 
+        # Lite 不需要整行判读按钮：复制路径/复制报告并入底部行，省一行高度
+        # Pro 判读按钮太多，拆两行，否则 1000px 宽时右侧按钮被卡片裁掉
         self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
-        self.ocr_bar.pack(fill="x", pady=(10, 0))
         if not self.is_lite:
-            tk.Label(self.ocr_bar, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
-            self.cb_ocr_lang = ttk.Combobox(self.ocr_bar, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
+            self.ocr_bar.pack(fill="x", pady=(10, 0))
+            # 第一行：OCR 引擎 + 判读主操作
+            rowA = tk.Frame(self.ocr_bar, bg=T.surface)
+            rowA.pack(fill="x")
+            tk.Label(rowA, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
+            self.cb_ocr_lang = ttk.Combobox(rowA, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
                                             state="readonly", width=11)
             self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
             self.cb_ocr_lang.pack(side="left")
             self.cb_ocr_lang.bind("<<ComboboxSelected>>",
                                   lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
-            Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left", padx=(8, 0))
-            Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_copy_report"), "ghost", self._copy_shot_report,
-               width=110, height=30).pack(side="left", padx=8)
-        if not self.is_lite:
-            Button(self.ocr_bar, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=8)
-            self.btn_ann_mode = Button(self.ocr_bar, t("btn_annotate_mode"), "ghost",
-                                       self._toggle_annotate_mode, width=96, height=30)
-            self.btn_ann_mode.pack(side="left", padx=8)
-            Button(self.ocr_bar, t("btn_export_match"), "ghost", self._export_match_csv,
-                   width=104, height=30).pack(side="left", padx=8)
-            Button(self.ocr_bar, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=104, height=30).pack(side="left", padx=8)
-            Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
-            Button(self.ocr_bar, t("btn_diff"), "ghost", self._do_diff, width=76, height=30).pack(side="left", padx=8)
+            Button(rowA, t("btn_ocr"), "ghost", self._do_ocr, width=92, height=30).pack(side="left", padx=(8, 0))
+            Button(rowA, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=100, height=30).pack(side="left", padx=8)
+            Button(rowA, t("btn_full_check"), "primary", self._do_full_check, width=92, height=30).pack(side="left", padx=8)
+            # 第二行：复制 / 标注 / 导出 / 对比
+            rowB = tk.Frame(self.ocr_bar, bg=T.surface)
+            rowB.pack(fill="x", pady=(6, 0))
+            Button(rowB, t("btn_copy_path"), "ghost", self._copy_shot_path, width=88, height=30).pack(side="left")
+            Button(rowB, t("btn_copy_report"), "ghost", self._copy_shot_report, width=92, height=30).pack(side="left", padx=6)
+            Button(rowB, t("btn_annotate"), "ghost", self._do_annotate, width=88, height=30).pack(side="left", padx=6)
+            self.btn_ann_mode = Button(rowB, t("btn_annotate_mode"), "ghost",
+                                       self._toggle_annotate_mode, width=88, height=30)
+            self.btn_ann_mode.pack(side="left", padx=6)
+            Button(rowB, t("btn_export_match"), "ghost", self._export_match_csv, width=96, height=30).pack(side="left", padx=6)
+            Button(rowB, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=96, height=30).pack(side="left", padx=6)
+            Button(rowB, t("btn_diff"), "ghost", self._do_diff, width=70, height=30).pack(side="left", padx=6)
 
         if not self.is_lite:
             self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
-                                   font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
-            self.txt_ocr.pack(fill="x", pady=(10, 0))
+                                   font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=3)
+            self.txt_ocr.pack(fill="x", pady=(8, 0))
             self.txt_ocr.configure(state="disabled")
             self._placeholder(self.txt_ocr, t("ph_ocr"))
 
@@ -403,10 +419,16 @@ class Studio:
         tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
-        Button(foot, t("btn_push_feishu"), "ghost", self._push_to_feishu, width=88, height=32).pack(side="right", padx=4)
-        Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=88, height=32).pack(side="right", padx=4)
+        Button(foot, t("btn_push_feishu"), "ghost", self._push_to_feishu, width=80, height=32).pack(side="right", padx=3)
+        Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=80, height=32).pack(side="right", padx=3)
         Button(foot, t("btn_open_dir"), "ghost", lambda: open_path(self.out_shot),
                width=104, icon=I_FOLDER, height=32).pack(side="right")
+        if self.is_lite:
+            # Lite：判读行整行省掉，两个常用按钮放这里
+            Button(foot, t("btn_copy_report"), "ghost", self._copy_shot_report,
+                   width=80, height=32).pack(side="right", padx=4)
+            Button(foot, t("btn_copy_path"), "ghost", self._copy_shot_path,
+                   width=86, height=32).pack(side="right", padx=4)
         self._refresh_windows()
 
     # ---------- 录音页 ----------
@@ -2692,7 +2714,7 @@ class Studio:
         # 但先指好当前截图，否则「存完自动 OCR」会去读上一张
         self._gal_cur = path
         self.root.after(150, self._load_gallery)
-        base_text = "%s · %dx%d" % (os.path.basename(path), img.size[0], img.size[1])
+        base_text = ("%s" % shorten(os.path.basename(path), 30)) if self.is_lite else             ("%s · %dx%d" % (shorten(os.path.basename(path), 26), img.size[0], img.size[1]))
         self.lb_shot.configure(text=base_text)
         try:
             want_copy = bool(self.sw_after.get())
@@ -2710,7 +2732,7 @@ class Studio:
                     pass
             self.root.after(80, _copy)
         self.toast.show(t("msg_saved") % os.path.basename(path), "ok")
-        if self.sw_ocr_after.get():
+        if getattr(self, "sw_ocr_after", None) is not None and self.sw_ocr_after.get():
             # 截图页开关：存完自动做一次 OCR，省掉再点一次按钮
             # 60ms 内用户可能已经点了别的画廊图片：把这张钉死在闭包里
             self.root.after(60, lambda p=path: self._do_ocr(p))
@@ -2749,7 +2771,7 @@ class Studio:
 
         files.sort(key=_order, reverse=True)
         self._gal_all = [p for _, p in files]
-        limit = getattr(self, "_gal_limit", 12)
+        limit = self._gal_page_size()
         files = files[:limit]
         for w in self.gal_frame.winfo_children():
             w.destroy()
@@ -2786,8 +2808,21 @@ class Studio:
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
 
+    def _gal_page_size(self):
+        """每页缩略图数：按卡片实际宽度算，留出「更多」按钮的位置。"""
+        try:
+            avail = self.gal_frame.winfo_width()
+            if not avail or avail < 300:
+                # 窗口还没布局完（首次加载常见）：先用默认值，布局完成后的刷新会修正
+                return 12
+            per = 72 + 6  # 缩略图 + padding
+            n = max(3, int((avail - 46) // per))
+            return min(n, 24)
+        except Exception:
+            return 12
+
     def _more_gallery(self):
-        self._gal_limit = getattr(self, "_gal_limit", 12) + 12
+        self._gal_limit = getattr(self, "_gal_limit", self._gal_page_size()) + self._gal_page_size()
         self._load_gallery()
 
     def _gal_menu(self, e, path):
@@ -2841,12 +2876,12 @@ class Studio:
             self.shot_prev.delete("all")
             self.shot_prev.create_image(0, 0, anchor="nw", image=self._gal_big)
             note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
-            self.lb_shot.configure(
-                text="%s · %dx%d%s" % (os.path.basename(path), orig_w, orig_h, note))
+            label = ("%s%s" % (shorten(os.path.basename(path), 30), note)) if self.is_lite else                 ("%s · %dx%d%s" % (shorten(os.path.basename(path), 26), orig_w, orig_h, note))
+            self.lb_shot.configure(text=label)
         except Exception as e:
             self.shot_prev.delete("all")
             self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
-            self.lb_shot.configure(text=os.path.basename(path))
+            self.lb_shot.configure(text=shorten(os.path.basename(path), 26))
 
     def _push_to_feishu(self):
         row = self.var_feishu_row.get().strip()
@@ -4649,7 +4684,8 @@ class Studio:
         except Exception:
             pass
         try:
-            self.st["auto_ocr"] = bool(self.sw_ocr_after.get())
+            if getattr(self, "sw_ocr_after", None) is not None:
+                self.st["auto_ocr"] = bool(self.sw_ocr_after.get())
         except Exception:
             pass
         self.st["keep_raw_video"] = self.sw_keep_raw.get()
@@ -4841,8 +4877,8 @@ def main():
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
     if "--lite" in sys.argv:
+        # 只影响本次运行，不写设置（否则跑一次 --lite 就永久变 Lite）
         _st["mode"] = "lite"
-        save_settings(_st)
     set_lang(_st.get("ui_lang", "zh"))
     if not claim_single_instance("LQAStudio"):
         # 两个实例会抢热键、互相覆盖 settings.json，直接提醒并退出

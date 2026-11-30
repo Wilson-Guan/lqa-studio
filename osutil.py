@@ -192,7 +192,18 @@ def foreground_window_title():
 
 
 def enum_windows():
-    """枚举可见窗口 [(标题, (x, y, w, h))]，过滤最小化和过小窗口。"""
+    """枚举可见窗口 [(标题, (x, y, w, h))]，过滤最小化、过小和系统覆盖层窗口。"""
+    # 系统覆盖层/悬浮窗：选它会截到透明层而不是真窗口
+    _SKIP_WORDS = ("overlay", "default", "progman", "workerw", "shell_traywnd",
+                   "nvoglv", "msctfime", "tooltips_class32",
+                   "text input application", "输入法", "ime window")
+
+    def _is_noise(title):
+        low = (title or "").lower()
+        if not low or len(low) < 2:
+            return True
+        return any(wd in low for wd in _SKIP_WORDS)
+
     if IS_WIN:
         try:
             import win32gui
@@ -202,13 +213,22 @@ def enum_windows():
                 if not win32gui.IsWindowVisible(hwnd):
                     return
                 title = win32gui.GetWindowText(hwnd)
-                if not title or len(title) < 2:
+                if _is_noise(title):
                     return
+                # 工具窗口/无激活窗口通常是悬浮层，不当截图目标
+                try:
+                    ex = win32gui.GetWindowLong(hwnd, -20)  # GWL_EXSTYLE
+                    if ex & 0x00000080:  # WS_EX_TOOLWINDOW
+                        return
+                    if ex & 0x00080000:  # WS_EX_LAYERED（透明覆盖层常见）
+                        return
+                except Exception:
+                    pass
                 x1, y1, x2, y2 = win32gui.GetWindowRect(hwnd)
                 w, h = x2 - x1, y2 - y1
                 if x1 <= -32000 or y1 <= -32000:
                     return
-                if w < 60 or h < 40:
+                if w < 120 or h < 80:
                     return
                 out.append((title, (x1, y1, w, h)))
 
@@ -226,7 +246,7 @@ def enum_windows():
         wins = Quartz.CGWindowListCopyWindowInfo(opts, Quartz.kCGNullWindowID)
         for w in wins:
             name = w.get(Quartz.kCGWindowName, "") or ""
-            if len(name) < 2:
+            if _is_noise(name):
                 continue
             b = w.get(Quartz.kCGWindowBounds, {})
             x = int(b.get("X", 0) * scale)
