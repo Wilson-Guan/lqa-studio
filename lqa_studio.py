@@ -70,6 +70,12 @@ class Studio:
         self.root = root
         self.st = load_settings()
         self.is_lite = self.st.get("mode", "pro") == "lite"
+        if not self.is_lite:
+            try:
+                import terminology  # noqa: F401
+            except ImportError:
+                # Lite 包裁剪了 terminology（判读核心），自动强制极速版
+                self.is_lite = True
         self._settings_repaired = list(getattr(utils_mod, "LAST_REPAIRS", []))
         set_lang(self.st.get("ui_lang", "zh"))
         T.apply(self.st.get("theme", "dark"))
