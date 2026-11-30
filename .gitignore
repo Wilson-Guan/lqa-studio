@@ -53,3 +53,6 @@ __pycache__/
 .cindy/memory/MEMORY.md
 *.bak-*
 *.bad-*
+
+# Cindy: version core MEMORY.md in project Git
+!.cindy/memory/MEMORY.md

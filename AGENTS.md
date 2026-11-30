@@ -23,5 +23,5 @@ For your own configuration, read `.cindy/settings/README.md`.
 <!-- project-memory -->
 ## Project memory
 
-Durable preferences and decisions are ordinary Markdown files in `.cindy/memory/`. When a question depends on past preferences, decisions or ongoing work, search that directory and read only the relevant records. Its `MEMORY.md` is an optional on-demand index, not startup context. Before saving or maintaining memories, read `.cindy/memory/README.md`. Use your native file/search tools; no application-specific memory tool is required.
+Durable memory lives in `.cindy/memory/` as plain Markdown files (use your native file tools). Keep `MEMORY.md` concise (under ~2 KB): it is loaded at session start for key preferences, hard corrections, and brief pointers to topic notes. Put detailed background or project notes in separate `.md` files beside it—update existing notes before creating duplicates, and skip logs or transient progress.
 <!-- /project-memory -->
