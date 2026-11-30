@@ -69,6 +69,7 @@ class Studio:
     def __init__(self, root):
         self.root = root
         self.st = load_settings()
+        self.is_lite = self.st.get("mode", "pro") == "lite"
         self._settings_repaired = list(getattr(utils_mod, "LAST_REPAIRS", []))
         set_lang(self.st.get("ui_lang", "zh"))
         T.apply(self.st.get("theme", "dark"))
@@ -96,7 +97,7 @@ class Studio:
         except Exception:
             pass
         self.root.after(80, self._pump)
-        self.select(self.st.get("last_page", "shot"))
+        self.select(self.st.get("last_page", "shot") if not self.is_lite else "shot")
         try:
             threading.Thread(target=run_global_hotkeys,
                              args=(lambda i: self.q.put(("hotkey", i)),
@@ -201,6 +202,8 @@ class Studio:
                                  ("screen", I_VIDEO, t("nav_screen")), ("text", I_DOC, t("nav_text")),
                                  ("lang", I_SEARCH, t("nav_lang")),
                                  ("history", I_HISTORY, t("nav_history"))):
+            if self.is_lite and key == "lang":
+                continue  # Lite 模式隐藏语言包判读页
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
             item.pack(padx=16, pady=2)
             self.nav[key] = item
@@ -248,7 +251,8 @@ class Studio:
         self._load_audio_list()
         self._page_screen()
         self._page_text()
-        self._page_lang()
+        if not self.is_lite:
+            self._page_lang()
         self._page_history()
         self._page_settings()
         self._page_about()
@@ -353,33 +357,36 @@ class Studio:
 
         self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
         self.ocr_bar.pack(fill="x", pady=(10, 0))
-        tk.Label(self.ocr_bar, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
-        self.cb_ocr_lang = ttk.Combobox(self.ocr_bar, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
-                                        state="readonly", width=11)
-        self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
-        self.cb_ocr_lang.pack(side="left")
-        self.cb_ocr_lang.bind("<<ComboboxSelected>>",
-                              lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
-        Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left", padx=(8, 0))
-        Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
+        if not self.is_lite:
+            tk.Label(self.ocr_bar, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
+            self.cb_ocr_lang = ttk.Combobox(self.ocr_bar, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
+                                            state="readonly", width=11)
+            self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
+            self.cb_ocr_lang.pack(side="left")
+            self.cb_ocr_lang.bind("<<ComboboxSelected>>",
+                                  lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
+            Button(self.ocr_bar, t("btn_ocr"), "ghost", self._do_ocr, width=96, height=30).pack(side="left", padx=(8, 0))
+            Button(self.ocr_bar, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=104, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_path"), "ghost", self._copy_shot_path, width=96, height=30).pack(side="left", padx=8)
         Button(self.ocr_bar, t("btn_copy_report"), "ghost", self._copy_shot_report,
                width=110, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=8)
-        self.btn_ann_mode = Button(self.ocr_bar, t("btn_annotate_mode"), "ghost",
-                                   self._toggle_annotate_mode, width=96, height=30)
-        self.btn_ann_mode.pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_export_match"), "ghost", self._export_match_csv,
-               width=104, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=104, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
-        Button(self.ocr_bar, t("btn_diff"), "ghost", self._do_diff, width=76, height=30).pack(side="left", padx=8)
+        if not self.is_lite:
+            Button(self.ocr_bar, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=8)
+            self.btn_ann_mode = Button(self.ocr_bar, t("btn_annotate_mode"), "ghost",
+                                       self._toggle_annotate_mode, width=96, height=30)
+            self.btn_ann_mode.pack(side="left", padx=8)
+            Button(self.ocr_bar, t("btn_export_match"), "ghost", self._export_match_csv,
+                   width=104, height=30).pack(side="left", padx=8)
+            Button(self.ocr_bar, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=104, height=30).pack(side="left", padx=8)
+            Button(self.ocr_bar, t("btn_full_check"), "primary", self._do_full_check, width=96, height=30).pack(side="left", padx=8)
+            Button(self.ocr_bar, t("btn_diff"), "ghost", self._do_diff, width=76, height=30).pack(side="left", padx=8)
 
-        self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
-                               font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
-        self.txt_ocr.pack(fill="x", pady=(10, 0))
-        self.txt_ocr.configure(state="disabled")
-        self._placeholder(self.txt_ocr, t("ph_ocr"))
+        if not self.is_lite:
+            self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
+                                   font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=5)
+            self.txt_ocr.pack(fill="x", pady=(10, 0))
+            self.txt_ocr.configure(state="disabled")
+            self._placeholder(self.txt_ocr, t("ph_ocr"))
 
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
@@ -842,10 +849,11 @@ class Studio:
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
         Button(foot, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
-               width=104, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_export_match"), "ghost", self._export_match_csv,
-               width=104, height=32).pack(side="right", padx=(0, 8))
+        if not self.is_lite:
+            Button(foot, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
+                   width=104, height=32).pack(side="right", padx=(0, 8))
+            Button(foot, t("btn_export_match"), "ghost", self._export_match_csv,
+                   width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_update"), "ghost", self._export_lang_update_csv,
                width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
@@ -1774,45 +1782,46 @@ class Studio:
         tk.Label(r5, text=t("hint_seg_sens"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
-        r6 = tk.Frame(c1.inner, bg=T.surface)
-        r6.pack(fill="x", pady=3)
-        self.sw_diarize = Switch(r6, self.st.get("diarize", False), bg=T.surface)
-        self.sw_diarize.pack(side="left")
-        tk.Label(r6, text=t("label_diarize"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
-        self.var_hf_token = tk.StringVar(value=self.st.get("hf_token", ""))
-        tk.Entry(r6, textvariable=self.var_hf_token, width=30, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
-        tk.Label(r6, text=t("hint_diarize"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+        if not self.is_lite:
+            r6 = tk.Frame(c1.inner, bg=T.surface)
+            r6.pack(fill="x", pady=3)
+            self.sw_diarize = Switch(r6, self.st.get("diarize", False), bg=T.surface)
+            self.sw_diarize.pack(side="left")
+            tk.Label(r6, text=t("label_diarize"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+            self.var_hf_token = tk.StringVar(value=self.st.get("hf_token", ""))
+            tk.Entry(r6, textvariable=self.var_hf_token, width=30, bg=T.surface2, fg=T.text,
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
+            tk.Label(r6, text=t("hint_diarize"), bg=T.surface, fg=T.dim2,
+                     font=(T.f_ui, 8)).pack(side="left", padx=8)
 
-        r7 = tk.Frame(c1.inner, bg=T.surface)
-        r7.pack(fill="x", pady=3)
-        self.sw_llm = Switch(r7, self.st.get("llm_judge", False), bg=T.surface)
-        self.sw_llm.pack(side="left")
-        tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
-        self.cb_llm_backend = ttk.Combobox(r7, values=["ollama", "openai"], state="readonly", width=7)
-        self.cb_llm_backend.set(self.st.get("llm_backend", "ollama"))
-        self.cb_llm_backend.pack(side="left", padx=6)
-        self.var_llm_model = tk.StringVar(value=self.st.get("llm_model", "qwen3.5:4b"))
-        tk.Entry(r7, textvariable=self.var_llm_model, width=16, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
+            r7 = tk.Frame(c1.inner, bg=T.surface)
+            r7.pack(fill="x", pady=3)
+            self.sw_llm = Switch(r7, self.st.get("llm_judge", False), bg=T.surface)
+            self.sw_llm.pack(side="left")
+            tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+            self.cb_llm_backend = ttk.Combobox(r7, values=["ollama", "openai"], state="readonly", width=7)
+            self.cb_llm_backend.set(self.st.get("llm_backend", "ollama"))
+            self.cb_llm_backend.pack(side="left", padx=6)
+            self.var_llm_model = tk.StringVar(value=self.st.get("llm_model", "qwen3.5:4b"))
+            tk.Entry(r7, textvariable=self.var_llm_model, width=16, bg=T.surface2, fg=T.text,
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
 
-        r8 = tk.Frame(c1.inner, bg=T.surface)
-        r8.pack(fill="x", pady=3)
-        tk.Label(r8, text=t("label_llm_ep"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
-        self.var_llm_ep = tk.StringVar(value=self.st.get("llm_endpoint", "http://localhost:11434"))
-        tk.Entry(r8, textvariable=self.var_llm_ep, width=30, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
-        self.var_llm_key = tk.StringVar(value=self.st.get("llm_api_key", ""))
-        tk.Entry(r8, textvariable=self.var_llm_key, width=22, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
-        tk.Label(r8, text=t("label_llm_key"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=4)
+            r8 = tk.Frame(c1.inner, bg=T.surface)
+            r8.pack(fill="x", pady=3)
+            tk.Label(r8, text=t("label_llm_ep"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+                     font=(T.f_ui, 9)).pack(side="left")
+            self.var_llm_ep = tk.StringVar(value=self.st.get("llm_endpoint", "http://localhost:11434"))
+            tk.Entry(r8, textvariable=self.var_llm_ep, width=30, bg=T.surface2, fg=T.text,
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
+            self.var_llm_key = tk.StringVar(value=self.st.get("llm_api_key", ""))
+            tk.Entry(r8, textvariable=self.var_llm_key, width=22, bg=T.surface2, fg=T.text,
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
+            tk.Label(r8, text=t("label_llm_key"), bg=T.surface, fg=T.dim2,
+                     font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
@@ -1846,6 +1855,16 @@ class Studio:
                                            SCALE_LABELS["auto"]))
         self.cb_scale.pack(side="left", padx=8)
         tk.Label(r_scale, text=tr("高分屏字太小就调大，立即生效"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+
+        r_mode = tk.Frame(c_ui.inner, bg=T.surface)
+        r_mode.pack(fill="x", pady=3)
+        tk.Label(r_mode, text=t("label_mode"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_mode = ttk.Combobox(r_mode, values=[t("mode_pro"), t("mode_lite")], state="readonly", width=14)
+        self.cb_mode.set(t("mode_lite") if self.is_lite else t("mode_pro"))
+        self.cb_mode.pack(side="left", padx=8)
+        tk.Label(r_mode, text=t("hint_mode"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
@@ -1882,14 +1901,15 @@ class Studio:
                                    bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
         self.lb_txt_out.pack(side="left", padx=8)
         Button(r_txt_out, t("btn_pick_watch"), "ghost", self.pick_txt_out, width=76, height=26).pack(side="right")
-        r_db = tk.Frame(c2.inner, bg=T.surface)
-        r_db.pack(fill="x", pady=(8, 0))
-        tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
-        self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
-                                  bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
-        self.lb_langdb.pack(side="left", padx=8)
-        Button(r_db, t("btn_pick_langdb"), "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
+        if not self.is_lite:
+            r_db = tk.Frame(c2.inner, bg=T.surface)
+            r_db.pack(fill="x", pady=(8, 0))
+            tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+                     font=(T.f_ui, 9)).pack(side="left")
+            self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
+                                      bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+            self.lb_langdb.pack(side="left", padx=8)
+            Button(r_db, t("btn_pick_langdb"), "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
 
         c2b = Card(p, t("card_screen"))
         c2b.pack(fill="x", pady=10)
@@ -4497,8 +4517,11 @@ class Studio:
         return bool(self.video or (self.cap and self.cap.capturing) or self._trans_busy)
 
     def _rebuild_ui(self):
-        """重建全部界面。tk 控件的颜色与字号在创建时就定死了，换主题/语言/缩放只能重建。"""
+        """重建全部界面。tk 控件的颜色与字号在创建时就定死了，换主题/语言/缩放/模式只能重建。"""
         cur = self.cur or "shot"
+        self.is_lite = self.st.get("mode", "pro") == "lite"
+        if self.is_lite and cur == "lang":
+            cur = "shot"
         try:
             w, h = self.root.winfo_width(), self.root.winfo_height()
         except Exception:
@@ -4650,9 +4673,11 @@ class Studio:
         old_lang = self.st.get("ui_lang", "zh")
         old_theme = self.st.get("theme", "dark")
         old_scale = self.st.get("ui_scale", "auto")
+        old_mode = self.st.get("mode", "pro")
         self.st["ui_lang"] = self.cb_ui_lang.get()
         self.st["theme"] = self.cb_theme.get()
         self.st["ui_scale"] = SCALE_VALUES.get(self.cb_scale.get(), "auto")
+        self.st["mode"] = "lite" if self.cb_mode.get() == t("mode_lite") else "pro"
         set_lang(self.st["ui_lang"])
         ok_saved = save_settings(self.st)
         self._dirs()
@@ -4666,7 +4691,7 @@ class Studio:
         except Exception:
             pass
         if (self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme
-                or self.st["ui_scale"] != old_scale):
+                or self.st["ui_scale"] != old_scale or self.st["mode"] != old_mode):
             if self._task_busy():
                 self.toast.show(t("msg_visual_restart"), "warn")
             else:
@@ -4809,6 +4834,9 @@ def _install_crash_log(root):
 def main():
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
+    if "--lite" in sys.argv:
+        _st["mode"] = "lite"
+        save_settings(_st)
     set_lang(_st.get("ui_lang", "zh"))
     if not claim_single_instance("LQAStudio"):
         # 两个实例会抢热键、互相覆盖 settings.json，直接提醒并退出
