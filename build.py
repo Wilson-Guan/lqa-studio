@@ -22,13 +22,14 @@ def main(skip_tests=False, lite=False):
         if run_tests() != 0:
             print("测试未通过，已中止打包（确认无误可加 --skip-tests）")
             return 1
-    for d in ("build", "dist"):
+    for d in ("build",):
         shutil.rmtree(d, ignore_errors=True)
+    name = "LQA Studio Lite" if lite else "LQA Studio"
+    shutil.rmtree(os.path.join("dist", name), ignore_errors=True)
     for f in ("LQA Studio.spec", "LQA Studio Lite.spec"):
         if os.path.exists(f):
             os.remove(f)
 
-    name = "LQA Studio Lite" if lite else "LQA Studio"
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--windowed",
