@@ -1032,6 +1032,9 @@ def test_batch_push_guards_and_reports_failures(monkeypatch, tmp_path):
     app, root = _batch_app(monkeypatch)
     L = __import__("lqa_studio")
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    app.st["feishu_token"] = "tok"
+    app.st["feishu_sheet"] = "sheet"
+    app.st["feishu_col"] = "I"
 
     shots = []
     for name in ("a.png", "b.png"):
@@ -1564,6 +1567,12 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     """自检/全量扫描/格式检查都是几十秒的任务，连点不能再跑一遍。"""
     import threading as _th
     app, root = _batch_app(monkeypatch)
+    # 让 worker 不自动 finish：finish 时机由测试用 _finish_job 手动控制，
+    # 否则 CI 无 langpack_db 时 _scan_worker 秒退触发 finally _finish_job，产生竞态
+    import types
+    monkeypatch.setattr(app, "_self_check_worker", types.MethodType(lambda self: None, app))
+    monkeypatch.setattr(app, "_scan_worker", types.MethodType(lambda self: None, app))
+    monkeypatch.setattr(app, "_ph_worker", types.MethodType(lambda self, db: None, app))
 
     spawned = []
     real_thread = _th.Thread
