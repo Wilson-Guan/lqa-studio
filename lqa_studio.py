@@ -873,6 +873,10 @@ class Studio:
         Button(row, t("btn_transcribe"), "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(row, t("btn_browse"), "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
         Button(row, t("btn_batch_transcribe"), "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
+        self.btn_resume = Button(row, t("btn_resume_batch"), "ghost", self._resume_batch,
+                                 width=84)
+        self.btn_resume.pack(side="left", padx=(8, 0))
+        self.btn_resume.configure_state("disabled")
         Button(row, t("btn_stop_transcribe"), "ghost", self.stop_transcribe, width=76).pack(side="left", padx=(8, 0))
 
         self.lb_hint = tk.Label(c1.inner,
@@ -2599,6 +2603,12 @@ class Studio:
             self._match_results = val
         elif kind == "quotes_done":
             self._quote_results = val
+        elif kind == "batch_pending":
+            try:
+                self.btn_resume.configure_state("normal")
+                self.toast.show(t("msg_batch_pending") % val, "warn")
+            except Exception:
+                pass
         elif kind == "term_done":
             self._term_results = val
         elif kind == "root_size":
@@ -4000,9 +4010,31 @@ class Studio:
                 self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
                 if total > 1:
                     self._batch_summary(files)
+            # 记下没跑完的，界面可一键续跑（取消 / 失败都算）
+            remaining = [f for f in files
+                         if not os.path.exists(os.path.splitext(f)[0] + ".txt")]
+            self._batch_pending = remaining if (cancelled or failed) else []
+            if self._batch_pending:
+                self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))
         finally:
             self._trans_busy = False
+
+    def _resume_batch(self):
+        """续跑上次没转完的文件（已有 txt 的会被 worker 自动跳过）。"""
+        files = list(getattr(self, "_batch_pending", []) or [])
+        files = [f for f in files if os.path.exists(f)]
+        if not files:
+            self.toast.show(t("msg_batch_nothing_pending"), "warn")
+            return
+        if not self._claim_transcribe():
+            return
+        self.txt_t.configure(state="normal")
+        self.txt_t.delete("1.0", "end")
+        self.txt_t.configure(state="disabled", fg=T.text)
+        self.txt_t._ph = False
+        self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
+        threading.Thread(target=self._batch_transcribe_worker, args=(files,), daemon=True).start()
 
     def _batch_summary(self, files):
         try:
