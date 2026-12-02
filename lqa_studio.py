@@ -2053,19 +2053,24 @@ class Studio:
 
         c0 = Card(p, t("card_features"))
         c0.pack(fill="x", pady=(10, 0))
-        for k, v in ((t("nav_shot"), t("feat_shot")),
-                     (t("nav_audio"), t("feat_audio")),
-                     (t("nav_screen"), t("feat_screen")),
-                     (t("nav_text"), t("feat_text")),
-                     (t("nav_lang"), t("feat_lang")),
-                     (t("nav_history"), t("feat_history")),
-                     ("LQA Studio", t("feat_global"))):
+        feats = [(t("nav_shot"), t("feat_shot")),
+                 (t("nav_audio"), t("feat_audio")),
+                 (t("nav_screen"), t("feat_screen")),
+                 (t("nav_text"), t("feat_text"))]
+        if not self.is_lite:
+            feats.append((t("nav_lang"), t("feat_lang")))
+        feats += [(t("nav_history"), t("feat_history")),
+                  ("LQA Studio", t("feat_global_lite") if self.is_lite else t("feat_global"))]
+        for k, v in feats:
             row = tk.Frame(c0.inner, bg=T.surface)
             row.pack(fill="x", pady=1)
             tk.Label(row, text=k, width=10, anchor="w", bg=T.surface, fg=T.accent,
                      font=(T.f_ui, 9)).pack(side="left", anchor="n")
             tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9),
                      wraplength=560, justify="left").pack(side="left", anchor="w")
+        if self.is_lite:
+            tk.Label(c0.inner, text=t("hint_lite_upgrade"), bg=T.surface, fg=T.dim2,
+                     font=(T.f_ui, 8), wraplength=600, justify="left").pack(anchor="w", pady=(6, 0))
 
         clic = Card(p, t("card_license"))
         clic.pack(fill="x", pady=(10, 0))

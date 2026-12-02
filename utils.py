@@ -753,13 +753,15 @@ def self_check_report(st, out_dirs=None):
         except Exception as e:
             note = "（无法创建：%s）" % e
     add("输出目录", shorten(root, 48) + note)
+    lite = st.get("mode") == "lite"
     db = st.get("langpack_db") or ""
-    if not db:
-        add("语言包库", "未配置")
-    elif not os.path.exists(db):
-        add("语言包库", "不存在：%s" % shorten(db, 48))
-    else:
-        add("语言包库", shorten(db, 48))
+    if not lite:
+        if not db:
+            add("语言包库", "未配置")
+        elif not os.path.exists(db):
+            add("语言包库", "不存在：%s" % shorten(db, 48))
+        else:
+            add("语言包库", shorten(db, 48))
     try:
         os.makedirs(root, exist_ok=True)
         probe = os.path.join(root, ".lqa_write_probe")
@@ -771,7 +773,7 @@ def self_check_report(st, out_dirs=None):
         add("输出可写", "否：%s" % e)
     free = disk_free(root)
     add("磁盘剩余", human_size(free) if free is not None else "未知")
-    if db and os.path.exists(db):
+    if db and os.path.exists(db) and not lite:
         try:
             import sqlite3
             con = sqlite3.connect(db)
@@ -812,15 +814,20 @@ def self_check_report(st, out_dirs=None):
             st.get("video_res") or "-", st.get("video_w"), st.get("video_h"),
             st.get("fps"), st.get("video_quality"),
             "开" if st.get("video_audio") else "关"))
-        add("  自动", "自动 OCR %s / 存后复制 %s / 监听目录 %s" % (
-            "开" if st.get("auto_ocr") else "关",
-            "开" if st.get("shot_copy_after", True) else "关",
-            shorten(st.get("watch_dir") or "", 36) or "未设"))
-        add("  LLM", "%s %s 判读 %s key %s" % (
-            st.get("llm_backend"), st.get("llm_model"),
-            "开" if st.get("llm_judge") else "关", _mask(st.get("llm_api_key"))))
-        add("  密钥", "飞书 %s / HF %s" % (
-            _mask(tok), _mask(st.get("hf_token"))))
+        if lite:
+            add("  自动", "存后复制 %s" % (
+                "开" if st.get("shot_copy_after", True) else "关"))
+            add("  密钥", "飞书 %s" % _mask(tok))
+        else:
+            add("  自动", "自动 OCR %s / 存后复制 %s / 监听目录 %s" % (
+                "开" if st.get("auto_ocr") else "关",
+                "开" if st.get("shot_copy_after", True) else "关",
+                shorten(st.get("watch_dir") or "", 36) or "未设"))
+            add("  LLM", "%s %s 判读 %s key %s" % (
+                st.get("llm_backend"), st.get("llm_model"),
+                "开" if st.get("llm_judge") else "关", _mask(st.get("llm_api_key"))))
+            add("  密钥", "飞书 %s / HF %s" % (
+                _mask(tok), _mask(st.get("hf_token"))))
     except Exception as e:
         add("关键设置", "读取失败：%s" % e)
     if cli:
@@ -853,7 +860,9 @@ def self_check_report(st, out_dirs=None):
     except Exception:
         pass
 
-    # LLM 判读（本地 ollama）
+    # LLM 判读（本地 ollama）：Lite 不含判读功能，跳过免得误导
+    if lite:
+        return lines
     try:
         import json as _json
         import urllib.request
