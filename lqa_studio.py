@@ -532,6 +532,8 @@ class Studio:
                width=104, height=32, icon=I_FOLDER).pack(side="right")
         Button(foot, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_a),
+               width=90, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
@@ -904,6 +906,8 @@ class Studio:
         Button(foot, t("btn_export_update"), "ghost", self._export_lang_update_csv,
                width=104, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
+               width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_open_txt_dir"), "ghost", self._open_txt_dir, width=118,
                height=32, icon=I_FOLDER).pack(side="right", padx=(0, 8))
@@ -2693,6 +2697,29 @@ class Studio:
             open_path(p)
         else:
             self.toast.show(tr("还没有转写结果 txt"), "warn")
+
+    def _save_as(self, widget):
+        """把转写结果另存到指定位置（默认文件名带时间戳）。"""
+        try:
+            text = widget.get("1.0", "end").strip()
+        except Exception:
+            text = ""
+        if not text or getattr(widget, "_ph", False):
+            self.toast.show(tr("还没有转写结果 txt"), "warn")
+            return
+        init = "transcript_%s.txt" % time.strftime("%Y%m%d_%H%M%S")
+        path = filedialog.asksaveasfilename(
+            defaultextension=".txt", initialfile=init,
+            filetypes=[("Text", "*.txt"), ("全部", "*.*")], title=t("btn_save_as"))
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+            self._last_txt = path
+            self.toast.show(t("msg_saved_at") % path, "ok")
+        except Exception as e:
+            self.toast.show(t("msg_txt_save_fail") % (shorten(path, 30), e), "err")
 
     def _open_txt_dir(self):
         p = getattr(self, "_last_txt", None)
