@@ -1760,3 +1760,48 @@ def test_lite_self_check_skips_judgment_rows(monkeypatch):
     st["mode"] = "pro"
     pro = "\n".join(U.self_check_report(st))
     assert "LLM 判读" in pro, "Pro 自检应保留 LLM 检查"
+
+
+def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path):
+    """批量转写取消/失败后，未完成清单要留着，供「续跑」使用。"""
+    app, root = _batch_app(monkeypatch)
+    try:
+        files = []
+        for name in ("ok.wav", "bad.wav"):
+            f = tmp_path / name
+            f.write_bytes(b"x")
+            files.append(str(f))
+            # ok.wav 已经有 txt（跳过），bad.wav 没有
+            if name == "ok.wav":
+                (tmp_path / "ok.txt").write_text("done", encoding="utf-8")
+
+        monkeypatch.setattr(app, "_transcribe", lambda p, s, **k: False)  # 全部失败
+        monkeypatch.setattr(app, "_batch_summary", lambda fs: None)
+        app._batch_transcribe_worker(files)
+
+        pending = getattr(app, "_batch_pending", None)
+        assert pending is not None, "应记录未完成清单"
+        assert all(not os.path.exists(os.path.splitext(f)[0] + ".txt") for f in pending)
+    finally:
+        root.destroy()
+
+
+def test_resume_batch_without_pending_is_safe(monkeypatch):
+    """没有待续跑时点「续跑」不能开线程、不能崩。"""
+    app, root = _batch_app(monkeypatch)
+    try:
+        app._batch_pending = []
+        spawned = []
+        import threading as _th
+        real = _th.Thread
+
+        class Rec(_th.Thread):
+            def __init__(self, *a, **k):
+                spawned.append(k.get("target"))
+                super().__init__(*a, **k)
+
+        monkeypatch.setattr(_th, "Thread", Rec)
+        app._resume_batch()
+        assert spawned == [], "没有待续跑不该起线程"
+    finally:
+        root.destroy()

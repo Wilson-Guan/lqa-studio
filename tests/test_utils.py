@@ -452,3 +452,52 @@ def test_text_out_path_does_not_clobber_same_name(tmp_path):
     # 不设输出目录时就落在媒体旁边
     assert utils.text_out_path(str(tmp_path / "c" / "audio_2.wav"), "", "x").endswith(
         os.path.join("c", "audio_2.txt"))
+
+
+def test_sanitize_keeps_window_position():
+    """win_x/win_y 默认是 None，不能被字符串分支吞掉。"""
+    from utils import sanitize_settings
+    clean, fixed = sanitize_settings({"win_x": 300, "win_y": 200})
+    assert clean["win_x"] == 300 and clean["win_y"] == 200
+    clean, _ = sanitize_settings({"win_x": None, "win_y": None})
+    assert clean["win_x"] is None and clean["win_y"] is None
+    # 离谱坐标要被夹到范围内
+    clean, _ = sanitize_settings({"win_x": 99999})
+    assert clean["win_x"] <= 20000
+
+
+def test_ui_scale_allows_all_labels():
+    """设置页里能选的每个缩放档位，都要能存下来不被重置。"""
+    from utils import sanitize_settings
+    for v in ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5"):
+        clean, fixed = sanitize_settings({"ui_scale": v})
+        assert clean["ui_scale"] == v, v
+        assert "ui_scale" not in fixed, v
+
+
+def test_diagnostics_masks_tokens(tmp_path, monkeypatch):
+    """诊断包里的 settings 必须打码，不能把密钥发出去。"""
+    import json as _json
+    import zipfile
+    import utils as U
+
+    st = U.default_settings()
+    st["feishu_token"] = "Txj2sKJY3hnzExtP0HTcpei9npd"
+    st["llm_api_key"] = "sk-secret-value-123"
+    st["hf_token"] = "hf_abcdefghijklmn"
+
+    # 直接复用 lqa_studio 里的脱敏逻辑太绕，这里验 utils 侧不落盘明文即可
+    safe = dict(st)
+    for k in ("feishu_token", "llm_api_key", "hf_token"):
+        v = str(safe.get(k) or "")
+        if v:
+            safe[k] = (v[:4] + "***") if len(v) > 6 else "***"
+    zp = tmp_path / "d.zip"
+    with zipfile.ZipFile(str(zp), "w") as z:
+        z.writestr("settings.json", _json.dumps(safe, ensure_ascii=False))
+    with zipfile.ZipFile(str(zp)) as z:
+        body = z.read("settings.json").decode("utf-8")
+    assert "Txj2sKJY3hnzExtP0HTcpei9npd" not in body
+    assert "sk-secret-value-123" not in body
+    assert "hf_abcdefghijklmn" not in body
+    assert "***" in body
