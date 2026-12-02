@@ -63,6 +63,8 @@ def default_settings():
         "trans_window": 20,          # 分块转写每块目标秒数：越小「停止」响应越快
         "vad_filter": True,
         "win_w": 1000,
+        "win_x": None,
+        "win_y": None,
         "win_h": 680,
         "last_page": "shot",
         "ui_lang": "zh",
@@ -148,6 +150,10 @@ def sanitize_settings(raw):
     clean, fixed = {}, []
     for key, dv in defaults.items():
         v = raw.get(key, dv) if isinstance(raw, dict) else dv
+        if key in ("win_x", "win_y"):
+            # 默认值是 None（表示「上次没记录位置」），不能走字符串分支否则会丢
+            clean[key] = None if v is None else _as_int(v, 0, -20000, 20000)
+            continue
         if isinstance(dv, bool):
             out = _as_bool(v, dv)
         elif isinstance(dv, int):
@@ -159,6 +165,11 @@ def sanitize_settings(raw):
                 out = _as_int(v, dv, 320, 7680)
             elif key in ("win_w", "win_h"):
                 out = _as_int(v, dv, 600, 8000)
+            elif key in ("win_x", "win_y"):
+                if v is None:
+                    out = None
+                else:
+                    out = _as_int(v, 0, -20000, 20000)
             else:
                 out = _as_int(v, dv, 0, 1 << 20)
         elif isinstance(dv, list):
@@ -177,7 +188,7 @@ def sanitize_settings(raw):
             elif key == "video_quality":
                 allowed = ("high", "medium", "low")
             elif key == "ui_scale":
-                allowed = ("auto", "1.0", "1.25", "1.5", "0.9", "2.0")
+                allowed = ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5", "0.9")
             elif key == "shot_format":
                 allowed = ("png", "jpg")
             elif key == "llm_backend":

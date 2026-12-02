@@ -103,7 +103,22 @@ class Studio:
                 h = 820   # 旧设置存了偏矮的窗口，Pro 会压没底部按钮
             if w < 1000:
                 w = 1000
-            self.root.geometry("%dx%d" % (w, h))
+            placed = False
+            x, y = self.st.get("win_x"), self.st.get("win_y")
+            if isinstance(x, int) and isinstance(y, int):
+                # 显示器拔掉/改了布局时，旧坐标可能落在屏幕外 —— 先校验再恢复
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+                    u = ctypes.windll.user32
+                    # MONITOR_DEFAULTTONULL=0：点不在任何显示器上就返回 0
+                    if u.MonitorFromPoint(wintypes.POINT(x + 60, y + 40), 0):
+                        self.root.geometry("%dx%d+%d+%d" % (w, h, x, y))
+                        placed = True
+                except Exception:
+                    pass
+            if not placed:
+                self.root.geometry("%dx%d" % (w, h))
         except Exception:
             pass
         self.root.after(80, self._pump)
@@ -4753,10 +4768,7 @@ class Studio:
         apply_ttk_style(self.root)
         self._build()
         if w > 1 and h > 1:
-            try:
-                self.root.geometry("%dx%d" % (w, h))
-            except Exception:
-                pass
+            self.root.geometry("%dx%d" % (w, h))
         self.cur = None
         self.select(cur)
         if keep_path:
@@ -5084,6 +5096,8 @@ def main():
         try:
             app.st["win_w"] = root.winfo_width()
             app.st["win_h"] = root.winfo_height()
+            app.st["win_x"] = root.winfo_x()
+            app.st["win_y"] = root.winfo_y()
             app.st["last_page"] = app.cur
             save_settings(app.st)
         except Exception:
