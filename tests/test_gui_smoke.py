@@ -1694,3 +1694,69 @@ def test_transcribe_window_setting_is_used(monkeypatch):
     assert seen.get("target") == 6.0
     assert seen.get("min_len") == 3.0 and seen.get("max_len") == 12.0
     root.destroy()
+
+
+def _mode_app(monkeypatch, mode):
+    """按指定模式建 Studio：Lite 必须没有判读相关控件，Pro 必须有。"""
+    import tkinter as tk
+    import lqa_studio as L
+    st = dict(utils.default_settings())
+    st["mode"] = mode
+    monkeypatch.setattr(L, "load_settings", lambda: dict(st))
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    return L.Studio(root), root
+
+
+def test_lite_mode_has_no_judgment_surfaces(monkeypatch):
+    """Lite 是「四件套」：不能出现语言包页、OCR/标注/术语/LLM 等判读控件。"""
+    app, root = _mode_app(monkeypatch, "lite")
+    try:
+        assert app.is_lite is True
+        assert "lang" not in app.nav and "lang" not in app.pages
+        for attr in ("txt_ocr", "cb_ocr_lang", "btn_ann_mode", "sw_llm",
+                     "sw_diarize", "lb_langdb", "sw_ocr_after"):
+            assert not hasattr(app, attr), "Lite 不应有 %s" % attr
+        # 核心四件套仍在
+        for key in ("shot", "audio", "screen", "text", "history"):
+            assert key in app.pages, "Lite 缺页面 %s" % key
+    finally:
+        root.destroy()
+
+
+def test_pro_mode_has_judgment_surfaces(monkeypatch):
+    """Pro 必须保留判读能力，别被 Lite 化的改动误伤。"""
+    app, root = _mode_app(monkeypatch, "pro")
+    try:
+        assert app.is_lite is False
+        assert "lang" in app.nav and "lang" in app.pages
+        for attr in ("txt_ocr", "cb_ocr_lang", "btn_ann_mode", "sw_llm",
+                     "sw_diarize", "sw_ocr_after"):
+            assert hasattr(app, attr), "Pro 缺 %s" % attr
+    finally:
+        root.destroy()
+
+
+def test_lite_self_check_skips_judgment_rows(monkeypatch):
+    """Lite 自检不该出现语言包库 / 语言包条目 / LLM 判读，避免误导。"""
+    import utils as U
+    st = U.default_settings()
+    st["mode"] = "lite"
+    rep = U.self_check_report(st)
+    joined = "\n".join(rep)
+    assert "语言包库" not in joined
+    assert "语言包条目" not in joined
+    assert "LLM 判读" not in joined
+    st["mode"] = "pro"
+    pro = "\n".join(U.self_check_report(st))
+    assert "LLM 判读" in pro, "Pro 自检应保留 LLM 检查"
