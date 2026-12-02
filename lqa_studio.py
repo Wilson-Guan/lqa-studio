@@ -392,6 +392,7 @@ class Studio:
             Button(rowA, t("btn_ocr"), "ghost", self._do_ocr, width=92, height=30).pack(side="left", padx=(8, 0))
             Button(rowA, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=100, height=30).pack(side="left", padx=8)
             Button(rowA, t("btn_full_check"), "primary", self._do_full_check, width=92, height=30).pack(side="left", padx=8)
+            Button(rowA, t("btn_copy_ocr"), "ghost", self._copy_ocr_text, width=88, height=30).pack(side="left", padx=(8, 0))
             # 第二行：复制 / 标注 / 导出 / 对比
             rowB = tk.Frame(self.ocr_bar, bg=T.surface)
             rowB.pack(fill="x", pady=(6, 0))
@@ -3110,6 +3111,56 @@ class Studio:
         else:
             self.toast.show(t("msg_pick_shot"), "warn")
 
+    def _copy_or_show(self, text, what=""):
+        """复制到剪贴板；失败（被其它程序占着）就弹窗展示，让用户手动 Ctrl+C。"""
+        if copy_text(text):
+            self.toast.show(t("msg_copied") % len(text), "ok")
+            return True
+        try:
+            top = tk.Toplevel(self.root)
+            top.title(t("copy_fallback_title") % (what or ""))
+            top.configure(bg=T.bg)
+            top.geometry("640x420")
+            bar = tk.Frame(top, bg=T.bg)
+            bar.pack(fill="x", padx=14, pady=(12, 6))
+            tk.Label(bar, text=t("copy_fallback_hint"), bg=T.bg, fg=T.dim,
+                     font=(T.f_ui, 9)).pack(side="left")
+            box = tk.Text(top, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                          font=(T.f_num, 9), padx=10, pady=8, wrap="word")
+            box.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+            box.insert("1.0", text)
+            box.tag_add("all", "1.0", "end")
+            box.focus_set()
+
+            def _retry():
+                if copy_text(text):
+                    top.destroy()
+                    self.toast.show(t("msg_copied") % len(text), "ok")
+                else:
+                    self.toast.show(t("msg_copy_failed"), "err")
+
+            bf = tk.Frame(top, bg=T.bg)
+            bf.pack(fill="x", padx=14, pady=(0, 12))
+            Button(bf, t("btn_copy_retry"), "primary", _retry, width=120, height=32).pack(side="right")
+            Button(bf, t("btn_close"), "ghost", top.destroy, width=90, height=32).pack(side="right", padx=8)
+        except Exception:
+            self.toast.show(t("msg_copy_failed"), "err")
+        return False
+
+    def _copy_ocr_text(self):
+        """OCR 识别结果一键复制（只有文本，不带路径/时间）。"""
+        try:
+            if getattr(self.txt_ocr, "_ph", True):
+                self.toast.show(t("msg_need_ocr"), "warn")
+                return
+            text = self.txt_ocr.get("1.0", "end").strip()
+        except Exception:
+            text = ""
+        if not text:
+            self.toast.show(t("msg_need_ocr"), "warn")
+            return
+        self._copy_or_show(text, t("btn_copy_ocr"))
+
     def _copy_shot_report(self):
         """把当前截图拼成一段能直接贴进 bug 单的 Markdown。"""
         path = getattr(self, "_gal_cur", None)
@@ -3140,10 +3191,7 @@ class Studio:
         lines.append(ocr or t("rep_no_ocr"))
         lines.append("```")
         text = chr(10).join(lines)
-        if copy_text(text):
-            self.toast.show(t("msg_copied") % len(text), "ok")
-        else:
-            self.toast.show(t("msg_copy_failed"), "err")
+        self._copy_or_show(text, t("btn_copy_report"))
 
     def _do_annotate(self):
         path = getattr(self, "_gal_cur", None)
