@@ -1043,15 +1043,24 @@ class Studio:
             self.toast.show(t("msg_no_langdb"), "err")
             self.lb_lang_info.configure(text=tr("数据库不存在：%s") % db)
             return
+        # 多关键词：空格分隔，AND 语义（每一列都要各自命中全部词才算匹配）
+        words = [w for w in q.split() if w]
+        if not words:
+            words = [q]
         try:
             import sqlite3
             con = sqlite3.connect(db)
-            like = "%" + q + "%"
-            rows = con.execute(
-                "select idx, key, zh, en from lp where key like ? or zh like ? "
-                "or en like ? order by idx limit 200", (like, like, like)).fetchall()
+            where, args = [], []
+            for w in words:
+                like = "%" + w + "%"
+                where.append("(key like ? or zh like ? or en like ?)")
+                args += [like, like, like]
+            sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
+                   + " order by idx limit 200")
+            rows = con.execute(sql, args).fetchall()
             con.close()
             self._lang_rows = rows
+            self._lang_words = words
         except Exception as e:
             self.toast.show(t("msg_query_fail") % e, "err")
             return
@@ -1059,9 +1068,10 @@ class Studio:
         self.txt_lang.delete("1.0", "end")
         self.txt_lang._ph = False
         if not rows:
-            self.txt_lang.insert("end", "没有匹配「%s」的条目" % q)
+            self.txt_lang.insert("end", t("msg_lang_no_hit") % q)
         else:
-            pat = re.compile("(" + re.escape(q) + ")", re.IGNORECASE)
+            pat = re.compile("(" + "|".join(re.escape(w) for w in words) + ")",
+                             re.IGNORECASE)
             lines = []
             for idx, key, zh, en in rows:
                 def hl(s):
