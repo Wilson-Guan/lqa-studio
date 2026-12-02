@@ -2102,6 +2102,8 @@ class Studio:
         Button(c3.inner, t("btn_repo"), "ghost",
                lambda: open_path("https://github.com/xindong/lqa-studio"),
                width=140, height=32).pack(side="left", padx=8)
+        Button(c3.inner, t("btn_onboard"), "ghost", self._show_onboarding,
+               width=120, height=32).pack(side="left")
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     def _show_onboarding(self):
