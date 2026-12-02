@@ -3,8 +3,8 @@
   "schedules": [
     {
       "id": "lqa-studio-upgrade",
-      "name": "LQA Studio 产品工程师 · 继续升级",
-      "prompt": "继续推进 LQA Studio 的升级（本 workspace 的 lqa_studio.py 等模块）。先读 UPGRADE_PLAN.md 和 git log 了解已完成进度，找一个有价值的新升级点或打磨点（功能/界面/健壮性/代码整洁），改代码、python -m py_compile 验证、跑 pytest、git commit。一次只做一个主题。持续进行到 2026-11-30 周一早上 8 点为止，中途不要因为日期或时间而静默；到达周一早上 8 点后停止。确实没有升级点就静默等下一轮，不结束。边界：不写飞书真实表格（除非主人明确要求）、不安装系统级包、不碰游戏包体、不付款、不删用户文件。",
+      "name": "LQA Studio 产品工程师 · 无限开发",
+      "prompt": "继续推进 LQA Studio（本 workspace 的 lqa_studio.py 等模块）的无限开发。先读 UPGRADE_PLAN.md 和 git log 了解已完成进度。每一轮：自己挖一个新目标（新功能、界面打磨、健壮性、性能、代码整洁、测试补充皆可），实现它，python -m py_compile 验证，跑 pytest，git commit 并 push；如果改了 APP_VER 或要做发布，打 tag 触发 CI。一次只做一个主题，做完立刻进入下一轮，不要停下来询问，不要因为日期/时间停止。确实暂时没有可行目标就静默等下一轮，不结束。边界：不写飞书真实表格（除非主人明确要求）、不安装系统级包、不碰游戏包体、不付款、不删用户文件。",
       "cronExpr": "*/10 * * * *",
       "timezone": "Asia/Shanghai",
       "recurring": true,
