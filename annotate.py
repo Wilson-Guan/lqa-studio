@@ -2,7 +2,7 @@
 """截图标注：自动元数据水印 + 问题框圈注。"""
 import time
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageDraw, ImageFont
 
 
 def _font(size):

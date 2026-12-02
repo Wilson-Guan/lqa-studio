@@ -2543,7 +2543,7 @@ class Studio:
             self.q.put(("toast", (t("msg_up_to_date"), "ok")))
             self.q.put(("status", t("msg_ready")))
             return
-        latest, html = r["latest"], r["url"]
+        latest = r["latest"]
         zip_path = os.path.join(HERE, "_update.zip")
         self.q.put(("status", t("msg_downloading") % latest))
 

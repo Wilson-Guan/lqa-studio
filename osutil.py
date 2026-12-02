@@ -168,13 +168,6 @@ def foreground_window_title():
             if not hwnd:
                 return ""
             title = win32gui.GetWindowText(hwnd) or ""
-            try:
-                import win32process
-                import win32api
-                _pid, name = win32process.GetWindowThreadProcessId(hwnd)
-                exe = win32api.OpenProcess  # noqa: F841  仅用于确认 pywin32 可用
-            except Exception:
-                pass
             return title.strip()
         except Exception:
             return ""
