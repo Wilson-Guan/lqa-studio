@@ -2085,6 +2085,8 @@ class Studio:
         Button(crow, t("btn_copy_report"), "ghost",
                lambda: self._copy_widget(self.txt_check), width=120,
                height=30).pack(side="left", padx=8)
+        Button(crow, t("btn_diag_zip"), "ghost", self._export_diagnostics, width=120,
+               height=30).pack(side="left", padx=8)
         Button(crow, t("btn_open_logs"), "ghost", self._open_log_dir, width=120,
                height=30).pack(side="left")
         self.txt_check = tk.Text(ck.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
@@ -2211,6 +2213,75 @@ class Studio:
                         top.destroy()),
                width=100, height=36).pack(side="right", padx=8)
         top.protocol("WM_DELETE_WINDOW", _done)
+
+    def _export_diagnostics(self):
+        """一键打包诊断信息（自检报告 + 脱敏设置 + 日志尾部 + 历史摘要）。
+
+        同事报 bug 时不用来回问配置：一个 zip 全带走。settings.json 里的
+        token 一律打码，不把密钥发出去。
+        """
+        import zipfile
+        name = "LQA-diagnostics_%s.zip" % time.strftime("%Y%m%d_%H%M%S")
+        path = filedialog.asksaveasfilename(
+            defaultextension=".zip", initialfile=name,
+            filetypes=[("Zip", "*.zip")], title=t("btn_diag_zip"))
+        if not path:
+            return
+
+        def _mask(v):
+            s = str(v or "")
+            if not s:
+                return ""
+            return s[:4] + "***" if len(s) > 6 else "***"
+
+        try:
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("selfcheck.txt", "\n".join(self_check_report(self.st)))
+                safe = dict(self.st)
+                for k in ("feishu_token", "llm_api_key", "hf_token"):
+                    if safe.get(k):
+                        safe[k] = _mask(safe[k])
+                z.writestr("settings.json",
+                           json.dumps(safe, ensure_ascii=False, indent=2))
+                log_dir = os.path.join(HERE, "logs")
+                err = os.path.join(log_dir, "error.log")
+                if os.path.exists(err):
+                    try:
+                        with open(err, encoding="utf-8", errors="replace") as fh:
+                            tail = fh.readlines()[-300:]
+                        z.writestr("logs/error.log", "".join(tail))
+                    except Exception:
+                        pass
+                push = os.path.join(log_dir, "push.log")
+                if os.path.exists(push):
+                    try:
+                        with open(push, encoding="utf-8", errors="replace") as fh:
+                            z.writestr("logs/push.log", "".join(fh.readlines()[-200:]))
+                    except Exception:
+                        pass
+                try:
+                    import index as _hist
+                    rows = _hist.search("", 50)
+                    lines = ["%s	%s	%s" % (
+                        time.strftime("%Y-%m-%d %H:%M", time.localtime(r[5] or 0)),
+                        r[0], r[2]) for r in rows]
+                    z.writestr("history_recent.txt", "\n".join(lines))
+                except Exception:
+                    pass
+                z.writestr("meta.txt", "\n".join([
+                    "app=%s v%s" % (APP_NAME, APP_VER),
+                    "mode=%s" % ("lite" if self.is_lite else "pro"),
+                    "python=%s" % sys.version.split()[0],
+                    "platform=%s" % sys.platform,
+                    "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
+                ]))
+            self.toast.show(t("msg_diag_done") % os.path.basename(path), "ok")
+            try:
+                reveal_in_folder(path)
+            except Exception:
+                pass
+        except Exception as e:
+            self.toast.show(t("msg_diag_fail") % e, "err")
 
     def _open_log_dir(self):
         """崩溃提示都说「日志在 logs/」，但界面上一直没地方能打开它。"""
