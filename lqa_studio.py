@@ -123,6 +123,8 @@ class Studio:
             threading.Thread(target=self._list_endpoints, daemon=True).start()
         except Exception:
             pass
+        if not self.st.get("onboarded"):
+            self.root.after(600, self._show_onboarding)
         try:
             threading.Thread(target=self._check_update, daemon=True).start()
         except Exception:
@@ -2101,6 +2103,72 @@ class Studio:
                lambda: open_path("https://github.com/xindong/lqa-studio"),
                width=140, height=32).pack(side="left", padx=8)
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
+
+    def _show_onboarding(self):
+        """首次运行引导：企业分发时新人装完不知道怎么用。"""
+        try:
+            top = tk.Toplevel(self.root)
+        except Exception:
+            return
+        top.title(t("onboard_title"))
+        top.configure(bg=T.bg)
+        top.resizable(False, False)
+        top.transient(self.root)
+        try:
+            top.geometry("620x520+%d+%d" % (
+                max(0, self.root.winfo_x() + 120), max(0, self.root.winfo_y() + 60)))
+        except Exception:
+            pass
+
+        wrap = tk.Frame(top, bg=T.bg)
+        wrap.pack(fill="both", expand=True, padx=26, pady=22)
+        tk.Label(wrap, text=t("onboard_title"), bg=T.bg, fg=T.text,
+                 font=(T.f_ui, 15, "bold")).pack(anchor="w")
+        tk.Label(wrap, text=t("onboard_sub"), bg=T.bg, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(anchor="w", pady=(6, 16))
+
+        steps = [(t("onboard_s1_t"), t("onboard_s1_d")),
+                 (t("onboard_s2_t"), t("onboard_s2_d")),
+                 (t("onboard_s3_t"), t("onboard_s3_d"))]
+        for idx, (title, desc) in enumerate(steps, 1):
+            row = tk.Frame(wrap, bg=T.bg)
+            row.pack(fill="x", pady=6)
+            badge = tk.Canvas(row, width=22, height=22, bg=T.bg, highlightthickness=0)
+            badge.pack(side="left", anchor="n")
+            round_rect(badge, 0, 0, 22, 22, 11, fill=T.accent, outline="")
+            badge.create_text(11, 11, text=str(idx), fill="#08101E", font=(T.f_num, 10, "bold"))
+            box = tk.Frame(row, bg=T.bg)
+            box.pack(side="left", fill="x", expand=True, padx=(10, 0))
+            tk.Label(box, text=title, bg=T.bg, fg=T.text,
+                     font=(T.f_ui, 10, "bold")).pack(anchor="w")
+            tk.Label(box, text=desc, bg=T.bg, fg=T.dim, font=(T.f_ui, 9),
+                     wraplength=500, justify="left").pack(anchor="w", pady=(2, 0))
+
+        tk.Label(wrap, text=t("onboard_tip") % (
+                     "%s v%s" % (t("mode_lite") if self.is_lite else t("mode_pro"), APP_VER)),
+                 bg=T.bg, fg=T.dim2, font=(T.f_ui, 8),
+                 wraplength=520, justify="left").pack(anchor="w", side="bottom", pady=(0, 4))
+
+        foot = tk.Frame(wrap, bg=T.bg)
+        foot.pack(fill="x", side="bottom", pady=(10, 0))
+
+        def _done():
+            self.st["onboarded"] = True
+            save_settings(self.st)
+            try:
+                top.destroy()
+            except Exception:
+                pass
+
+        Button(foot, t("onboard_start"), "primary", _done, width=130, height=36).pack(side="right")
+        Button(foot, t("btn_run_check"), "ghost",
+               lambda: (self.select("about"), self._run_self_check(), _done()),
+               width=120, height=36).pack(side="right", padx=8)
+        Button(foot, t("onboard_later"), "ghost",
+               lambda: (self.st.__setitem__("onboarded", True), save_settings(self.st),
+                        top.destroy()),
+               width=100, height=36).pack(side="right", padx=8)
+        top.protocol("WM_DELETE_WINDOW", _done)
 
     def _open_log_dir(self):
         """崩溃提示都说「日志在 logs/」，但界面上一直没地方能打开它。"""
