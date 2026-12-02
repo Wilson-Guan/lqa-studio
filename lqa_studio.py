@@ -486,11 +486,20 @@ class Studio:
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
 
+        ttk.Separator(left.inner, orient="horizontal").pack(fill="x", pady=(14, 8))
+        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(anchor="w")
+        self.var_audio_q = tk.StringVar()
+        self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
+        tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 highlightthickness=1, highlightbackground=T.border).pack(
+                     fill="x", pady=(4, 6), ipady=3)
         self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                      highlightthickness=0, selectbackground=T.accent,
                                      selectforeground="#FFFFFF", font=(T.f_ui, 9), height=7,
                                      activestyle="none")
-        self.audio_list.pack(fill="x", pady=(16, 0))
+        self.audio_list.pack(fill="x")
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
         self.audio_list.bind("<Button-3>", self._audio_menu)
         abtn = tk.Frame(left.inner, bg=T.surface)
@@ -545,6 +554,13 @@ class Studio:
         except Exception:
             pass
         files.sort(reverse=True)
+        q = ""
+        try:
+            q = (self.var_audio_q.get() or "").strip().lower()
+        except Exception:
+            pass
+        if q:
+            files = [f for f in files if q in f[1].lower()]
         files = files[:20]
         self._audio_paths = [p for _, _, p in files]
         self.audio_list.delete(0, "end")
