@@ -100,3 +100,23 @@ def test_placeholder_keys_are_always_formatted():
     bad = [k for k, flags in used.items()
            if "%" in zh.get(k, "") and False in flags]
     assert not bad, "这些文案带占位符却没传参：%r" % bad
+
+
+def test_no_raw_chinese_in_queue_messages():
+    """后台线程往界面推的日志/toast 也要走 i18n。
+
+    这些消息直接出现在转写/录屏日志框里；此前 46 条都是裸中文，英文界面
+    跑一次转写会看到整屏中文。检查范围与 toast/status 相同，只多认 q.put。
+    """
+    bad = []
+    lit = re.compile(r'"([^"\n]*)"')
+    for lineno, line in enumerate(_src().splitlines(), 1):
+        if "q.put(" not in line or not CJK.search(line):
+            continue
+        for m in lit.finditer(line):
+            if not CJK.search(m.group(1)):
+                continue
+            if line[:m.start()].rstrip().endswith(("tr(", "t(")):
+                continue
+            bad.append((lineno, m.group(1)))
+    assert not bad, "这些队列消息没走 i18n：%r" % bad[:5]

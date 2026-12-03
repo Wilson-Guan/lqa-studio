@@ -1286,11 +1286,11 @@ class Studio:
                     out_lines.append("%s [%s] %s%s" % (mark.get(st, st), st, w,
                                                        ("  ← " + zh) if zh else ""))
                     collect.append((line[:40], st, w, zh))
-            self.q.put(("log_lang", "\n".join(out_lines) or "(无匹配)"))
+            self.q.put(("log_lang", "\n".join(out_lines) or tr("(无匹配)")))
             self.q.put(("term_done", collect))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
-            self.q.put(("log_lang", "术语比对失败：%s" % e))
+            self.q.put(("log_lang", tr("术语比对失败：%s") % e))
 
     def _export_term_csv(self):
         results = getattr(self, "_term_results", None)
@@ -1324,9 +1324,9 @@ class Studio:
                 # 「0 条」不是刷新成功：术语检查会一条都查不出来
                 self.q.put(("toast", (warn, "err")))
             else:
-                self.q.put(("toast", ("术语表已刷新：%d 条" % n, "ok")))
+                self.q.put(("toast", (tr("术语表已刷新：%d 条") % n, "ok")))
         except Exception as e:
-            self.q.put(("toast", ("刷新失败：%s" % e, "err")))
+            self.q.put(("toast", (tr("刷新失败：%s") % e, "err")))
         finally:
             self._finish_job("terms")
 
@@ -1522,7 +1522,7 @@ class Studio:
             head = t("msg_ph_summary") % (len(bad), written, len(rows))
             if len(lines) > len(shown):
                 head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
-            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or "(格式全部一致)")))
+            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or tr("(格式全部一致)"))))
             self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
@@ -1764,7 +1764,7 @@ class Studio:
             if warn:
                 self.q.put(("log_lang", warn))
                 self.q.put(("toast", (warn, "err")))
-            self.q.put(("log_lang", "全量扫描中（%d 条术语）…" % len(terms)))
+            self.q.put(("log_lang", tr("全量扫描中（%d 条术语）…") % len(terms)))
 
             def prog(a, b):
                 self.q.put(("progress", "log_lang", int(a * 100 / max(1, b))))
@@ -1781,12 +1781,12 @@ class Studio:
             head = t("msg_scan_summary") % (len(results), written, len(terms))
             if len(lines) > len(shown):
                 head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
-            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or "(无可疑条目)")))
+            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or tr("(无可疑条目)"))))
             self.q.put(("scan_done", results))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
-            self.q.put(("log_lang", "全量扫描失败：%s" % e))
+            self.q.put(("log_lang", tr("全量扫描失败：%s") % e))
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
         finally:
             self._finish_job("scan")
@@ -1833,7 +1833,7 @@ class Studio:
         try:
             audio = decode_16k(path)
             if not len(audio):
-                self.q.put(("log_lang", "解码失败或无音轨"))
+                self.q.put(("log_lang", tr("解码失败或无音轨")))
                 return
             segs = segment_quotes(audio)
             import sqlite3
@@ -1845,9 +1845,9 @@ class Studio:
             self.q.put(("log_lang", t("msg_quotes_summary") %
                         (len(audio) / 16000.0, len(segs), len(quotes), prefix)))
             if not quotes:
-                self.q.put(("log_lang", "前缀没有匹配到台词，检查前缀是否正确"))
+                self.q.put(("log_lang", tr("前缀没有匹配到台词，检查前缀是否正确")))
                 return
-            self.q.put(("log_lang", "模型加载中…"))
+            self.q.put(("log_lang", tr("模型加载中…")))
             lock = getattr(self, "_trans_lock", None)
             if lock is not None:
                 lock.acquire()          # 与转写共用同一个模型，不能同时跑
@@ -1883,7 +1883,7 @@ class Studio:
                         pass
             self.q.put(("quotes_done", results))
             self.q.put(("log_lang", t("msg_quotes_done") % (hit, len(segs))))
-            self.q.put(("toast", ("语录体检完成", "ok")))
+            self.q.put(("toast", (tr("语录体检完成"), "ok")))
         except Exception as e:
             self.q.put(("log_lang", t("msg_quotes_fail") % e))
             self.q.put(("toast", (t("msg_quotes_fail") % e, "err")))
@@ -4061,7 +4061,7 @@ class Studio:
                     self._auto_match_after_ocr = False
                     db = self.st.get("langpack_db", "")
                     if db and os.path.exists(db):
-                        self.q.put(("status", "匹配语言包中…"))
+                        self.q.put(("status", tr("匹配语言包中…")))
                         self._ocr_match_worker(text, db)
         except Exception as e:
             self.q.put(("ocr", t("msg_ocr_fail") % e))
@@ -4350,14 +4350,14 @@ class Studio:
                 self.q.put(("progress", sink, 0))
                 return None
             if not len(audio):
-                self.q.put((sink, "解码失败或无音轨"))
+                self.q.put((sink, tr("解码失败或无音轨")))
                 self.q.put(("progress", sink, 100))
                 return False
             self.q.put((sink, t("msg_audio_len") % (len(audio) / 16000.0)))
             if getattr(self, "_wm", None) is None or getattr(self, "_wm_key", None) != model:
-                self.q.put((sink, "加载模型中…"))
+                self.q.put((sink, tr("加载模型中…")))
             m = self._get_model(model)
-            self.q.put((sink, "开始识别…"))
+            self.q.put((sink, tr("开始识别…")))
             kw = dict(beam_size=int(self.st.get("beam_size", 5)),
                       vad_filter=bool(self.st.get("vad_filter", True)),
                       condition_on_previous_text=False)
@@ -4377,7 +4377,7 @@ class Studio:
             lines = []
             stopped = False
             total = len(audio) / float(SR16)
-            self.q.put((sink, "———— 结果 ————"))
+            self.q.put((sink, tr("———— 结果 ————")))
             for (a, b) in wins:
                 if cancel.is_set():
                     stopped = True
@@ -4404,7 +4404,7 @@ class Studio:
                 self.q.put(("progress", sink, 0))
                 return None
             if not lines:
-                self.q.put((sink, "(没识别出语音)"))
+                self.q.put((sink, tr("(没识别出语音)")))
             body = "\n".join(lines) or "(没识别出语音)"
             out_dir = self.st.get("txt_out_dir", "")
             plain = os.path.splitext(path)[0] + ".txt"
@@ -4415,11 +4415,11 @@ class Studio:
                 with open(out_txt, "w", encoding="utf-8") as fh:
                     fh.write(body + "\n")
                 if out_txt != plain:
-                    self.q.put((sink, "同名结果已存在，另存为 %s"
+                    self.q.put((sink, tr("同名结果已存在，另存为 %s")
                                 % os.path.basename(out_txt)))
                 self.q.put((sink, t("msg_saved_txt") % os.path.basename(out_txt)))
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
-                self.q.put((sink, "共 %d 行 · %d 字" % (len(lines), nchars)))
+                self.q.put((sink, tr("共 %d 行 · %d 字") % (len(lines), nchars)))
                 self.q.put(("txt_path", out_txt))
                 self._hist_update_text(path, "\n".join(lines))
             except Exception as e:
@@ -4433,13 +4433,13 @@ class Studio:
             if sink == "log_t":
                 self.q.put(("edit_t", True))
             if self.st.get("diarize", False):
-                self.q.put((sink, "说话人分离中…"))
+                self.q.put((sink, tr("说话人分离中…")))
                 seg = diarize_audio(path, self.st.get("hf_token") or None)
                 if seg:
-                    self.q.put((sink, "说话人：%s" % "、".join(
+                    self.q.put((sink, tr("说话人：%s") % "、".join(
                         "%s %.1f-%.1fs" % (sp, s, e) for s, e, sp in seg)))
                 else:
-                    self.q.put((sink, "说话人分离失败（需 HF token + 接受 pyannote 模型条款）"))
+                    self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
             return True
         except Exception as e:
             self.q.put((sink, t("msg_transcribe_fail") % e))
@@ -4584,7 +4584,7 @@ class Studio:
                 txt = os.path.splitext(f)[0] + ".txt"
                 name = os.path.basename(f)
                 if os.path.exists(txt):
-                    self.q.put(("log_t", "==== [%d/%d] %s ==== （已有 txt，跳过）" % (i, total, name)))
+                    self.q.put(("log_t", tr("==== [%d/%d] %s ==== （已有 txt，跳过）") % (i, total, name)))
                     done += 1
                     continue
                 self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, name)))
@@ -4600,7 +4600,7 @@ class Studio:
                 else:
                     # 单个坏文件（损坏、没音轨）不该把后面的一起带走
                     failed.append(name)
-                    self.q.put(("log_t", "!! %s 转写失败，已跳过" % name))
+                    self.q.put(("log_t", tr("!! %s 转写失败，已跳过") % name))
             if cancelled:
                 self.q.put(("toast", (t("msg_batch_cancelled") % (done, total), "warn")))
             elif failed:
@@ -4652,14 +4652,14 @@ class Studio:
                                    "batch_summary_%s.txt" % time.strftime("%Y%m%d_%H%M%S"))
             with open(summary, "w", encoding="utf-8") as fh:
                 fh.write("\n\n".join(parts) + "\n")
-            self.q.put(("log_t", "汇总已保存：%s" % summary))
+            self.q.put(("log_t", tr("汇总已保存：%s") % summary))
             self.q.put(("txt_path", summary))
             try:
                 open_path(summary)
             except Exception:
                 pass
         except Exception as e:
-            self.q.put(("log_t", "汇总失败：%s" % e))
+            self.q.put(("log_t", tr("汇总失败：%s") % e))
 
     # ---------- 录音 ----------
     def _capture_conflict(self, want):
@@ -4728,7 +4728,7 @@ class Studio:
 
     def _auto_stop_audio(self):
         if self.cap and self.cap.capturing:
-            self.q.put(("log_a", "定时到，自动停止录音"))
+            self.q.put(("log_a", tr("定时到，自动停止录音")))
             self.stop_audio()
 
     def _check_audio_flow(self, cap=None):
@@ -4783,7 +4783,7 @@ class Studio:
             ch = w.getnchannels()
             rate = w.getframerate() or SR
             nf = w.getnframes()
-            self.q.put(("log_a", "采样率 %dHz · %d 声道 · %.1fs" % (rate, ch, nf / rate)))
+            self.q.put(("log_a", tr("采样率 %dHz · %d 声道 · %.1fs") % (rate, ch, nf / rate)))
             data = np.frombuffer(w.readframes(nf), dtype="<i2").reshape(-1, ch)
             mono = data.mean(axis=1) / 32768.0
             secs = int(len(mono) / SR)
@@ -4809,10 +4809,10 @@ class Studio:
                         o.setsampwidth(2)
                         o.setframerate(SR)
                         o.writeframes(seg.tobytes())
-                    self.q.put(("log_a", "切出语音段 %d–%ds" % (a, b)))
+                    self.q.put(("log_a", tr("切出语音段 %d–%ds") % (a, b)))
                 elif frac <= 0.05 and (not len(mono) or float(np.abs(mono).max()) < 0.05):
-                    self.q.put(("log_a", "几乎全程静音：设备不对或当时没声音"))
-                    self.q.put(("toast", ("没有检测到声音", "warn")))
+                    self.q.put(("log_a", tr("几乎全程静音：设备不对或当时没声音")))
+                    self.q.put(("toast", (tr("没有检测到声音"), "warn")))
                     return
             self._transcribe(cut, "log_a", cancel=threading.Event())
             self._hist_add("audio", path)
@@ -5105,9 +5105,9 @@ class Studio:
         color = self.st.get("click_hl_color", "red")
         res = overlay_clicks(video, clicks, out, duration=dur, color=color)
         if res != video:
-            self.q.put(("log_v", "点击高亮已生成：%s" % os.path.basename(res)))
+            self.q.put(("log_v", tr("点击高亮已生成：%s") % os.path.basename(res)))
         else:
-            self.q.put(("log_v", "点击高亮失败，保留原视频"))
+            self.q.put(("log_v", tr("点击高亮失败，保留原视频")))
 
     def stop_video(self):
         # 双击停止、自动停与手停撞一起，都会进两次：第二次没有 video 可停，
@@ -5146,7 +5146,7 @@ class Studio:
         if not empty and self.st.get("video_copy_path", False):
             try:
                 copy_text(self.video_path)
-                self.q.put(("log_v", "已复制视频路径"))
+                self.q.put(("log_v", tr("已复制视频路径")))
             except Exception:
                 pass
         if not empty and self.st.get("video_open_dir", False):
@@ -5158,13 +5158,13 @@ class Studio:
             self._click_stop.set()
             clicks = getattr(self, "_clicks", [])
             if clicks:
-                self.q.put(("log_v", "点击时间戳：%s" % "、".join("%.1fs(%d,%d)" % c for c in clicks)))
+                self.q.put(("log_v", tr("点击时间戳：%s") % "、".join("%.1fs(%d,%d)" % c for c in clicks)))
                 if self.st.get("click_highlight", False):
                     out = self.video_path.replace(".mp4", "_hl.mp4")
                     box = getattr(self, "_rec_box", None)
                     mapped = map_clicks_to_frame(clicks, box)
                     if len(mapped) != len(clicks):
-                        self.q.put(("log_v", "有 %d 次点击在录制区域外，已跳过"
+                        self.q.put(("log_v", tr("有 %d 次点击在录制区域外，已跳过")
                                     % (len(clicks) - len(mapped))))
                     if mapped:
                         threading.Thread(target=self._overlay_clicks_bg,
@@ -5204,7 +5204,7 @@ class Studio:
             if self.video_path == vid:
                 self.cap_path = None
             return
-        self.q.put(("log_v", "合流中…"))
+        self.q.put(("log_v", tr("合流中…")))
         out = vid.replace(".mp4", "_av.mp4")
         try:
             r = run_hidden([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
@@ -5230,16 +5230,16 @@ class Studio:
                 vinfo = ""
             self.q.put(("log_v", t("msg_video_muxed") % (os.path.basename(out), vinfo)))
             if removed:
-                self.q.put(("log_v", "已清理中间产物：%s" % "、".join(removed)))
+                self.q.put(("log_v", tr("已清理中间产物：%s") % "、".join(removed)))
             elif self.st.get("keep_raw_video", False):
-                self.q.put(("log_v", "已按设置保留原始文件与临时音频"))
+                self.q.put(("log_v", tr("已按设置保留原始文件与临时音频")))
             if self.video_path == vid:      # 已经开始录下一段就别动它的路径
                 self.video_path = out
                 self.cap_path = None
-            self.q.put(("toast", ("录屏已合成", "ok")))
+            self.q.put(("toast", (tr("录屏已合成"), "ok")))
         else:
-            self.q.put(("log_v", "合流失败：%s" % r.stderr.decode("utf-8", "ignore")[:200]))
-            self.q.put(("toast", ("合流失败", "err")))
+            self.q.put(("log_v", tr("合流失败：%s") % r.stderr.decode("utf-8", "ignore")[:200]))
+            self.q.put(("toast", (tr("合流失败"), "err")))
 
     # ---------- 设置 ----------
     def pick_root(self):
@@ -5306,10 +5306,10 @@ class Studio:
     def _on_watch_file(self, path):
         ext = os.path.splitext(path)[1].lower()
         if ext in (".png", ".jpg", ".jpeg"):
-            self.q.put(("log_lang", "监听：新图片 %s → OCR" % os.path.basename(path)))
+            self.q.put(("log_lang", tr("监听：新图片 %s → OCR") % os.path.basename(path)))
             threading.Thread(target=self._watch_ocr, args=(path,), daemon=True).start()
         elif ext in (".wav", ".mp3", ".m4a", ".flac"):
-            self.q.put(("log_t", "监听：新音频 %s → 转写" % os.path.basename(path)))
+            self.q.put(("log_t", tr("监听：新音频 %s → 转写") % os.path.basename(path)))
             threading.Thread(target=self._watch_transcribe, args=(path,), daemon=True).start()
 
     def _watch_ocr(self, path):
@@ -5324,7 +5324,7 @@ class Studio:
             self._hist_add("shot", path, text)
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
         except Exception as e:
-            self.q.put(("log_lang", "OCR 失败 %s：%s" % (os.path.basename(path), e)))
+            self.q.put(("log_lang", tr("OCR 失败 %s：%s") % (os.path.basename(path), e)))
         finally:
             self._ocr_release(path)
 
@@ -5346,7 +5346,7 @@ class Studio:
             try:
                 self._transcribe(path, "log_t")
             except Exception as e:
-                self.q.put(("log_t", "监听转写失败 %s：%s" % (os.path.basename(path), e)))
+                self.q.put(("log_t", tr("监听转写失败 %s：%s") % (os.path.basename(path), e)))
 
     def _claim_job(self, key, label=""):
         """长任务防重入：同一个 key 在跑时返回 False 并提示一句。
