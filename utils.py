@@ -629,6 +629,32 @@ def disk_free(path):
         return None
 
 
+def parse_date_range(frm, to):
+    """解析历史页的日期输入。返回 (ts_from, ts_to, err)。
+
+    err 取值："" 正常 / "bad_from" / "bad_to" 格式不对 / "reversed" 起始晚于结束。
+    两侧都空时返回 (None, None, "")。结束日期包含全天（+86399 秒）。
+    接受 2026-12-03、2026/12/03、2026.12.03 三种写法。
+    """
+    def one(s):
+        s = (s or "").strip().replace("/", "-").replace(".", "-")
+        return time.mktime(time.strptime(s, "%Y-%m-%d")) if s else None
+
+    try:
+        t0 = one(frm)
+    except Exception:
+        return None, None, "bad_from"
+    try:
+        t1 = one(to)
+    except Exception:
+        return None, None, "bad_to"
+    if t1 is not None:
+        t1 += 86399
+    if t0 is not None and t1 is not None and t0 > t1:
+        return t0, t1, "reversed"
+    return t0, t1, ""
+
+
 def human_size(n):
     try:
         n = float(n)

@@ -501,3 +501,24 @@ def test_diagnostics_masks_tokens(tmp_path, monkeypatch):
     assert "sk-secret-value-123" not in body
     assert "hf_abcdefghijklmn" not in body
     assert "***" in body
+
+
+def test_parse_date_range():
+    """历史页日期筛选：两种写法都接受，非法值必须报错而不是静默忽略。"""
+    import time
+    from utils import parse_date_range
+
+    assert parse_date_range("", "") == (None, None, "")
+    t0, t1, err = parse_date_range("2026-12-03", "2026-12-03")
+    assert err == "" and t0 is not None
+    assert t1 - t0 == 86399, "结束日期要包含当天最后一秒"
+    # 斜杠/点号写法也认
+    assert parse_date_range("2026/12/03", "")[2] == ""
+    assert parse_date_range("2026.12.03", "")[2] == ""
+    # 非法日期：明确报错，不再静默变成「没有筛选」
+    assert parse_date_range("2026-13-45", "")[2] == "bad_from"
+    assert parse_date_range("", "2026-02-30")[2] == "bad_to"
+    # 起始晚于结束
+    assert parse_date_range("2026-12-05", "2026-12-03")[2] == "reversed"
+    # 时间戳确实是当天零点（本地时区）
+    assert t0 == time.mktime(time.strptime("2026-12-03", "%Y-%m-%d"))

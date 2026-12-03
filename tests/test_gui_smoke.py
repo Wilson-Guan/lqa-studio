@@ -1805,3 +1805,68 @@ def test_resume_batch_without_pending_is_safe(monkeypatch):
         assert spawned == [], "没有待续跑不该起线程"
     finally:
         root.destroy()
+
+
+def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, monkeypatch, tmp_path):
+    """历史页筛选要可信：坏日期不能静默忽略，导出要跟随当前筛选。"""
+    import csv
+    from i18n import t
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda msg, kind="info": shown.append((msg, kind)))
+
+    # 0) 默认无筛选时不能显示「已筛选」（行解包变量会覆盖筛选的 kind）
+    studio.var_hist.set("")
+    studio.var_hist_from.set("")
+    studio.var_hist_to.set("")
+    studio._do_history_search()
+    assert t("hist_filtered") not in studio.lb_hist_info.cget("text")
+
+    # 1) 非法日期：提示而且要保住原列表（以前被静默忽略，看起来像没筛）
+    before = studio.lb_hist.size()
+    studio.var_hist_from.set("2026-13-45")
+    studio._do_history_search()
+    assert shown and "2026-13-45" in shown[-1][0] and shown[-1][1] == "warn"
+    assert studio.lb_hist.size() == before
+
+    # 2) 区间反了也要拦
+    studio.var_hist_from.set("2026-12-05")
+    studio.var_hist_to.set("2026-12-03")
+    studio._do_history_search()
+    assert shown[-1][1] == "warn" and "晚于" in shown[-1][0]
+
+    # 3) 正常筛选 + 导出跟随筛选
+    studio.var_hist_from.set("")
+    studio.var_hist_to.set("")
+    shot = tmp_path / "one.png"
+    shot.write_bytes(b"png")
+    wav = tmp_path / "two.wav"
+    wav.write_bytes(b"wav")
+    L.history.add("shot", str(shot), "从截图来的文本")
+    L.history.add("audio", str(wav), "从录音来的文本")
+
+    studio.cb_hist_kind.set(t("nav_audio"))
+    studio._do_history_search()
+    assert studio.lb_hist.size() == 1
+    assert "two.wav" in studio.lb_hist.get(0)
+    assert t("hist_filtered") in studio.lb_hist_info.cget("text")
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    monkeypatch.setattr(L, "HERE", str(out_dir))
+    studio._export_hist_csv()
+    files = list(out_dir.glob("history_*.csv"))
+    assert len(files) == 1
+    with open(files[0], encoding="utf-8-sig") as fh:
+        rows = list(csv.reader(fh))
+    assert len(rows) == 2, "只应导出被筛选的 1 条"
+    assert rows[1][2] == "two.wav"
+
+    # 4) 清除筛选后恢复全量，且不再标「已筛选」
+    studio._clear_hist_filters()
+    assert studio.lb_hist.size() == 2
+    assert studio.var_hist_from.get() == ""
+    assert t("hist_filtered") not in studio.lb_hist_info.cget("text")
+    root.update()

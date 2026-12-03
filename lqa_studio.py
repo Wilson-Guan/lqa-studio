@@ -29,6 +29,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
+                   parse_date_range,
                    sibling_with_suffix, text_out_path, make_icon, check_update,
                    download_release, apply_update, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -1559,18 +1560,26 @@ class Studio:
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
                icon=I_SEARCH).pack(side="left")
         self.var_hist_from = tk.StringVar()
-        tk.Entry(row, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=(8, 2), ipady=3)
+        ent_from = tk.Entry(row, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
+                            insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                            highlightthickness=1, highlightbackground=T.border)
+        ent_from.pack(side="left", padx=(8, 2), ipady=3)
+        ent_from.bind("<Return>", lambda e: self._do_history_search())
         tk.Label(row, text="~", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self.var_hist_to = tk.StringVar()
-        tk.Entry(row, textvariable=self.var_hist_to, width=10, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
-                 highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=(2, 0), ipady=3)
+        ent_to = tk.Entry(row, textvariable=self.var_hist_to, width=10, bg=T.surface2, fg=T.text,
+                          insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                          highlightthickness=1, highlightbackground=T.border)
+        ent_to.pack(side="left", padx=(2, 0), ipady=3)
+        ent_to.bind("<Return>", lambda e: self._do_history_search())
         tk.Label(row, text=t("label_date_fmt"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
-        self.lb_hist_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
-                                     font=(T.f_ui, 8))
-        self.lb_hist_info.pack(anchor="w", pady=(8, 0))
+        info_row = tk.Frame(c1.inner, bg=T.surface)
+        info_row.pack(fill="x", pady=(8, 0))
+        self.lb_hist_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
+                                     font=(T.f_ui, 8), anchor="w")
+        self.lb_hist_info.pack(side="left", fill="x", expand=True)
+        Button(info_row, t("btn_clear_filters"), "ghost", self._clear_hist_filters, width=104,
+               height=26).pack(side="right")
 
         cstat = Card(p, t("card_stats"))
         cstat.pack(fill="x", pady=(10, 0))
@@ -1673,7 +1682,12 @@ class Studio:
                 preview = "  |  " + (one[:60] + "…" if len(one) > 60 else one)
         self.lb_hist_sel.configure(text=shorten(path, 72) + mark + preview)
 
-    def _do_history_search(self):
+    def _hist_filters(self, quiet=False):
+        """收集历史页当前筛选条件。日期不合法/区间反了就提示并返回 None。
+
+        以前这里 `except: pass`，输入 2026-13-45 会被静默忽略、结果看起来
+        像没筛选，用户会以为“这一天真没记录”。
+        """
         q = self.var_hist.get().strip()
         sel = self.cb_hist_kind.get()
         kind = None
@@ -1682,31 +1696,48 @@ class Studio:
             if sel == lbl:
                 kind = k
                 break
-        date_from = date_to = None
-        try:
-            if self.var_hist_from.get().strip():
-                date_from = time.mktime(time.strptime(self.var_hist_from.get().strip(), "%Y-%m-%d"))
-            if self.var_hist_to.get().strip():
-                date_to = time.mktime(time.strptime(self.var_hist_to.get().strip(), "%Y-%m-%d")) + 86399
-        except Exception:
-            pass
+        date_from, date_to, err = parse_date_range(self.var_hist_from.get(),
+                                                   self.var_hist_to.get())
+        if err and not quiet:
+            if err == "reversed":
+                self.toast.show(t("msg_date_reversed"), "warn")
+            else:
+                bad = self.var_hist_from.get().strip() if err == "bad_from" else self.var_hist_to.get().strip()
+                self.toast.show(t("msg_date_bad") % shorten(bad, 20), "warn")
         order = "size" if self.cb_hist_order.get() == t("label_sort_size") else "created"
+        return None if err else (q, kind, date_from, date_to, order)
+
+    def _clear_hist_filters(self):
+        self.var_hist.set("")
+        self.var_hist_from.set("")
+        self.var_hist_to.set("")
+        self.cb_hist_kind.set(t("label_all"))
+        self.cb_hist_order.set(t("label_sort_time"))
+        self._do_history_search()
+
+    def _do_history_search(self):
+        flt = self._hist_filters()
+        if flt is None:
+            return
+        q, kind, date_from, date_to, order = flt
         rows = history.search(q, 200, kind, date_from, date_to, order)
         total = history.count_matches(q, kind, date_from, date_to)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         self._hist_texts = []
-        for kind, path, name, size, text, created in rows:
+        for rkind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
-            klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(kind, kind)
+            klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(rkind, rkind)
             gone = "" if os.path.exists(path) else "  " + t("hist_missing")
             self.lb_hist.insert("end", "%s  %s  %s  %s%s" %
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
             self._hist_texts.append(text or "")
-        self.lb_hist_info.configure(
-            text=(t("hist_match_total") % (total, len(rows))) if total > len(rows)
-            else (t("hist_match_count") % len(rows)))
+        msg = (t("hist_match_total") % (total, len(rows))) if total > len(rows) \
+            else (t("hist_match_count") % len(rows))
+        if q or kind or date_from or date_to:
+            msg += "  ·  " + t("hist_filtered")
+        self.lb_hist_info.configure(text=msg)
         try:
             self.lb_hist_sel.configure(text="")
         except Exception:
@@ -1754,7 +1785,12 @@ class Studio:
         self.toast.show(tr("已复制内容"), "ok" if copy_text(texts[idx]) else "err")
 
     def _export_hist_csv(self):
-        rows = history.search("", 10000)
+        flt = self._hist_filters()
+        if flt is None:
+            return
+        q, kind, date_from, date_to, order = flt
+        # 导出跟随当前筛选：以前固定导出全库，筛完再导出会得到一堆无关行
+        rows = history.search(q, 100000, kind, date_from, date_to, order)
         if not rows:
             self.toast.show(tr("没有历史记录"), "warn")
             return
@@ -1767,7 +1803,7 @@ class Studio:
                 for kind, p, name, size, text, created in rows:
                     w.writerow([kind, p, name, size or 0, (text or "")[:200],
                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
         except Exception as e:
             self.toast.show(t("msg_export_fail") % e, "err")
 
