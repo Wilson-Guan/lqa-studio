@@ -36,6 +36,11 @@ def studio_app(monkeypatch):
     # 关于页的体检与依赖版本耗时，stub 掉以保持测试快且稳定
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: ["ffmpeg test", "numpy test"])
+    # 画廊缩略图每次重建要解码整张 2K 截图（实测 1.8s+），输出目录大小统计同理；
+    # 只关心画廊本身的用例自己造 Studio，不受这里影响
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
 
     studio = L.Studio(root)
     root.update()
@@ -2515,6 +2520,8 @@ def test_no_control_escapes_its_container(monkeypatch):
     monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    # 画廊缩略图要解码真图（每次重建约 1.8s），布局检查不需要它
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
 
     try:
         root = tk.Tk()
@@ -2533,10 +2540,10 @@ def test_no_control_escapes_its_container(monkeypatch):
             root.geometry("1000x700")
             for page in PAGES:
                 app.select(page)
+                # 布局在 update() 里同步完成；这里只需让 Tk 把 geometry 算完，
+                # 不用每个页面都等上百毫秒（之前这条用例占全量 8%）
+                root.update_idletasks()
                 root.update()
-                for _ in range(12):
-                    root.update()
-                    root.after(12)
                 offenders.extend(_layout_offenders(app.pages[page], "%s/%s" % (lang, page)))
     finally:
         set_lang("zh")
