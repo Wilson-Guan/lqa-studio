@@ -1113,9 +1113,16 @@ class Studio:
         self.cb_lang_q.bind("<Return>", lambda e: self._do_lang_search())
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88,
                icon=I_SEARCH).pack(side="left")
-        self.lb_lang_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
-                                     font=(T.f_ui, 8))
-        self.lb_lang_info.pack(anchor="w", pady=(8, 0))
+        info_row = tk.Frame(c1.inner, bg=T.surface)
+        info_row.pack(fill="x", pady=(8, 0))
+        # width=1：提示文字再长也不能把「加载更多」挤出卡片
+        self.lb_lang_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
+                                     font=(T.f_ui, 8), anchor="w", width=1)
+        self.lb_lang_info.pack(side="left", fill="x", expand=True)
+        self.btn_lang_more = Button(info_row, t("btn_load_more"), "ghost",
+                                    self._load_more_lang, width=96, height=24)
+        self.btn_lang_more.pack(side="right", padx=(8, 0))
+        self.btn_lang_more.pack_forget()
         # 没有语言包库时这一页完全不能用：把路径和选择入口放在这里，
         # 不用再去设置页找（设置页那份仍然保留）
         dbrow = tk.Frame(c1.inner, bg=T.surface)
@@ -1242,41 +1249,81 @@ class Studio:
         words = [w for w in q.split() if w]
         if not words:
             words = [q]
+        where, args = [], []
+        for w in words:
+            like = "%" + w + "%"
+            where.append("(key like ? or zh like ? or en like ?)")
+            args += [like, like, like]
+        self._lang_db = db
+        self._lang_where = (where, args)
+        self._lang_words = words
         try:
-            import sqlite3
-            con = sqlite3.connect(db)
-            where, args = [], []
-            for w in words:
-                like = "%" + w + "%"
-                where.append("(key like ? or zh like ? or en like ?)")
-                args += [like, like, like]
-            sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
-                   + " order by idx limit 200")
-            rows = con.execute(sql, args).fetchall()
-            con.close()
-            self._lang_rows = rows
-            self._lang_words = words
+            rows = self._lang_page(0)
         except Exception as e:
             self.toast.show(t("msg_query_fail") % e, "err")
             return
+        self._lang_rows = rows
+        self._lang_off = len(rows)
         self.txt_lang.configure(state="normal")
         self.txt_lang.delete("1.0", "end")
         self.txt_lang._ph = False
         if not rows:
             self.txt_lang.insert("end", t("msg_lang_no_hit") % q)
         else:
-            pat = re.compile("(" + "|".join(re.escape(w) for w in words) + ")",
-                             re.IGNORECASE)
-            lines = []
-            for idx, key, zh, en in rows:
-                def hl(s):
-                    if not s:
-                        return ""
-                    return pat.sub(r"【\1】", s)
-                lines.append("%s | %s | %s | %s" % (idx, hl(key), hl(zh or ""), hl(en or "")))
-            self.txt_lang.insert("end", "\n".join(lines))
+            self.txt_lang.insert("end", self._lang_lines(rows))
         self.txt_lang.configure(state="disabled", fg=T.text)
-        self.lb_lang_info.configure(text=t("msg_match_count") % len(rows))
+        self._lang_info()
+
+    def _lang_page(self, offset, limit=200):
+        """按当前关键词取一页（offset 翻页）。"""
+        import sqlite3
+        where, args = self._lang_where
+        con = sqlite3.connect(self._lang_db)
+        try:
+            sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
+                   + " order by idx limit ? offset ?")
+            return con.execute(sql, list(args) + [limit, offset]).fetchall()
+        finally:
+            con.close()
+
+    def _lang_lines(self, rows):
+        pat = re.compile("(" + "|".join(re.escape(w) for w in self._lang_words) + ")",
+                         re.IGNORECASE)
+        out = []
+        for idx, key, zh, en in rows:
+            def hl(s):
+                if not s:
+                    return ""
+                return pat.sub(r"【\1】", s)
+            out.append("%s | %s | %s | %s" % (idx, hl(key), hl(zh or ""), hl(en or "")))
+        return "\n".join(out)
+
+    def _lang_info(self):
+        n = len(getattr(self, "_lang_rows", []))
+        self.lb_lang_info.configure(text=t("msg_match_count") % n)
+        # 这一页装满了 200 条就露出「加载更多」；没装满说明到底了
+        last_page_full = n > 0 and n % 200 == 0
+        if last_page_full:
+            if not self.btn_lang_more.winfo_manager():
+                self.btn_lang_more.pack(side="right", padx=(8, 0))
+        else:
+            self.btn_lang_more.pack_forget()
+
+    def _load_more_lang(self):
+        try:
+            rows = self._lang_page(getattr(self, "_lang_off", 0))
+        except Exception as e:
+            self.toast.show(t("msg_query_fail") % e, "err")
+            return
+        if not rows:
+            self.btn_lang_more.pack_forget()
+            return
+        self._lang_rows = list(getattr(self, "_lang_rows", [])) + rows
+        self._lang_off = len(self._lang_rows)
+        self.txt_lang.configure(state="normal")
+        self.txt_lang.insert("end", "\n" + self._lang_lines(rows))
+        self.txt_lang.configure(state="disabled", fg=T.text)
+        self._lang_info()
 
     def _do_term_check(self):
         text = self.txt_term.get("1.0", "end").strip()

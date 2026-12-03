@@ -2762,3 +2762,36 @@ def test_save_st_maps_localized_labels_back(studio_app, monkeypatch):
     assert saved[-1]["video_quality"] == "high"
     set_lang("zh")
     root.update()
+
+
+def test_lang_search_load_more_pages(studio_app, tmp_path, monkeypatch):
+    """语言包搜索超过 200 条时可「加载更多」，不是永远只给一页。"""
+    import sqlite3
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("%04d" % i, "k%d" % i, "中文%d" % i, "magic item %d" % i)
+                     for i in range(250)])
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+    studio.var_lang.set("magic")
+    studio._do_lang_search()
+    root.update()
+
+    assert len(studio._lang_rows) == 200
+    assert studio.btn_lang_more.winfo_manager() == "pack", "还有下一页要露出「加载更多」"
+    text = studio.txt_lang.get("1.0", "end")
+    assert text.count("】 item") == 200, "首屏应是 200 行"
+
+    studio._load_more_lang()
+    root.update()
+    assert len(studio._lang_rows) == 250
+    assert studio.txt_lang.get("1.0", "end").count("】 item") == 250
+    assert studio.btn_lang_more.winfo_manager() == "", "到底后按钮应收起"
