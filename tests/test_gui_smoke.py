@@ -1958,3 +1958,26 @@ def test_lang_page_controls_stay_inside_min_window(monkeypatch):
             bad.append((w.winfo_class(), right - (rx + rw), bottom - (ry + rh)))
     assert not bad, "这些控件伸出了窗口：%r" % bad[:5]
     root.destroy()
+
+
+def test_history_load_more_pages_through_all_matches(studio_app, monkeypatch, tmp_path):
+    """匹配超过 200 条时「加载更多」要能翻到底，且不重复、不丢行。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    for i in range(250):
+        p = tmp_path / ("many_%03d.png" % i)
+        p.write_bytes(b"x")
+        L.history.add("shot", str(p))
+
+    studio._clear_hist_filters()
+    assert studio.lb_hist.size() == 200, "首屏应只加载一页"
+    assert studio.btn_hist_more.winfo_manager() == "pack", "还有下一页时要露出「加载更多」"
+    text = studio.lb_hist_info.cget("text")
+    assert "250" in text and "200" in text
+
+    studio._load_more_hist()
+    assert studio.lb_hist.size() == 250
+    assert len(set(studio._hist_paths)) == 250, "翻页不能出现重复条目"
+    assert studio.btn_hist_more.winfo_manager() == "", "翻到底后按钮应收起"
+    root.update()

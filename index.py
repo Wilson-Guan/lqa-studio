@@ -135,7 +135,8 @@ def update_text(path, text):
         pass
 
 
-def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created"):
+def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
+           offset=0):
     try:
         init()
         con = sqlite3.connect(DB_PATH)
@@ -152,9 +153,11 @@ def search(query, limit=100, kind=None, date_from=None, date_to=None, order="cre
             conds.append("created<=?")
             args.append(date_to)
         order_sql = "size" if order == "size" else "created"
+        # 排序加 id 兜底：同大小/同秒的条目顺序稳定，翻页才不会重复或漏行
         sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
-               + " AND ".join(conds) + " ORDER BY %s DESC LIMIT ?" % order_sql)
-        args.append(limit)
+               + " AND ".join(conds)
+               + " ORDER BY %s DESC, id DESC LIMIT ? OFFSET ?" % order_sql)
+        args.extend([max(int(limit or 0), 0), max(int(offset or 0), 0)])
         rows = con.execute(sql, args).fetchall()
         con.close()
         return rows

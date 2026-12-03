@@ -63,6 +63,7 @@ VID_CRIT_FREE = int(1.5 * GB)
 SCALE_LABELS = {"auto": "自动（跟随系统）", "1.0": "100%",
                 "1.25": "125%", "1.5": "150%", "1.75": "175%", "2.0": "200%", "2.5": "250%"}
 SCALE_VALUES = dict((v, k) for k, v in SCALE_LABELS.items())
+HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 
 
 # --------------------------------------------------------------------------- 主应用
@@ -1599,6 +1600,10 @@ class Studio:
         self.lb_hist_info.pack(side="left", fill="x", expand=True)
         Button(info_row, t("btn_clear_filters"), "ghost", self._clear_hist_filters, width=104,
                height=26).pack(side="right")
+        self.btn_hist_more = Button(info_row, t("btn_load_more"), "ghost",
+                                    self._load_more_hist, width=96, height=26)
+        self.btn_hist_more.pack(side="right", padx=(0, 8))
+        self.btn_hist_more.pack_forget()
 
         cstat = Card(p, t("card_stats"))
         cstat.pack(fill="x", pady=(10, 0))
@@ -1650,6 +1655,9 @@ class Studio:
         self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
 
         self._hist_paths = []
+        self._hist_texts = []
+        self._hist_flt = None
+        self._hist_total = 0
         self._refresh_hist_stats()
         self._do_history_search()
 
@@ -1743,16 +1751,7 @@ class Studio:
         self.cb_hist_order.set(t("label_sort_time"))
         self._do_history_search()
 
-    def _do_history_search(self):
-        flt = self._hist_filters()
-        if flt is None:
-            return
-        q, kind, date_from, date_to, order = flt
-        rows = history.search(q, 200, kind, date_from, date_to, order)
-        total = history.count_matches(q, kind, date_from, date_to)
-        self.lb_hist.delete(0, "end")
-        self._hist_paths = []
-        self._hist_texts = []
+    def _hist_append(self, rows):
         for rkind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
             klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(rkind, rkind)
@@ -1761,15 +1760,49 @@ class Studio:
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
             self._hist_texts.append(text or "")
-        msg = (t("hist_match_total") % (total, len(rows))) if total > len(rows) \
-            else (t("hist_match_count") % len(rows))
+
+    def _hist_info(self, total):
+        shown = len(self._hist_paths)
+        msg = (t("hist_match_total") % (total, shown)) if total > shown \
+            else (t("hist_match_count") % shown)
+        q, kind, date_from, date_to, order = self._hist_flt or ("", None, None, None, "")
         if q or kind or date_from or date_to:
             msg += "  ·  " + t("hist_filtered")
         self.lb_hist_info.configure(text=msg)
+        # 还有下一页就露出「加载更多」，翻到底就收起
+        if shown < total:
+            if not self.btn_hist_more.winfo_manager():
+                self.btn_hist_more.pack(side="right", padx=(0, 8))
+        else:
+            self.btn_hist_more.pack_forget()
+
+    def _do_history_search(self):
+        flt = self._hist_filters()
+        if flt is None:
+            return
+        self._hist_flt = flt
+        q, kind, date_from, date_to, order = flt
+        rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
+        self._hist_total = history.count_matches(q, kind, date_from, date_to)
+        self.lb_hist.delete(0, "end")
+        self._hist_paths = []
+        self._hist_texts = []
+        self._hist_append(rows)
+        self._hist_info(self._hist_total)
         try:
             self.lb_hist_sel.configure(text="")
         except Exception:
             pass
+
+    def _load_more_hist(self):
+        flt = getattr(self, "_hist_flt", None)
+        if not flt:
+            return
+        q, kind, date_from, date_to, order = flt
+        rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order,
+                              len(self._hist_paths))
+        self._hist_append(rows)
+        self._hist_info(getattr(self, "_hist_total", len(self._hist_paths)))
 
     def _open_hist_selected(self, e=None):
         path = self._hist_selected_path()

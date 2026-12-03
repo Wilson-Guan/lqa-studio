@@ -160,3 +160,17 @@ def test_add_judgments_batch(tmp_path, monkeypatch):
     stats, total = index.judgment_stats()
     assert total == 2
     assert index.add_judgments([]) == 0
+
+
+def test_search_offset_pages_without_gaps_or_dupes(db, tmp_path):
+    """「加载更多」靠 offset 翻页：同大小、同秒写入的条目也不能重复或漏行。"""
+    for i in range(7):
+        _mk(tmp_path, "shot_%02d.png" % i, kind="shot", size=100)   # 大小全相同
+    pages = []
+    for off in (0, 3, 6):
+        pages.append([r[2] for r in index.search("", limit=3, offset=off)])
+    flat = [n for page in pages for n in page]
+    assert len(flat) == 7
+    assert len(set(flat)) == 7, "翻页出现重复：%r" % flat
+    assert flat == [r[2] for r in index.search("", limit=10)]
+    assert index.search("", limit=3, offset=100) == []
