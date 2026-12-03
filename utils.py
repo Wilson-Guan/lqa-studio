@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.133"
+APP_VER = "1.8.134"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -230,12 +230,28 @@ def load_settings():
 
 
 def save_settings(s):
-    """写设置文件。返回是否写成——写失败（磁盘满、文件被占用）不能假装成功。"""
+    """写设置文件。返回是否写成——写失败（磁盘满、文件被占用）不能假装成功。
+
+    先写同目录的 .tmp 再原子替换：直接覆盖原文件时，写到一半断电/被杀
+    会留下半个 JSON，下次启动只能回退默认设置（用户配的路径、token 全丢）。
+    """
+    tmp = SETTINGS_PATH + ".tmp"
     try:
-        with io.open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
+        with io.open(tmp, "w", encoding="utf-8") as fh:
             json.dump(s, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except Exception:
+                pass
+        os.replace(tmp, SETTINGS_PATH)
         return True
     except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
         return False
 
 

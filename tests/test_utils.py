@@ -565,3 +565,22 @@ def test_read_text_handles_notepad_encodings(tmp_path):
     junk = tmp_path / "junk.txt"
     junk.write_bytes(bytes([255, 0, 254, 1, 128]))
     assert isinstance(read_text(str(junk)), str)
+
+
+def test_save_settings_is_atomic(tmp_path, monkeypatch):
+    """设置写盘要原子：写失败时原文件必须完好，且不留下 .tmp。"""
+    import json
+    import utils as U
+
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(U, "SETTINGS_PATH", str(path))
+    assert U.save_settings({"a": 1}) is True
+    assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
+    assert not (tmp_path / "settings.json.tmp").exists()
+
+    # 替换失败：返回 False、原文件不变、临时文件清掉
+    monkeypatch.setattr(U.os, "replace",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("locked")))
+    assert U.save_settings({"a": 2}) is False
+    assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
+    assert not (tmp_path / "settings.json.tmp").exists()
