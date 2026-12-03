@@ -220,3 +220,35 @@ def test_cli_version_and_self_check():
                           cwd=root, capture_output=True, text=True, timeout=180, env=env)
     assert chk2.returncode == 0, chk2.stderr
     assert "LQA Studio" in chk2.stdout
+
+
+def test_standalone_clis_report_version_and_config(tmp_path):
+    """两个独立 CLI 也要能 `--version`，缺少表格配置时给可操作提示而不是崩。"""
+    import importlib.util
+    import os
+    import subprocess
+    import sys
+    import utils
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name in ("批量插图.py", "语录体检.py"):
+        out = subprocess.run([sys.executable, os.path.join(root, name), "--version"],
+                             cwd=root, capture_output=True, text=True, timeout=120)
+        assert out.returncode == 0, out.stderr
+        assert utils.APP_VER in out.stdout
+
+    # 批量插图：没有 token 时明确报「未配置」并以 2 退出（--dry-run 不受影响）
+    spec = importlib.util.spec_from_file_location(
+        "bulk_insert_cli", os.path.join(root, "批量插图.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mapping = str(tmp_path / "mapping.tsv")
+    with open(mapping, "w", encoding="utf-8") as fh:
+        fh.write("95" + chr(9) + "shot.png" + chr(10))
+    mod.TOKEN = ""
+    old_argv = sys.argv
+    sys.argv = ["批量插图.py", mapping]
+    try:
+        assert mod.main() == 2
+    finally:
+        sys.argv = old_argv

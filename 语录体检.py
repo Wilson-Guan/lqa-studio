@@ -133,6 +133,12 @@ def main():
     ap.add_argument("--min-gap", type=float, default=0.60)
     ap.add_argument("--out", default=None)
     ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
+    try:
+        from utils import APP_VER as _ver
+    except Exception:
+        _ver = "?"
+    ap.add_argument("--version", action="version",
+                    version="LQA Studio quote-check v%s" % _ver)
     args = ap.parse_args()
 
     db = resolve_db(args.db)

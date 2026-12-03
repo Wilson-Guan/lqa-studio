@@ -99,13 +99,28 @@ def check_items(items):
     return fatal, notes
 
 
+def _app_version():
+    try:
+        from utils import APP_VER
+        return APP_VER
+    except Exception:
+        return "?"
+
+
 def main():
+    if "--version" in sys.argv:
+        print("LQA Studio batch-insert v%s" % _app_version())
+        return 0
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         print(__doc__)
         return 0 if len(sys.argv) > 1 else 1
     path = sys.argv[1]
     dry = "--dry-run" in sys.argv
     do_verify = "--verify" in sys.argv
+    if not dry and (not TOKEN or not SHEET):
+        print("未配置飞书表格 token/页签：请在 LQA Studio 设置页填写后重试"
+              "（--dry-run 不需要配置）")
+        return 2
 
     items = []
     with open(path, encoding="utf-8-sig") as fh:
