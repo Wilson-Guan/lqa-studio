@@ -611,3 +611,14 @@ def test_redact_secrets():
     assert "FAKE***" in out and "sk-s***" in out
     # 空值/短值不参与替换，避免把普通文本打成星号
     assert redact_secrets("hint: short", ["short"]) == "hint: short"
+
+
+def test_mark_matches():
+    """搜索结果高亮：大小写不敏感、多词、空输入原样。"""
+    from utils import mark_matches
+
+    assert mark_matches("Magic Tricks", ["magic"]) == "【Magic】 Tricks"
+    assert mark_matches("magic trick", ["magic", "trick"]) == "【magic】 【trick】"
+    assert mark_matches("abc", []) == "abc"
+    assert mark_matches("", ["a"]) == ""
+    assert mark_matches("a.b c", ["a.b"]) == "【a.b】 c", "正则元字符要转义"

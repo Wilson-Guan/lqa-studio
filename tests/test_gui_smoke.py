@@ -3260,3 +3260,23 @@ def test_open_txt_prefers_current_media(studio_app, tmp_path, monkeypatch):
     studio._open_last_txt()
     assert opened == [str(old_txt)], opened
     root.update()
+
+
+def test_history_preview_highlights_search_term(studio_app, tmp_path):
+    """搜索时选中条目，预览里要把命中词标出来（【命中】）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    p = tmp_path / "clip_x.wav"
+    p.write_bytes(b"x")
+    L.history.add("audio", str(p), "magic trick here")
+    studio.var_hist.set("magic")
+    studio._do_history_search()
+    assert studio.lb_hist.size() == 1
+    studio.lb_hist.selection_set(0)
+    studio._hist_sel_changed()
+    text = studio.lb_hist_sel.cget("text")
+    assert "【magic】" in text, text
+    studio.var_hist.set("")
+    studio._do_history_search()
+    root.update()

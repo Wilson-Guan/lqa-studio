@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.159"
+APP_VER = "1.8.160"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -748,6 +748,19 @@ def parse_date_range(frm, to):
     if t0 is not None and t1 is not None and t0 > t1:
         return t0, t1, "reversed"
     return t0, t1, ""
+
+
+def mark_matches(text, words, left="【", right="】"):
+    """给文本里的命中词两侧加标记（大小写不敏感），用于搜索结果高亮。
+
+    words 为空、文本为空或全是空串时原样返回；标记本身不改变大小写。
+    """
+    text = str(text or "")
+    words = [w for w in (words or []) if w]
+    if not text or not words:
+        return text
+    pat = re.compile("(" + "|".join(re.escape(w) for w in words) + ")", re.IGNORECASE)
+    return pat.sub(lambda m: left + m.group(1) + right, text)
 
 
 def redact_secrets(text, values):

@@ -25,7 +25,7 @@ from tkinter import ttk, filedialog, messagebox
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen, read_text,
-                   parse_resolution, redact_secrets,
+                   parse_resolution, redact_secrets, mark_matches,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
@@ -1323,16 +1323,13 @@ class Studio:
             con.close()
 
     def _lang_lines(self, rows):
-        pat = re.compile("(" + "|".join(re.escape(w) for w in self._lang_words) + ")",
-                         re.IGNORECASE)
+        words = getattr(self, "_lang_words", [])
         out = []
         for idx, key, zh, en in rows:
-            def hl(s):
-                if not s:
-                    return ""
-                return pat.sub(r"【\1】", s)
-            out.append("%s | %s | %s | %s" % (idx, hl(key), hl(zh or ""), hl(en or "")))
-        return "\n".join(out)
+            out.append("%s | %s | %s | %s" % (
+                idx, mark_matches(key, words), mark_matches(zh or "", words),
+                mark_matches(en or "", words)))
+        return chr(10).join(out)
 
     def _lang_info(self):
         n = len(getattr(self, "_lang_rows", []))
@@ -2217,7 +2214,12 @@ class Studio:
             idx = sel[0]
             if idx < len(texts) and texts[idx]:
                 one = texts[idx].replace("\n", " ").strip()
-                preview = "  |  " + (one[:60] + "…" if len(one) > 60 else one)
+                one = one[:60] + chr(8230) if len(one) > 60 else one
+                try:
+                    words = [w for w in (self.var_hist.get() or '').split() if w]
+                except Exception:
+                    words = []
+                preview = "  |  " + mark_matches(one, words)
         self.lb_hist_sel.configure(text=shorten(path, 72) + mark + preview)
 
     def _hist_filters(self, quiet=False):
