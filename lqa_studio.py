@@ -1776,6 +1776,7 @@ class Studio:
         self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
         self.lb_hist.bind("<Return>", self._open_hist_selected)
         self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
+        self.lb_hist.bind("<Button-3>", self._hist_menu)
 
         self._hist_paths = []
         self._hist_texts = []
@@ -1926,6 +1927,57 @@ class Studio:
                               len(self._hist_paths))
         self._hist_append(rows)
         self._hist_info(getattr(self, "_hist_total", len(self._hist_paths)))
+
+    def _hist_menu_items(self, path, has_text=False):
+        """历史页右键菜单项（抽出来方便测试，不用真的弹菜单）。"""
+        items = [
+            (t("btn_open_file"), lambda: self._open_hist_selected()),
+            (t("btn_open_dir"), self._open_hist_dir),
+            (t("btn_copy_path"), self._copy_hist_path),
+        ]
+        if path.lower().endswith((".png", ".jpg", ".jpeg")):
+            items.append((t("btn_preview"), self._preview_hist))
+        if has_text:
+            items.append((t("btn_copy_content"), self._copy_hist_text))
+        items += [(None, None), (t("btn_remove_from_hist"), self._remove_hist_selected)]
+        return items
+
+    def _hist_menu(self, e):
+        """右键：先选中指针下的那一行，再弹出菜单。
+
+        历史页原来没有单条删除：只能「清理失效」（要文件真的没了）或
+        「清空全部」。某条记错了、或者不想让它在列表里，只能删文件。
+        """
+        idx = self.lb_hist.nearest(e.y)
+        if idx < 0 or idx >= len(self._hist_paths):
+            return
+        self.lb_hist.selection_clear(0, "end")
+        self.lb_hist.selection_set(idx)
+        self.lb_hist.activate(idx)
+        path = self._hist_paths[idx]
+        texts = getattr(self, "_hist_texts", [])
+        has_text = idx < len(texts) and bool(texts[idx])
+        menu = tk.Menu(self.root, tearoff=0)
+        for label, cmd in self._hist_menu_items(path, has_text):
+            if label is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=label, command=cmd)
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _remove_hist_selected(self):
+        """只从历史索引里移除这一条，文件不动。"""
+        path = self._hist_selected_path()
+        if not path:
+            return
+        name = os.path.basename(path)
+        history.delete_by_path(path)
+        self._refresh_hist_stats()
+        self._do_history_search()
+        self.toast.show(t("msg_hist_removed") % shorten(name, 40), "ok")
 
     def _open_hist_selected(self, e=None):
         path = self._hist_selected_path()

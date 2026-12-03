@@ -2094,3 +2094,36 @@ def test_gal_page_size_accounts_for_ui_scale():
     assert L.gal_page_size(0, 1.0) == 12
     # 上限 24
     assert L.gal_page_size(100000, 1.0) == 24
+
+
+def test_history_remove_entry_keeps_file(studio_app, monkeypatch, tmp_path):
+    """历史页单条移除：只删索引，不删文件；菜单项按类型给出。"""
+    import lqa_studio as L
+    from i18n import t
+
+    studio, root = studio_app
+    p1 = tmp_path / "keep_a.png"
+    p1.write_bytes(b"png")
+    p2 = tmp_path / "keep_b.wav"
+    p2.write_bytes(b"wav")
+    L.history.add("shot", str(p1), "ocr text")
+    L.history.add("audio", str(p2), "voice text")
+    studio._do_history_search()
+    assert studio.lb_hist.size() == 2
+
+    # 菜单项：图片有「预览」+「复制内容」，音频没有预览
+    shot_labels = [x[0] for x in studio._hist_menu_items(str(p1), True)]
+    audio_labels = [x[0] for x in studio._hist_menu_items(str(p2), False)]
+    assert t("btn_preview") in shot_labels
+    assert t("btn_preview") not in audio_labels
+    assert t("btn_copy_content") in shot_labels
+    assert t("btn_remove_from_hist") in shot_labels
+
+    # 选中并移除第一条
+    studio.lb_hist.selection_set(0)
+    removed = studio._hist_paths[0]
+    studio._remove_hist_selected()
+    assert studio.lb_hist.size() == 1
+    assert removed not in [r[1] for r in L.history.search("")]
+    assert os.path.exists(removed), "只删索引，文件必须还在"
+    root.update()
