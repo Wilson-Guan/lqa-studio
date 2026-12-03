@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """LQA Studio 常量、设置与工具函数。"""
-import io
+import codecs
 import difflib
+import io
 import json
 import os
 import re
@@ -23,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.110"
+APP_VER = "1.8.111"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -557,6 +558,33 @@ def clamp_scale_to_screen(factor, screen_w=None, screen_h=None,
     if f > cap:
         return round(cap, 2), True
     return f, False
+
+
+def read_text(path):
+    """读用户可能用记事本改过的 txt：自动识别 UTF-8(BOM) / UTF-16 / GBK。
+
+    转写结果鼓励测试员打开改错别字（「结果可编辑」），Windows 记事本另存
+    成 GBK 或 UTF-16 之后，界面里再用 utf-8 硬读就抛 UnicodeDecodeError，
+    只会显示「加载失败」，文件看起来像坏了。行尾统一成 LF，文本框与
+    词数统计才不会把 CR 算进去。
+    """
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    if raw.startswith(codecs.BOM_UTF16_LE) or raw.startswith(codecs.BOM_UTF16_BE):
+        encs = ("utf-16", "utf-8-sig", "gbk")
+    else:
+        encs = ("utf-8-sig", "gbk", "utf-16")
+    text = None
+    for enc in encs:
+        try:
+            text = raw.decode(enc)
+            break
+        except Exception:
+            continue
+    if text is None:
+        text = raw.decode("utf-8", errors="replace")
+    cr, lf = chr(13), chr(10)
+    return text.replace(cr + lf, lf).replace(cr, lf)
 
 
 def sibling_with_suffix(path, suffix):

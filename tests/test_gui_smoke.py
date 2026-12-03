@@ -2127,3 +2127,17 @@ def test_history_remove_entry_keeps_file(studio_app, monkeypatch, tmp_path):
     assert removed not in [r[1] for r in L.history.search("")]
     assert os.path.exists(removed), "只删索引，文件必须还在"
     root.update()
+
+
+def test_batch_summary_reads_gbk_transcript(studio_app, tmp_path):
+    """批量汇总要能读记事本存成 GBK 的转写 txt（以前会 UnicodeDecodeError）。"""
+    studio, root = studio_app
+    media = tmp_path / "clip_a.wav"
+    media.write_bytes(b"wav")
+    (tmp_path / "clip_a.txt").write_bytes("中文逐句\r\n第二行".encode("gbk"))
+    studio._batch_summary([str(media)])
+    summaries = list(tmp_path.glob("batch_summary_*.txt"))
+    assert summaries, "应当生成汇总文件"
+    body = summaries[0].read_text(encoding="utf-8")
+    assert "中文逐句" in body and "第二行" in body
+    root.update()

@@ -541,3 +541,27 @@ def test_clamp_scale_to_screen():
     # 4K 桌面（2160 高）能容下 250%
     f3, capped3 = clamp_scale_to_screen(2.5, 3840, 2160)
     assert not capped3 and f3 == 2.5
+
+
+def test_read_text_handles_notepad_encodings(tmp_path):
+    """转写 txt 被记事本另存成 GBK/UTF-16 后仍要能读出来。"""
+    from utils import read_text
+
+    crlf = chr(13) + chr(10)
+    body = "第一行：魔法技巧" + crlf + "second line" + chr(10)
+    expect = "第一行：魔法技巧" + chr(10) + "second line" + chr(10)
+    cases = {
+        "u8.txt": body.encode("utf-8"),
+        "u8bom.txt": body.encode("utf-8-sig"),
+        "gbk.txt": body.encode("gbk"),
+        "u16.txt": body.encode("utf-16"),
+    }
+    for name, raw in cases.items():
+        p = tmp_path / name
+        p.write_bytes(raw)
+        assert read_text(str(p)) == expect, name
+
+    # 纯二进制垃圾不能抛异常，只能退化成替换字符
+    junk = tmp_path / "junk.txt"
+    junk.write_bytes(bytes([255, 0, 254, 1, 128]))
+    assert isinstance(read_text(str(junk)), str)

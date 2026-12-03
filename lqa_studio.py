@@ -24,7 +24,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
-                   TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen,
+                   TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen, read_text,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
@@ -692,8 +692,7 @@ class Studio:
         if idx < 0 or idx >= len(paths):
             return
         try:
-            with open(paths[idx], encoding="utf-8") as fh:
-                content = fh.read()
+            content = read_text(paths[idx])
             self.txt_a.configure(state="normal")
             self.txt_a.delete("1.0", "end")
             self.txt_a._ph = False
@@ -4392,8 +4391,8 @@ class Studio:
             for f in files:
                 txt = os.path.splitext(f)[0] + ".txt"
                 if os.path.exists(txt):
-                    with open(txt, encoding="utf-8") as fh:
-                        parts.append("==== %s ====\n%s" % (os.path.basename(f), fh.read().strip()))
+                    content = read_text(txt)
+                    parts.append("==== %s ====" % os.path.basename(f) + chr(10) + content.strip())
             if not parts:
                 return
             summary = os.path.join(os.path.dirname(files[0]),
