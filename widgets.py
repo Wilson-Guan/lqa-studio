@@ -20,14 +20,6 @@ def _blend(c1, c2, t):
 class Button(tk.Canvas):
     """圆角按钮，canvas 自绘，支持 hover / press / disabled。"""
 
-    KINDS = {
-        "primary": (T.accent, "#F2F7FF"),
-        "secondary": (T.surface2, T.text),
-        "ghost": (T.surface, T.dim),
-        "danger": (T.red, "#FFFFFF"),
-        "success": (T.green, "#FFFFFF"),
-    }
-
     def __init__(self, master, text="", kind="primary", command=None,
                  width=120, height=36, radius=9, icon=None, font_size=10):
         S = T.scale
@@ -175,7 +167,7 @@ class NavItem(tk.Canvas):
         S = T.scale
         self._S = S
         width, height = int(round(width * S)), int(round(height * S))
-        super().__init__(master, width=width, height=height, bg=T.bg,
+        super().__init__(master, width=width, height=height, bg=T.surface,
                          highlightthickness=0, bd=0, cursor="hand2")
         self._icon, self._text, self._cmd = icon, text, command
         self.cw, self.ch = width, height
@@ -204,13 +196,13 @@ class NavItem(tk.Canvas):
                        max(1, int(2 * S)), fill=T.accent, outline="")
             fg = T.text
         elif self.chover:
-            round_rect(self, 0, 0, self.cw, self.ch, r, fill=T.surface, outline=T.surface)
+            round_rect(self, 0, 0, self.cw, self.ch, r, fill=T.surface2, outline=T.surface2)
             fg = T.text
         else:
             fg = T.dim
         ix = int(20 * S)
         self.create_text(ix, self.ch / 2, text=self._icon,
-                         fill=T.accent if self._active else T.dim,
+                         fill=T.accent if self._active else (T.text if self.chover else T.dim),
                          anchor="w", font=(T.f_icon, 13))
         # 文字起点按图标实际宽度算：固定 46px 在放大字号时会让图标压到字上
         try:

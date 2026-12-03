@@ -343,22 +343,22 @@ class Studio:
         body.pack(fill="both", expand=True)
 
         # 左侧导航
-        rail = tk.Frame(body, bg=T.bg, width=int(212 * S))
+        rail = tk.Frame(body, bg=T.surface, width=int(212 * S))
         rail.pack(side="left", fill="y")
         rail.pack_propagate(False)
 
-        logo = tk.Frame(rail, bg=T.bg)
+        logo = tk.Frame(rail, bg=T.surface)
         logo.pack(fill="x", padx=int(18 * S), pady=(int(20 * S), int(22 * S)))
-        badge = tk.Canvas(logo, width=int(34 * S), height=int(34 * S), bg=T.bg, highlightthickness=0)
+        badge = tk.Canvas(logo, width=int(34 * S), height=int(34 * S), bg=T.surface, highlightthickness=0)
         badge.pack(side="left")
         round_rect(badge, 1, 1, int(34 * S) - 1, int(34 * S) - 1, int(9 * S), fill=T.accent, outline="")
         badge.create_text(int(17 * S), int(17 * S), text="L", fill="#08101E",
                           font=(T.f_num, 14, "bold"))
-        box = tk.Frame(logo, bg=T.bg)
+        box = tk.Frame(logo, bg=T.surface)
         box.pack(side="left", padx=int(10 * S))
-        tk.Label(box, text=APP_NAME, bg=T.bg, fg=T.text,
+        tk.Label(box, text=APP_NAME, bg=T.surface, fg=T.text,
                  font=(T.f_ui, 11, "bold")).pack(anchor="w")
-        tk.Label(box, text=t("app_subtitle"), bg=T.bg, fg=T.dim2,
+        tk.Label(box, text=t("app_subtitle"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 7)).pack(anchor="w")
 
         for key, icon, label in (("shot", I_SHOT, t("nav_shot")), ("audio", I_MIC, t("nav_audio")),
@@ -368,18 +368,20 @@ class Studio:
             if self.is_lite and key == "lang":
                 continue  # Lite 模式隐藏语言包判读页
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
-            item.pack(padx=16, pady=2)
+            item.pack(padx=16, pady=3)
             self.nav[key] = item
 
         tk.Frame(rail, bg=T.border, height=1).pack(fill="x", padx=18, pady=12)
 
         for key, icon, label in (("settings", I_GEAR, t("nav_settings")), ("about", I_INFO, t("nav_about"))):
             item = NavItem(rail, icon, label, lambda k=key: self.select(k))
-            item.pack(padx=16, pady=2)
+            item.pack(padx=16, pady=3)
             self.nav[key] = item
 
-        tk.Label(rail, text="v%s" % APP_VER, bg=T.bg, fg=T.dim2,
+        tk.Label(rail, text="v%s" % APP_VER, bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="bottom", pady=14)
+
+        tk.Frame(body, bg=T.border, width=max(1, int(round(S)))).pack(side="left", fill="y")
 
         # 右侧
         right = tk.Frame(body, bg=T.bg)
