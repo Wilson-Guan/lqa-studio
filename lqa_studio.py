@@ -1088,7 +1088,7 @@ class Studio:
         self.lb_local_terms.pack(side="left", padx=6)
         self._refresh_local_terms()
 
-        c2 = Card(p, t("card_result"))
+        c2 = Card(p, t("card_result"), t("hint_dbl_click"))
         c2.pack(fill="both", expand=True, pady=10)
         # 底部按钮行先钉住，结果框再吃剩下的高度：最小窗口里结果卡只有
         # 一百多像素，反过来 pack 会让按钮行被裁到窗口外。
