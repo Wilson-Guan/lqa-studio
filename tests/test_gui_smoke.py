@@ -3444,6 +3444,7 @@ def test_diagnostics_meta_has_support_facts(studio_app, tmp_path, monkeypatch):
     assert "langpack=yes" in meta
     assert "out_root=ok" in meta
     assert "watch=off" in meta
+    assert "db=wal/" in meta, meta
     root.update()
 
 

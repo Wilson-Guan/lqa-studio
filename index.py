@@ -117,6 +117,21 @@ def take_repair():
     return msg
 
 
+def health_meta():
+    """诊断用：返回 (journal_mode, 条目数)；读不到时 ("?", 0)。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        try:
+            mode = con.execute("PRAGMA journal_mode").fetchone()[0]
+            items = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+            return str(mode or "?"), int(items)
+        finally:
+            con.close()
+    except Exception:
+        return "?", 0
+
+
 def health():
     """返回库健康说明；正常返回空串。"""
     msg = take_repair()

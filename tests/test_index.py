@@ -428,3 +428,12 @@ def test_db_uses_wal_and_sidecars_are_gitignored(db):
     with io.open(os.path.join(root, ".gitignore"), encoding="utf-8") as fh:
         body = fh.read()
     assert "*-wal" in body and "*-shm" in body
+
+
+def test_health_meta_reports_mode_and_count(db, tmp_path):
+    """诊断用：日志模式与条目数要能取到。"""
+    _mk(tmp_path, "a.png")
+    _mk(tmp_path, "b.png")
+    mode, items = index.health_meta()
+    assert mode.lower() == "wal", mode
+    assert items == 2
