@@ -357,9 +357,9 @@ class Studio:
         box = tk.Frame(logo, bg=T.surface)
         box.pack(side="left", padx=int(10 * S))
         tk.Label(box, text=APP_NAME, bg=T.surface, fg=T.text,
-                 font=(T.f_ui, 11, "bold")).pack(anchor="w")
+                 font=(T.f_ui, T.fs_body, "bold")).pack(anchor="w")
         tk.Label(box, text=t("app_subtitle"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 7)).pack(anchor="w")
+                 font=(T.f_ui, T.fs_micro)).pack(anchor="w")
 
         for key, icon, label in (("shot", I_SHOT, t("nav_shot")), ("audio", I_MIC, t("nav_audio")),
                                  ("screen", I_VIDEO, t("nav_screen")), ("text", I_DOC, t("nav_text")),
@@ -379,7 +379,7 @@ class Studio:
             self.nav[key] = item
 
         tk.Label(rail, text="v%s" % APP_VER, bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="bottom", pady=14)
+                 font=(T.f_ui, T.fs_caption)).pack(side="bottom", pady=14)
 
         tk.Frame(body, bg=T.border, width=max(1, int(round(S)))).pack(side="left", fill="y")
 
@@ -393,10 +393,10 @@ class Studio:
         title_stack = tk.Frame(head, bg=T.bg)
         title_stack.pack(side="left", padx=(4, 0), expand=True, anchor="w")
         self.lb_title = tk.Label(title_stack, text="", bg=T.bg, fg=T.text,
-                                 font=(T.f_ui, 18, "bold"))
+                                 font=(T.f_ui, T.fs_display, "bold"))
         self.lb_title.pack(anchor="w")
         self.lb_sub = tk.Label(title_stack, text="", bg=T.bg, fg=T.dim,
-                               font=(T.f_ui, 10))
+                               font=(T.f_ui, T.fs_body))
         self.lb_sub.pack(anchor="w", pady=(2, 0))
 
         self.host = tk.Frame(right, bg=T.bg)
@@ -405,9 +405,9 @@ class Studio:
         bar = tk.Frame(right, bg=T.bg, height=int(34 * S))
         bar.pack(fill="x", padx=(0, int(22 * S)), pady=(0, int(10 * S)))
         bar.pack_propagate(False)
-        self.lb_status = tk.Label(bar, text=t("label_ready"), bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_status = tk.Label(bar, text=t("label_ready"), bg=T.bg, fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_status.pack(side="left", padx=4)
-        self.lb_out = tk.Label(bar, text="", bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_out = tk.Label(bar, text="", bg=T.bg, fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_out.pack(side="right", padx=4)
         self.lb_out.configure(text=tr("输出  ") + shorten(self.st.get("out_root"), 46))
 
@@ -463,7 +463,7 @@ class Studio:
         Button(row, t("btn_shot_full"), "primary", self.shot_full, width=130, icon=I_SHOT).pack(side="left")
         Button(row, t("btn_shot_region"), "secondary", self.shot_region, width=130).pack(side="left", padx=10)
         Button(row, t("btn_shot_delay"), "ghost", self.shot_delay, width=110).pack(side="left")
-        tk.Label(row, text=t("label_delay_sec"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(10, 4))
+        tk.Label(row, text=t("label_delay_sec"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(10, 4))
         self.cb_delay = ttk.Combobox(row, values=["1", "3", "5", "10"], state="readonly", width=4)
         self.cb_delay.set("3")
         self.cb_delay.pack(side="left")
@@ -478,7 +478,7 @@ class Studio:
             bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row2, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         if not self.is_lite:
             self.sw_ocr_after = Switch(
                 row2, bool(self.st.get("auto_ocr", False)),
@@ -486,11 +486,11 @@ class Studio:
                 bg=T.surface)
             self.sw_ocr_after.pack(side="left", padx=(16, 6))
             tk.Label(row2, text=t("label_auto_ocr"), bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, 9)).pack(side="left")
+                     font=(T.f_ui, T.fs_label)).pack(side="left")
 
         wrow = tk.Frame(c1.inner, bg=T.surface)
         wrow.pack(fill="x", pady=(8, 0))
-        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_win = ttk.Combobox(wrow, values=[], state="readonly", width=36)
         self.cb_win.pack(side="left", padx=8)
         Button(wrow, t("btn_shot_window"), "ghost", self.shot_window, width=96, height=30).pack(side="left", padx=8)
@@ -498,9 +498,9 @@ class Studio:
 
         mrow = tk.Frame(c1.inner, bg=T.surface)
         mrow.pack(fill="x", pady=(8, 0))
-        tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.en_module = tk.Entry(mrow, width=22, bg=T.surface2, fg=T.text, insertbackground=T.text,
-                                  relief="flat", font=(T.f_ui, 10))
+                                  relief="flat", font=(T.f_ui, T.fs_body))
         self.en_module.pack(side="left", padx=8, ipady=3)
         self.en_module.insert(0, self.st.get("shot_module", ""))
         self.en_module.bind("<KeyRelease>",
@@ -508,8 +508,8 @@ class Studio:
         self.sw_watermark = Switch(mrow, self.st.get("shot_watermark", True),
                                    command=lambda v: self.st.__setitem__("shot_watermark", v), bg=T.surface)
         self.sw_watermark.pack(side="left", padx=(16, 6))
-        tk.Label(mrow, text=t("label_watermark"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
-        tk.Label(mrow, text=t("label_format"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(16, 4))
+        tk.Label(mrow, text=t("label_watermark"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
+        tk.Label(mrow, text=t("label_format"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(16, 4))
         self.cb_shot_fmt = ttk.Combobox(mrow, values=["PNG", "JPG"], state="readonly", width=6)
         self.cb_shot_fmt.set(self.st.get("shot_format", "png").upper())
         self.cb_shot_fmt.pack(side="left")
@@ -523,7 +523,7 @@ class Studio:
                                    cursor="arrow", height=120)
         self.shot_prev.pack(fill="both", expand=True)
         self.shot_prev.create_text(20, 20, anchor="nw", text=t("ph_shot_empty"),
-                                   fill=T.dim2, font=(T.f_ui, 10))
+                                   fill=T.dim2, font=(T.f_ui, T.fs_body))
         self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
@@ -541,7 +541,7 @@ class Studio:
             # 第一行：OCR 引擎 + 判读主操作
             rowA = tk.Frame(self.ocr_bar, bg=T.surface)
             rowA.pack(fill="x")
-            tk.Label(rowA, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(0, 4))
+            tk.Label(rowA, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(0, 4))
             self.cb_ocr_lang = ttk.Combobox(rowA, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
                                             state="readonly", width=11)
             self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
@@ -577,12 +577,12 @@ class Studio:
 
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
-        self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, 9))
+        self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label))
         self.lb_shot.pack(side="left")
-        tk.Label(foot, text=t("label_buglist_row"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
+        tk.Label(foot, text=t("label_buglist_row"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="right")
         self.var_feishu_row = tk.StringVar()
         tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
         Button(foot, t("btn_push_feishu"), "ghost", self._push_to_feishu, width=80, height=32).pack(side="right", padx=3)
         Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=80, height=32).pack(side="right", padx=3)
@@ -605,7 +605,7 @@ class Studio:
         left.pack(side="left", fill="y")
         dev_row = tk.Frame(left.inner, bg=T.surface)
         dev_row.pack(fill="x", pady=(0, 6))
-        tk.Label(dev_row, text=t("label_endpoint"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(dev_row, text=t("label_endpoint"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_adev = ttk.Combobox(dev_row, values=[t("label_endpoint_auto")],
                                     state="readonly", width=22)
         self.cb_adev.current(0)
@@ -615,12 +615,12 @@ class Studio:
 
         auto_row = tk.Frame(left.inner, bg=T.surface)
         auto_row.pack(fill="x", pady=(0, 6))
-        tk.Label(auto_row, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(auto_row, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_a_autostop = ttk.Combobox(auto_row, values=["0", "30", "60", "120", "300"],
                                           state="readonly", width=6)
         self.cb_a_autostop.set("0")
         self.cb_a_autostop.pack(side="left", padx=6)
-        tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
+        tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
         mid = tk.Frame(left.inner, bg=T.surface)
         S = T.scale
@@ -636,7 +636,7 @@ class Studio:
                                   font=(T.f_num, 20, "bold"))
         self.lb_atimer.pack()
         tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(pady=(2, 10))
+                 font=(T.f_ui, T.fs_caption)).pack(pady=(2, 10))
         self.meter = LevelMeter(mid, width=int(170 * S), height=8, bg=T.surface)
         self.meter.pack(side="left", pady=(0, 6))
         self.lb_level = tk.Label(mid, text="0%", bg=T.surface, fg=T.dim,
@@ -646,7 +646,7 @@ class Studio:
         self.wave.pack(pady=(0, 12))
         self._wave = [0.0] * 105
         self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
-                                font=(T.f_ui, 8), wraplength=int(210 * S), justify="center")
+                                font=(T.f_ui, T.fs_caption), wraplength=int(210 * S), justify="center")
         self.lb_adev.pack()
 
         # 底部固定区先 pack(side="bottom")，录音区（mid）再吃剩下的高度。
@@ -658,7 +658,7 @@ class Studio:
         Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
         self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                      highlightthickness=0, selectbackground=T.accent,
-                                     selectforeground="#FFFFFF", font=(T.f_ui, 9), height=7,
+                                     selectforeground="#FFFFFF", font=(T.f_ui, T.fs_label), height=7,
                                      activestyle="none")
         self.audio_list.pack(side="bottom", fill="x")
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
@@ -666,11 +666,11 @@ class Studio:
         self.var_audio_q = tk.StringVar()
         self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
         tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(
                      side="bottom", fill="x", pady=(4, 6), ipady=3)
         tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(side="bottom", anchor="w")
+                 font=(T.f_ui, T.fs_caption)).pack(side="bottom", anchor="w")
         ttk.Separator(left.inner, orient="horizontal").pack(side="bottom", fill="x", pady=(14, 8))
         mid.pack(expand=True)
 
@@ -702,24 +702,24 @@ class Studio:
         self.sw_auto_copy = Switch(opt, False, bg=T.surface)
         self.sw_auto_copy.pack(side="left", padx=(0, 6))
         tk.Label(opt, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(side="left")
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.sw_auto_open = Switch(opt, False, bg=T.surface)
         self.sw_auto_open.pack(side="left", padx=(14, 6))
         tk.Label(opt, text=t("label_auto_open"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(side="left")
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
 
         # 历史转写结果单独一行：和五个按钮挤一行时，最小窗口里下拉框会被挤没
         histrow = tk.Frame(right.inner, bg=T.surface)
         histrow.pack(side="bottom", fill="x", pady=(8, 0))
         tk.Label(histrow, text=t("label_hist_txt"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(side="left")
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_hist_txt = ttk.Combobox(histrow, values=[], state="readonly", width=24)
         self.cb_hist_txt.pack(side="left", padx=(8, 0))
         self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
 
         prow = tk.Frame(right.inner, bg=T.surface)
         prow.pack(side="bottom", fill="x", pady=(0, 6))
-        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.prog_a = Progress(prow, width=240)
         self.prog_a.pack(side="left", padx=8)
         self.lb_prog_a = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
@@ -911,7 +911,7 @@ class Studio:
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
-        tk.Label(row, text=t("label_capture_area"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(row, text=t("label_capture_area"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self._res_opts = self._res_options()
         crs = self.st.get("custom_res_list", [])
         cr = self.st.get("custom_res", "")
@@ -928,7 +928,7 @@ class Studio:
                       self.st.get("video_res"))
         self.cb_res.pack(side="left", padx=(8, 18))
         self.cb_res.bind("<<ComboboxSelected>>", lambda e: self._pick_custom_res())
-        tk.Label(row, text=t("label_fps"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(row, text=t("label_fps"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_fps = ttk.Combobox(row, values=["15", "24", "25", "30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
         self.cb_fps.pack(side="left", padx=(8, 18))
@@ -937,26 +937,26 @@ class Studio:
                             command=self._set_video_audio, bg=T.surface)
         self.sw_va.pack(side="left")
         tk.Label(row, text=t("label_capture_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
+                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=(8, 0))
         self.sw_hl = Switch(row, self.st.get("click_highlight", False),
                             command=lambda v: self.st.__setitem__("click_highlight", v), bg=T.surface)
         self.sw_hl.pack(side="left", padx=(16, 6))
         tk.Label(row, text=t("label_click_hl"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         # 第二行：高亮时长/颜色 + 输出选项。和上一行挤在一起时请求宽度
         # 1024px（卡片只有 734px），颜色下拉和两个输出开关会被推出卡片
         rowB = tk.Frame(c1.inner, bg=T.surface)
         rowB.pack(fill="x", pady=(8, 0))
         tk.Label(rowB, text=t("label_hl_dur"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_hl_dur = ttk.Combobox(rowB, values=["0.3", "0.5", "1.0"], state="readonly", width=5)
         self.cb_hl_dur.set(self.st.get("click_hl_duration", "0.5"))
         self.cb_hl_dur.pack(side="left", padx=6)
         self.cb_hl_dur.bind("<<ComboboxSelected>>",
                             lambda e: self.st.__setitem__("click_hl_duration", self.cb_hl_dur.get()))
-        tk.Label(rowB, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(rowB, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left")
         tk.Label(rowB, text=t("label_hl_color"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left", padx=(16, 0))
+                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=(16, 0))
         self.cb_hl_color = ttk.Combobox(rowB, values=color_labels(), state="readonly", width=7)
         self.cb_hl_color.set(color_label(self.st.get("click_hl_color", "red")))
         self.cb_hl_color.pack(side="left", padx=6)
@@ -967,37 +967,37 @@ class Studio:
                                   command=lambda v: self.st.__setitem__("video_open_dir", v), bg=T.surface)
         self.sw_open_dir.pack(side="left", padx=(20, 6))
         tk.Label(rowB, text=t("label_open_dir"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.sw_copy_path = Switch(rowB, self.st.get("video_copy_path", False),
                                    command=lambda v: self.st.__setitem__("video_copy_path", v), bg=T.surface)
         self.sw_copy_path.pack(side="left", padx=(14, 6))
         tk.Label(rowB, text=t("label_copy_path"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
 
         encrow = tk.Frame(c1.inner, bg=T.surface)
         encrow.pack(fill="x", pady=(8, 0))
-        tk.Label(encrow, text=t("label_encoder"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(encrow, text=t("label_encoder"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.lb_enc = tk.Label(encrow, text=t("label_detecting"), bg=T.surface, fg=T.dim2,
-                               font=(T.f_ui, 9))
+                               font=(T.f_ui, T.fs_label))
         self.lb_enc.pack(side="left", padx=8)
 
         qrow = tk.Frame(c1.inner, bg=T.surface)
         qrow.pack(fill="x", pady=(8, 0))
-        tk.Label(qrow, text=t("label_quality"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(qrow, text=t("label_quality"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_quality = ttk.Combobox(qrow, values=quality_labels(), state="readonly", width=9)
         self.cb_quality.set(quality_label(self.st.get("video_quality", "medium")))
         self.cb_quality.pack(side="left", padx=8)
         tk.Label(qrow, text=t("label_quality_hint"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         wrow = tk.Frame(c1.inner, bg=T.surface)
         wrow.pack(fill="x", pady=(8, 0))
-        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_win_vid = ttk.Combobox(wrow, values=[], state="readonly", width=30)
         self.cb_win_vid.pack(side="left", padx=8)
         Button(wrow, t("btn_refresh"), "ghost", self._refresh_win_vid, width=64, height=28).pack(side="left", padx=8)
         tk.Label(wrow, text=tr("选窗口则优先录窗口，不选则按上方区域"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_record"))
         c2.pack(fill="x", pady=10)
@@ -1009,14 +1009,14 @@ class Studio:
         self.lb_vtimer = tk.Label(row2, text="00:00", bg=T.surface, fg=T.text,
                                   font=(T.f_num, 16, "bold"))
         self.lb_vtimer.pack(side="left", padx=16)
-        self.lb_vpath = tk.Label(row2, text=tr("待机"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_vpath = tk.Label(row2, text=tr("待机"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_vpath.pack(side="left")
-        tk.Label(row2, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(20, 4))
+        tk.Label(row2, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(20, 4))
         self.cb_autostop = ttk.Combobox(row2, values=["0", "10", "30", "60", "120", "300"],
                                         state="readonly", width=5)
         self.cb_autostop.set("0")
         self.cb_autostop.pack(side="left")
-        tk.Label(row2, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
+        tk.Label(row2, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
         c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
@@ -1043,7 +1043,7 @@ class Studio:
         self.var_path = tk.StringVar()
         self.entry_path = tk.Entry(holder, textvariable=self.var_path, bg=T.surface2,
                                    fg=T.dim2, insertbackground=T.text, relief="flat",
-                                   bd=0, font=(T.f_ui, 9), highlightthickness=0)
+                                   bd=0, font=(T.f_ui, T.fs_label), highlightthickness=0)
         self.entry_path.pack(fill="x", padx=10, pady=7)
         self._ph_path = "粘贴或输入文件路径，回车开始转写"
         self.var_path.set(self._ph_path)
@@ -1063,20 +1063,20 @@ class Studio:
 
         self.lb_hint = tk.Label(c1.inner,
                                 text=tr("把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。"),
-                                bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+                                bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_hint.pack(anchor="w", pady=(8, 0))
         self.lb_file = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim,
-                                font=(T.f_ui, 8))
+                                font=(T.f_ui, T.fs_caption))
         self.lb_file.pack(anchor="w", pady=(4, 0))
 
         langrow = tk.Frame(c1.inner, bg=T.surface)
         langrow.pack(fill="x", pady=(6, 0))
-        tk.Label(langrow, text=t("label_lang"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(langrow, text=t("label_lang"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_tlang = ttk.Combobox(langrow, values=["en", "zh", "auto"], state="readonly", width=8)
         self.cb_tlang.set(self.st["lang"])
         self.cb_tlang.pack(side="left", padx=6)
         tk.Label(langrow, text=t("label_lang_override"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=6)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=6)
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
         c2 = Card(p, t("card_result"))
@@ -1110,7 +1110,7 @@ class Studio:
 
         prow = tk.Frame(c2.inner, bg=T.surface)
         prow.pack(side="bottom", fill="x", pady=(0, 6))
-        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.prog_t = Progress(prow, width=240)
         self.prog_t.pack(side="left", padx=8)
         self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
@@ -1149,7 +1149,7 @@ class Studio:
         info_row.pack(fill="x", pady=(8, 0))
         # width=1：提示文字再长也不能把「加载更多」挤出卡片
         self.lb_lang_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
-                                     font=(T.f_ui, 8), anchor="w", width=1)
+                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_lang_info.pack(side="left", fill="x", expand=True)
         self.btn_lang_more = Button(info_row, t("btn_load_more"), "ghost",
                                     self._load_more_lang, width=96, height=24)
@@ -1160,9 +1160,9 @@ class Studio:
         dbrow = tk.Frame(c1.inner, bg=T.surface)
         dbrow.pack(fill="x", pady=(6, 0))
         tk.Label(dbrow, text=t("label_langpack"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(side="left")
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.lb_langdb_lang = tk.Label(dbrow, text="", bg=T.surface, fg=T.dim2,
-                                       font=(T.f_ui, 8), anchor="w", width=1)
+                                       font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_langdb_lang.pack(side="left", fill="x", expand=True, padx=8)
         Button(dbrow, t("btn_pick_langdb"), "ghost", self.pick_langdb,
                width=76, height=24).pack(side="right")
@@ -1176,13 +1176,13 @@ class Studio:
         # width=1 让输入框只请求最小宽度、由 fill/expand 吃掉剩余空间：
         # 默认 20 字符的请求宽度在最小窗口里会把「导出 CSV」挤出卡片
         tk.Entry(r, textvariable=self.var_qpath, width=1, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left",
                  fill="x", expand=True, ipady=4)
-        tk.Label(r, text=t("label_prefix"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=(8, 4))
+        tk.Label(r, text=t("label_prefix"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(8, 4))
         self.var_qprefix = tk.StringVar(value=self.st.get("q_prefix", ""))
         tk.Entry(r, textvariable=self.var_qprefix, width=10, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", ipady=4)
         self.cb_q_lang = ttk.Combobox(r, values=["en", "zh", "auto"], state="readonly", width=6)
         self.cb_q_lang.set("en")
@@ -1197,7 +1197,7 @@ class Studio:
         r2.pack(fill="x")
         # width=1：Text 默认请求 80 字符宽（约 570px），会把按钮挤到卡片外
         self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat", width=1,
-                                font=(T.f_ui, 9), height=3, padx=6, pady=4)
+                                font=(T.f_ui, T.fs_label), height=3, padx=6, pady=4)
         self.txt_term.pack(side="left", fill="x", expand=True)
         Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=108,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
@@ -1212,14 +1212,14 @@ class Studio:
 
         r3 = tk.Frame(c1c.inner, bg=T.surface)
         r3.pack(fill="x", pady=(8, 0))
-        tk.Label(r3, text=t("label_local_term"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(r3, text=t("label_local_term"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_lt_zh = tk.StringVar()
         tk.Entry(r3, textvariable=self.var_lt_zh, width=16, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
         self.var_lt_en = tk.StringVar()
         tk.Entry(r3, textvariable=self.var_lt_en, width=22, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
         Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
@@ -1227,7 +1227,7 @@ class Studio:
         # 计数本身就是入口：点开可查看/删除单条（「清空」是唯一的管理手段时，
         # 一条加错的术语只能把整表清掉）
         self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2,
-                                       font=(T.f_ui, 8), cursor="hand2")
+                                       font=(T.f_ui, T.fs_caption), cursor="hand2")
         self.lb_local_terms.pack(side="left", padx=6)
         self.lb_local_terms.bind("<Button-1>", lambda e: self._manage_local_terms())
         self._refresh_local_terms()
@@ -1532,7 +1532,7 @@ class Studio:
         bar = tk.Frame(wrap, bg=T.bg)
         bar.pack(side="bottom", fill="x", pady=(10, 0))
         listbox = tk.Listbox(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                             font=(T.f_ui, 10), selectbackground=T.accent,
+                             font=(T.f_ui, T.fs_body), selectbackground=T.accent,
                              selectforeground="#08101E", activestyle="none",
                              highlightthickness=0)
         listbox.pack(side="left", fill="both", expand=True)
@@ -2018,7 +2018,7 @@ class Studio:
         row.pack(fill="x")
         self.var_hist = tk.StringVar()
         ent = tk.Entry(row, textvariable=self.var_hist, bg=T.surface2, fg=T.text,
-                       insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 10),
+                       insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_body),
                        highlightthickness=1, highlightbackground=T.border,
                        highlightcolor=T.accent)
         ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
@@ -2041,31 +2041,31 @@ class Studio:
         row2.pack(fill="x", pady=(8, 0))
         self.var_hist_from = tk.StringVar()
         ent_from = tk.Entry(row2, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
-                            insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                            insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                             highlightthickness=1, highlightbackground=T.border)
         ent_from.pack(side="left", padx=(0, 2), ipady=3)
         ent_from.bind("<Return>", lambda e: self._do_history_search())
-        tk.Label(row2, text="~", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(row2, text="~", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_hist_to = tk.StringVar()
         ent_to = tk.Entry(row2, textvariable=self.var_hist_to, width=10, bg=T.surface2, fg=T.text,
-                          insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                          insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                           highlightthickness=1, highlightbackground=T.border)
         ent_to.pack(side="left", padx=(2, 0), ipady=3)
         ent_to.bind("<Return>", lambda e: self._do_history_search())
         tk.Label(row2, text=t("label_date_fmt"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=6)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=6)
         tk.Label(row2, text=t("hist_date_hint"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left")
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
         # 只看失效：清理前先看清有哪些（清完就无从对照了）
         self.sw_hist_missing = Switch(row2, False, bg=T.surface,
                                       command=lambda v: self._do_history_search())
         self.sw_hist_missing.pack(side="right", padx=(8, 0))
         tk.Label(row2, text=t("label_hist_missing_only"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(side="right")
+                 font=(T.f_ui, T.fs_caption)).pack(side="right")
         info_row = tk.Frame(c1.inner, bg=T.surface)
         info_row.pack(fill="x", pady=(8, 0))
         self.lb_hist_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
-                                     font=(T.f_ui, 8), anchor="w")
+                                     font=(T.f_ui, T.fs_caption), anchor="w")
         self.lb_hist_info.pack(side="left", fill="x", expand=True)
         Button(info_row, t("btn_clear_filters"), "ghost", self._clear_hist_filters, width=104,
                height=26).pack(side="right")
@@ -2077,7 +2077,7 @@ class Studio:
         cstat = Card(p, t("card_stats"))
         cstat.pack(fill="x", pady=(10, 0))
         self.lb_hist_stats = tk.Label(cstat.inner, text="", bg=T.surface, fg=T.dim,
-                                      font=(T.f_ui, 9), anchor="w")
+                                      font=(T.f_ui, T.fs_label), anchor="w")
         self.lb_hist_stats.pack(fill="x")
 
         c2 = Card(p, t("card_result"))
@@ -2088,7 +2088,7 @@ class Studio:
         brow = tk.Frame(c2.inner, bg=T.surface)
         brow.pack(side="bottom", fill="x", pady=(6, 0))
         tk.Label(brow, text=t("hist_hint_open"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8), anchor="w", width=1).pack(side="left", fill="x", expand=True)
+                 font=(T.f_ui, T.fs_caption), anchor="w", width=1).pack(side="left", fill="x", expand=True)
         Button(brow, t("btn_clear_all"), "ghost", self._clear_all_hist, width=96,
                height=30).pack(side="right")
         Button(brow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
@@ -2497,18 +2497,18 @@ class Studio:
         r1 = tk.Frame(c1.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
         tk.Label(r1, text=t("label_model"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_model = ttk.Combobox(r1, values=["small", "medium", "large-v3"],
                                      state="readonly", width=14)
         self.cb_model.set(self.st["model"])
         self.cb_model.pack(side="left", padx=8)
         tk.Label(r1, text=tr("small≈460MB / medium≈1.5GB / large-v3≈3GB，首次使用会下载"),
-                 bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=10)
+                 bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=10)
 
         r2 = tk.Frame(c1.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
         tk.Label(r2, text=t("label_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_lang = ttk.Combobox(r2, values=["en", "zh", "auto"], state="readonly", width=14)
         self.cb_lang.set(self.st["lang"])
         self.cb_lang.pack(side="left", padx=8)
@@ -2516,132 +2516,132 @@ class Studio:
         r4 = tk.Frame(c1.inner, bg=T.surface)
         r4.pack(fill="x", pady=3)
         tk.Label(r4, text="beam", width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_beam = ttk.Combobox(r4, values=["1", "5", "8"], state="readonly", width=8)
         self.cb_beam.set(str(self.st.get("beam_size", 5)))
         self.cb_beam.pack(side="left", padx=8)
         tk.Label(r4, text=tr("越小越快，越大越准"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
         self.sw_vad = Switch(r4, self.st.get("vad_filter", True), bg=T.surface)
         self.sw_vad.pack(side="left", padx=(16, 6))
         tk.Label(r4, text=tr("VAD 滤静音"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
 
         r4b = tk.Frame(c1.inner, bg=T.surface)
         r4b.pack(fill="x", pady=3)
         tk.Label(r4b, text=t("label_trans_window"), width=8, anchor="w", bg=T.surface,
-                 fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+                 fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_trans_window = ttk.Combobox(
             r4b, values=["6", "10", "20", "32"], state="readonly", width=8)
         self.cb_trans_window.set(str(self.st.get("trans_window", 20)))
         self.cb_trans_window.pack(side="left", padx=8)
         tk.Label(r4b, text=t("hint_trans_window"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         r5 = tk.Frame(c1.inner, bg=T.surface)
         r5.pack(fill="x", pady=3)
         tk.Label(r5, text=t("label_seg_sens"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_seg = ttk.Combobox(r5, values=["low", "mid", "high"], state="readonly", width=10)
         self.cb_seg.set(self.st.get("seg_sens", "mid"))
         self.cb_seg.pack(side="left", padx=8)
         tk.Label(r5, text=t("hint_seg_sens"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         if not self.is_lite:
             r6 = tk.Frame(c1.inner, bg=T.surface)
             r6.pack(fill="x", pady=3)
             self.sw_diarize = Switch(r6, self.st.get("diarize", False), bg=T.surface)
             self.sw_diarize.pack(side="left")
-            tk.Label(r6, text=t("label_diarize"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+            tk.Label(r6, text=t("label_diarize"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
             self.var_hf_token = tk.StringVar(value=self.st.get("hf_token", ""))
             tk.Entry(r6, textvariable=self.var_hf_token, width=30, bg=T.surface2, fg=T.text,
-                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                      highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
             tk.Label(r6, text=t("hint_diarize"), bg=T.surface, fg=T.dim2,
-                     font=(T.f_ui, 8)).pack(side="left", padx=8)
+                     font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
             r7 = tk.Frame(c1.inner, bg=T.surface)
             r7.pack(fill="x", pady=3)
             self.sw_llm = Switch(r7, self.st.get("llm_judge", False), bg=T.surface)
             self.sw_llm.pack(side="left")
-            tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+            tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
             self.cb_llm_backend = ttk.Combobox(r7, values=["ollama", "openai"], state="readonly", width=7)
             self.cb_llm_backend.set(self.st.get("llm_backend", "ollama"))
             self.cb_llm_backend.pack(side="left", padx=6)
             self.var_llm_model = tk.StringVar(value=self.st.get("llm_model", "qwen3.5:4b"))
             tk.Entry(r7, textvariable=self.var_llm_model, width=16, bg=T.surface2, fg=T.text,
-                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                      highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
 
             r8 = tk.Frame(c1.inner, bg=T.surface)
             r8.pack(fill="x", pady=3)
             tk.Label(r8, text=t("label_llm_ep"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, 9)).pack(side="left")
+                     font=(T.f_ui, T.fs_label)).pack(side="left")
             self.var_llm_ep = tk.StringVar(value=self.st.get("llm_endpoint", "http://localhost:11434"))
             tk.Entry(r8, textvariable=self.var_llm_ep, width=30, bg=T.surface2, fg=T.text,
-                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                      highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
             self.var_llm_key = tk.StringVar(value=self.st.get("llm_api_key", ""))
             tk.Entry(r8, textvariable=self.var_llm_key, width=22, bg=T.surface2, fg=T.text,
-                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
+                     insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                      highlightthickness=1, highlightbackground=T.border, show="*").pack(side="left", padx=8, ipady=3)
             tk.Label(r8, text=t("label_llm_key"), bg=T.surface, fg=T.dim2,
-                     font=(T.f_ui, 8)).pack(side="left", padx=4)
+                     font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
         c_ui = Card(p, t("card_ui"))
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
         r_ui.pack(fill="x", pady=3)
         tk.Label(r_ui, text=t("label_ui_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
         self.cb_ui_lang.pack(side="left", padx=8)
         tk.Label(r_ui, text=tr("中文 / English / 日本語 / 한국어（立即生效）"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         r_theme = tk.Frame(c_ui.inner, bg=T.surface)
         r_theme.pack(fill="x", pady=3)
         tk.Label(r_theme, text=tr("主题"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
         self.cb_theme.set(self.st.get("theme", "dark"))
         self.cb_theme.pack(side="left", padx=8)
         tk.Label(r_theme, text=tr("深色 / 浅色（立即生效）"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         r_scale = tk.Frame(c_ui.inner, bg=T.surface)
         r_scale.pack(fill="x", pady=3)
         tk.Label(r_scale, text=tr("界面缩放"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_scale = ttk.Combobox(r_scale, values=scale_labels(),
                                      state="readonly", width=14)
         self.cb_scale.set(scale_label(self.st.get("ui_scale", "auto")))
         self.cb_scale.pack(side="left", padx=8)
         tk.Label(r_scale, text=tr("高分屏字太小就调大，立即生效"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         r_mode = tk.Frame(c_ui.inner, bg=T.surface)
         r_mode.pack(fill="x", pady=3)
         tk.Label(r_mode, text=t("label_mode"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_mode = ttk.Combobox(r_mode, values=[t("mode_pro"), t("mode_lite")], state="readonly", width=14)
         self.cb_mode.set(t("mode_lite") if self.is_lite else t("mode_pro"))
         self.cb_mode.pack(side="left", padx=8)
         tk.Label(r_mode, text=t("hint_mode"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         c2 = Card(p, t("card_output"))
         c2.pack(fill="x", pady=10)
         r3 = tk.Frame(c2.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
         tk.Label(r3, text=t("label_dir"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.lb_root = tk.Label(r3, text=shorten(self.st["out_root"], 62), bg=T.surface,
-                                fg=T.text, font=(T.f_ui, 9), anchor="w")
+                                fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
         self.lb_root.pack(side="left", padx=8)
-        self.lb_root_size = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_root_size = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_root_size.pack(side="left")
         box = tk.Frame(c2.inner, bg=T.surface)
         box.pack(fill="x", pady=(8, 0))
@@ -2653,26 +2653,26 @@ class Studio:
         r_watch.pack(fill="x", pady=(8, 0))
         self.sw_watch = Switch(r_watch, self.st.get("watch_enabled", False), bg=T.surface)
         self.sw_watch.pack(side="left")
-        tk.Label(r_watch, text=t("label_watch"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left", padx=8)
+        tk.Label(r_watch, text=t("label_watch"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
         self.lb_watch = tk.Label(r_watch, text=shorten(self.st.get("watch_dir", ""), 40),
-                                 bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+                                 bg=T.surface, fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
         self.lb_watch.pack(side="left", padx=8)
         Button(r_watch, t("btn_pick_watch"), "ghost", self.pick_watch, width=76, height=26).pack(side="right")
         r_txt_out = tk.Frame(c2.inner, bg=T.surface)
         r_txt_out.pack(fill="x", pady=(8, 0))
         tk.Label(r_txt_out, text=t("label_txt_out"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.lb_txt_out = tk.Label(r_txt_out, text=shorten(self.st.get("txt_out_dir", ""), 40) or tr("（和媒体同目录）"),
-                                   bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+                                   bg=T.surface, fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
         self.lb_txt_out.pack(side="left", padx=8)
         Button(r_txt_out, t("btn_pick_watch"), "ghost", self.pick_txt_out, width=76, height=26).pack(side="right")
         if not self.is_lite:
             r_db = tk.Frame(c2.inner, bg=T.surface)
             r_db.pack(fill="x", pady=(8, 0))
             tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, 9)).pack(side="left")
+                     font=(T.f_ui, T.fs_label)).pack(side="left")
             self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
-                                      bg=T.surface, fg=T.text, font=(T.f_ui, 9), anchor="w")
+                                      bg=T.surface, fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
             self.lb_langdb.pack(side="left", padx=8)
             Button(r_db, t("btn_pick_langdb"), "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
 
@@ -2683,43 +2683,43 @@ class Studio:
         self.sw_keep_raw = Switch(r, self.st.get("keep_raw_video", False), bg=T.surface)
         self.sw_keep_raw.pack(side="left")
         tk.Label(r, text=t("label_keep_raw"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
         r2 = tk.Frame(c2b.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
         self.sw_va_default = Switch(r2, self.st.get("video_audio", True),
                                     command=self._set_video_audio, bg=T.surface)
         self.sw_va_default.pack(side="left")
         tk.Label(r2, text=t("label_default_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
 
         c_f = Card(p, t("card_feishu"))
         c_f.pack(fill="x", pady=10)
         r1 = tk.Frame(c_f.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
         tk.Label(r1, text="token", width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_feishu_token = tk.StringVar(value=self.st.get("feishu_token", ""))
         tk.Entry(r1, textvariable=self.var_feishu_token, bg=T.surface2, fg=T.text,
-                 relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
+                 relief="flat", bd=0, font=(T.f_ui, T.fs_label), highlightthickness=1,
                  highlightbackground=T.border, show="*").pack(side="left", fill="x", expand=True, padx=8, ipady=3)
         r2 = tk.Frame(c_f.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
         tk.Label(r2, text="sheet_id", width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_feishu_sheet = tk.StringVar(value=self.st.get("feishu_sheet", ""))
         tk.Entry(r2, textvariable=self.var_feishu_sheet, bg=T.surface2, fg=T.text,
-                 relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
+                 relief="flat", bd=0, font=(T.f_ui, T.fs_label), highlightthickness=1,
                  highlightbackground=T.border).pack(side="left", fill="x", expand=True, padx=8, ipady=3)
         r3 = tk.Frame(c_f.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
         tk.Label(r3, text=t("label_shot_col"), width=8, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(side="left")
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_feishu_col = tk.StringVar(value=self.st.get("feishu_col", "I"))
         tk.Entry(r3, textvariable=self.var_feishu_col, width=8, bg=T.surface2, fg=T.text,
-                 relief="flat", bd=0, font=(T.f_ui, 9), highlightthickness=1,
+                 relief="flat", bd=0, font=(T.f_ui, T.fs_label), highlightthickness=1,
                  highlightbackground=T.border).pack(side="left", padx=8, ipady=3)
         tk.Label(r3, text=tr("默认截图列 I"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, 8)).pack(side="left", padx=8)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         c3 = Card(p, t("card_save"))
         c3.pack(fill="x")
@@ -2736,7 +2736,7 @@ class Studio:
             r.pack(fill="x", pady=1)
             tk.Label(r, text=key, width=14, anchor="w", bg=T.surface, fg=T.accent,
                      font=(T.f_num, 9)).pack(side="left")
-            tk.Label(r, text=t(label), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+            tk.Label(r, text=t(label), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     # ---------- 关于页 ----------
@@ -2755,20 +2755,20 @@ class Studio:
                  font=(T.f_ui, 13, "bold")).pack(anchor="w")
         # 体检要跑 ffmpeg/tesseract 子进程（本机 3.5s），不能在启动路径上等
         self.lb_env = tk.Label(info, text=t("env_checking"), bg=T.surface, fg=T.dim2,
-                               font=(T.f_ui, 9, "bold"))
+                               font=(T.f_ui, T.fs_label, "bold"))
         self.lb_env.pack(anchor="w", pady=(2, 0))
         tk.Label(info, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(anchor="w", pady=(2, 10))
+                 font=(T.f_ui, T.fs_label)).pack(anchor="w", pady=(2, 10))
         urow = tk.Frame(info, bg=T.surface)
         urow.pack(fill="x", pady=(0, 4))
         Button(urow, t("btn_check_update"), "ghost", self._do_update, width=110, height=28).pack(side="left")
         Button(urow, t("btn_open_releases"), "ghost", self._open_releases,
                width=118, height=28).pack(side="left", padx=8)
-        self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_update.pack(side="left", padx=8)
         # 更新源写出来：以后换仓库/排查 404 时，不用去翻代码常量
         tk.Label(info, text=t("msg_update_source") % (self.st.get("update_repo") or DEFAULT_UPDATE_REPO),
-                 bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(anchor="w", pady=(0, 6))
+                 bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(anchor="w", pady=(0, 6))
         self.deps_box = tk.Frame(info, bg=T.surface)
         self.deps_box.pack(fill="x")
         cached_env = getattr(self, "_about_env", None)
@@ -2817,17 +2817,17 @@ class Studio:
             row = tk.Frame(c0.inner, bg=T.surface)
             row.pack(fill="x", pady=1)
             tk.Label(row, text=k, width=10, anchor="w", bg=T.surface, fg=T.accent,
-                     font=(T.f_ui, 9)).pack(side="left", anchor="n")
-            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, 9),
+                     font=(T.f_ui, T.fs_label)).pack(side="left", anchor="n")
+            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label),
                      wraplength=560, justify="left").pack(side="left", anchor="w")
         if self.is_lite:
             tk.Label(c0.inner, text=t("hint_lite_upgrade"), bg=T.surface, fg=T.dim2,
-                     font=(T.f_ui, 8), wraplength=600, justify="left").pack(anchor="w", pady=(6, 0))
+                     font=(T.f_ui, T.fs_caption), wraplength=600, justify="left").pack(anchor="w", pady=(6, 0))
 
         clic = Card(p, t("card_license"))
         clic.pack(fill="x", pady=(10, 0))
         tk.Label(clic.inner, text=t("msg_license"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8), wraplength=600, justify="left").pack(anchor="w")
+                 font=(T.f_ui, T.fs_caption), wraplength=600, justify="left").pack(anchor="w")
 
         c2 = Card(p, t("card_shortcuts"))
         c2.pack(fill="x", pady=10)
@@ -2837,9 +2837,9 @@ class Studio:
             tk.Label(row, text=k, width=14, anchor="w", bg=T.surface, fg=T.accent,
                      font=(T.f_num, 9)).pack(side="left")
             tk.Label(row, text=t(key), bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, 9)).pack(side="left")
+                     font=(T.f_ui, T.fs_label)).pack(side="left")
         self.lb_hotkeys = tk.Label(c2.inner, text=self._hotkey_text(), bg=T.surface,
-                                  fg=T.dim2, font=(T.f_ui, 8))
+                                  fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_hotkeys.pack(anchor="w", pady=(8, 0))
         self._bind_keys()
 
@@ -2877,7 +2877,7 @@ class Studio:
         tk.Label(wrap, text=t("onboard_title"), bg=T.bg, fg=T.text,
                  font=(T.f_ui, 15, "bold")).pack(anchor="w")
         tk.Label(wrap, text=t("onboard_sub"), bg=T.bg, fg=T.dim,
-                 font=(T.f_ui, 9)).pack(anchor="w", pady=(6, 16))
+                 font=(T.f_ui, T.fs_label)).pack(anchor="w", pady=(6, 16))
 
         steps = [(t("onboard_s1_t"), t("onboard_s1_d")),
                  (t("onboard_s2_t"), t("onboard_s2_d")),
@@ -2892,13 +2892,13 @@ class Studio:
             box = tk.Frame(row, bg=T.bg)
             box.pack(side="left", fill="x", expand=True, padx=(10, 0))
             tk.Label(box, text=title, bg=T.bg, fg=T.text,
-                     font=(T.f_ui, 10, "bold")).pack(anchor="w")
-            tk.Label(box, text=desc, bg=T.bg, fg=T.dim, font=(T.f_ui, 9),
+                     font=(T.f_ui, T.fs_body, "bold")).pack(anchor="w")
+            tk.Label(box, text=desc, bg=T.bg, fg=T.dim, font=(T.f_ui, T.fs_label),
                      wraplength=500, justify="left").pack(anchor="w", pady=(2, 0))
 
         tk.Label(wrap, text=t("onboard_tip") % (
                      "%s v%s" % (t("mode_lite") if self.is_lite else t("mode_pro"), APP_VER)),
-                 bg=T.bg, fg=T.dim2, font=(T.f_ui, 8),
+                 bg=T.bg, fg=T.dim2, font=(T.f_ui, T.fs_caption),
                  wraplength=520, justify="left").pack(anchor="w", side="bottom", pady=(0, 4))
 
         foot = tk.Frame(wrap, bg=T.bg)
@@ -4023,7 +4023,7 @@ class Studio:
             bar = tk.Frame(top, bg=T.bg)
             bar.pack(fill="x", padx=14, pady=(12, 6))
             tk.Label(bar, text=t("copy_fallback_hint"), bg=T.bg, fg=T.dim,
-                     font=(T.f_ui, 9)).pack(side="left")
+                     font=(T.f_ui, T.fs_label)).pack(side="left")
             box = tk.Text(top, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                           font=(T.f_num, 9), padx=10, pady=8, wrap="word")
             box.pack(fill="both", expand=True, padx=14, pady=(0, 10))
