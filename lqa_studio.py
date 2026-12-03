@@ -388,12 +388,14 @@ class Studio:
         head = tk.Frame(right, bg=T.bg, height=int(64 * S))
         head.pack(fill="x", padx=(0, int(22 * S)), pady=(int(16 * S), 0))
         head.pack_propagate(False)
-        self.lb_title = tk.Label(head, text="", bg=T.bg, fg=T.text,
-                                 font=(T.f_ui, 16, "bold"))
-        self.lb_title.pack(side="left", padx=(4, 0))
-        self.lb_sub = tk.Label(head, text="", bg=T.bg, fg=T.dim,
-                               font=(T.f_ui, 9))
-        self.lb_sub.pack(side="left", padx=12, pady=(8, 0))
+        title_stack = tk.Frame(head, bg=T.bg)
+        title_stack.pack(side="left", padx=(4, 0), expand=True, anchor="w")
+        self.lb_title = tk.Label(title_stack, text="", bg=T.bg, fg=T.text,
+                                 font=(T.f_ui, 18, "bold"))
+        self.lb_title.pack(anchor="w")
+        self.lb_sub = tk.Label(title_stack, text="", bg=T.bg, fg=T.dim,
+                               font=(T.f_ui, 10))
+        self.lb_sub.pack(anchor="w", pady=(2, 0))
 
         self.host = tk.Frame(right, bg=T.bg)
         self.host.pack(fill="both", expand=True, padx=(0, int(22 * S)), pady=(int(6 * S), 0))
