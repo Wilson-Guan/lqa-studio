@@ -3029,3 +3029,30 @@ def test_exports_land_in_output_root(studio_app, tmp_path):
     studio._export_lang_csv()
     assert list(out.glob("lang_search_*.csv"))
     root.update()
+
+
+def test_clean_missing_respects_missing_filter(studio_app, tmp_path):
+    """「只看失效」时清理只删当前列出的，不越界删别的失效条目。"""
+    import os
+    import lqa_studio as L
+
+    studio, root = studio_app
+    p1 = tmp_path / "m1.png"
+    p2 = tmp_path / "m2.png"
+    for p in (p1, p2):
+        p.write_bytes(b"x")
+        L.history.add("shot", str(p))
+        os.remove(str(p))
+    studio.sw_hist_missing.set(True)
+    studio.var_hist.set("m1")          # 只看 m1 这一条失效
+    studio._do_history_search()
+    assert studio.lb_hist.size() == 1
+
+    studio._clean_missing()
+    left = [r[1] for r in L.history.search("")]
+    assert str(p1) not in left
+    assert str(p2) in left, "筛选外的失效条目不该被删"
+    studio.var_hist.set("")
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+    root.update()

@@ -2162,8 +2162,20 @@ class Studio:
             self.lb_hist_stats.configure(text=tr("历史索引读取失败：%s") % e)
 
     def _clean_missing(self):
-        n = history.delete_missing()
-        self.toast.show(t("msg_clean_done") % n, "ok")
+        # 「只看失效」打开时只清理当前筛选列出的条目：用户看到什么就清什么，
+        # 不会顺手删掉筛选外的失效记录
+        subset = None
+        try:
+            if self.sw_hist_missing.get():
+                subset = list(getattr(self, "_hist_paths", []))
+        except Exception:
+            subset = None
+        n = history.delete_missing(subset)
+        if subset is not None:
+            msg = t("msg_clean_done_filtered") % n
+        else:
+            msg = t("msg_clean_done") % n
+        self.toast.show(msg, "ok")
         self._refresh_hist_stats()
         self._do_history_search()
 

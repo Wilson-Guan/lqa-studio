@@ -316,3 +316,20 @@ def test_concurrent_writes_and_reads_stay_consistent(tmp_path, monkeypatch):
     assert not errors, errors[:3]
     assert all(write_ok), "所有写入都应成功（锁冲突靠重试解决）"
     assert index.count() == 60, index.count()
+
+
+def test_delete_missing_can_be_scoped(db, tmp_path):
+    """清理失效可以只清理指定路径（历史页当前筛选），不碰筛选外。"""
+    a = _mk(tmp_path, "a.png")
+    b = _mk(tmp_path, "b.png")
+    c = _mk(tmp_path, "c.png")
+    import os
+    os.remove(a)
+    os.remove(b)
+    # 只清理 a
+    assert index.delete_missing([a]) == 1
+    left = [r[1] for r in index.search("")]
+    assert a not in left and b in left and c in left
+    # 全库清理把 b 也清掉
+    assert index.delete_missing() == 1
+    assert [r[1] for r in index.search("")] == [c]

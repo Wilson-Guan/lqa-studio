@@ -257,15 +257,24 @@ def today_count():
                                 (t0,)).fetchone()[0], 0)
 
 
-def delete_missing():
-    """删除指向已不存在文件的记录。返回删除数。"""
+def delete_missing(paths=None):
+    """删除指向已不存在文件的记录。返回删除数。
+
+    paths 给了就只检查/删除这些路径（历史页「只看失效」+ 当前筛选下的清理，
+    不动筛选外的条目）；不给就是全库清理。
+    """
     try:
         init()
         con = sqlite3.connect(DB_PATH)
-        rows = con.execute("SELECT id, path FROM items").fetchall()
-        gone = [r[0] for r in rows if not os.path.exists(r[1])]
-        if gone:
-            con.executemany("DELETE FROM items WHERE id=?", [(i,) for i in gone])
+        if paths is None:
+            rows = con.execute("SELECT id, path FROM items").fetchall()
+            gone = [i for i, p in rows if not os.path.exists(p)]
+            if gone:
+                con.executemany("DELETE FROM items WHERE id=?", [(i,) for i in gone])
+        else:
+            gone = [p for p in paths if not os.path.exists(p)]
+            if gone:
+                con.executemany("DELETE FROM items WHERE path=?", [(p,) for p in gone])
         con.commit()
         con.close()
         return len(gone)
