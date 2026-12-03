@@ -540,8 +540,26 @@ class Studio:
         self.shot_prev = tk.Canvas(c2.inner, bg=T.surface2, highlightthickness=0, bd=0,
                                    cursor="arrow", height=120)
         self.shot_prev.pack(fill="both", expand=True)
-        self.shot_prev.create_text(20, 20, anchor="nw", text=t("ph_shot_empty"),
-                                   fill=T.dim2, font=(T.f_ui, T.fs_body))
+        empty_lines = [line for line in t("ph_shot_empty").splitlines() if line.strip()]
+        empty_title = empty_lines[0] if empty_lines else ""
+        empty_hint = "\n".join(empty_lines[1:])
+        self._shot_empty_badge = self.shot_prev.create_oval(
+            0, 0, 1, 1, fill=T.surface3, outline=T.surface3,
+            tags=("shot_empty", "shot_empty_badge"))
+        self._shot_empty_icon = self.shot_prev.create_text(
+            0, 0, text=I_SHOT, fill=T.accent, font=(T.f_icon, T.fs_heading),
+            tags=("shot_empty", "shot_empty_icon"))
+        title_font = ((T.f_ui, T.fs_body, "bold") if empty_hint
+                      else (T.f_ui, T.fs_body))
+        self._shot_empty_title = self.shot_prev.create_text(
+            0, 0, text=empty_title, fill=T.text, font=title_font, justify="center",
+            tags=("shot_empty", "shot_empty_title"))
+        self._shot_empty_hint = None
+        if empty_hint:
+            self._shot_empty_hint = self.shot_prev.create_text(
+                0, 0, text=empty_hint, fill=T.dim, font=(T.f_ui, T.fs_caption),
+                justify="center", tags=("shot_empty", "shot_empty_hint"))
+        self.shot_prev.bind("<Configure>", self._layout_shot_empty_state, add="+")
         self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
@@ -3529,6 +3547,23 @@ class Studio:
         w.insert("1.0", text)
         w.configure(state="disabled", fg=T.dim2)
         w._ph = True
+
+    def _layout_shot_empty_state(self, event):
+        if not self.shot_prev.find_withtag("shot_empty"):
+            return
+        s = T.scale
+        cx, cy = event.width / 2, event.height / 2
+        radius = max(1, int(17 * s))
+        icon_y = cy - int(18 * s)
+        self.shot_prev.coords(self._shot_empty_badge,
+                              cx - radius, icon_y - radius,
+                              cx + radius, icon_y + radius)
+        self.shot_prev.coords(self._shot_empty_icon, cx, icon_y)
+        self.shot_prev.coords(self._shot_empty_title, cx, cy + int(7 * s))
+        if self._shot_empty_hint is not None:
+            self.shot_prev.coords(self._shot_empty_hint, cx, cy + int(29 * s))
+            self.shot_prev.itemconfigure(
+                self._shot_empty_hint, width=max(1, event.width - int(48 * s)))
 
     def _append(self, w, text):
         if getattr(w, "_ph", False):
