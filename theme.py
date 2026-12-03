@@ -24,6 +24,14 @@ class T:
     # 文字叠在一起。窗口自身按这个倍数放大，控件尺寸也乘上它。
     scale = 1.0
 
+    # Shared interface type scale: display, section, body, label, caption, micro.
+    fs_display = 22
+    fs_heading = 13
+    fs_body = 11
+    fs_label = 10
+    fs_caption = 9
+    fs_micro = 7
+
     f_ui = "Microsoft YaHei UI"
     f_num = "Cascadia Code"
     f_icon = "Segoe MDL2 Assets"

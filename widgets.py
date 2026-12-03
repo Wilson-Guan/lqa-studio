@@ -21,7 +21,7 @@ class Button(tk.Canvas):
     """圆角按钮，canvas 自绘，支持 hover / press / disabled。"""
 
     def __init__(self, master, text="", kind="primary", command=None,
-                 width=120, height=36, radius=9, icon=None, font_size=10):
+                 width=120, height=36, radius=9, icon=None, font_size=T.fs_label):
         S = T.scale
         self._S = S
         width, height = int(round(width * S)), int(round(height * S))
@@ -210,7 +210,7 @@ class NavItem(tk.Canvas):
         except Exception:
             iw = int(13 * S)
         self.create_text(ix + iw + int(10 * S), self.ch / 2, text=self._text, fill=fg,
-                         anchor="w", font=(T.f_ui, 10))
+                         anchor="w", font=(T.f_ui, T.fs_body))
 
 
 class LevelMeter(tk.Canvas):
@@ -367,14 +367,14 @@ class Card(tk.Canvas):
         if title:
             head = tk.Frame(self.inner, bg=T.surface)
             head.pack(fill="x", pady=(0, 12))
-            bar = tk.Canvas(head, width=4, height=14, bg=T.surface, highlightthickness=0)
+            bar = tk.Canvas(head, width=4, height=16, bg=T.surface, highlightthickness=0)
             bar.pack(side="left", padx=(0, 8))
-            bar.create_rectangle(0, 2, 3, 12, fill=T.accent, outline="")
+            bar.create_rectangle(0, 2, 3, 14, fill=T.accent, outline="")
             tk.Label(head, text=title, bg=T.surface, fg=T.text,
-                     font=(T.f_ui, 11, "bold")).pack(side="left")
+                     font=(T.f_ui, T.fs_heading, "bold")).pack(side="left")
             if hint:
                 tk.Label(head, text=hint, bg=T.surface, fg=T.dim2,
-                         font=(T.f_ui, 9)).pack(side="right")
+                         font=(T.f_ui, T.fs_label)).pack(side="right")
 
     def _sync_inner(self, e=None):
         # 跟着内容定高：Canvas 默认尺寸是 7cm（约 265px），不跟着收起会让每张卡
