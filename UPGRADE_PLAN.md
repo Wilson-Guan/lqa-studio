@@ -101,6 +101,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（history.db 瞬时只读：补连接级回归用例，v1.8.170）
+- 背景：连续跑 GUI 用例时 `test_history_load_more_pages_through_all_matches` 偶发失败——第 250 条插入抛 `OperationalError: attempt to write a readonly database`，这条记录直接丢掉。
+- 根因：Windows 上杀毒/同步盘短暂占住库文件时，SQLite 建不了 journal，报 **readonly** 而非 locked；原来只重试 locked，第一刀就放弃。并发那条线已把 `_write_with_retry` 改成 locked/readonly/busy 都重试（61d5276）。
+- 本条补的是测试：`test_write_retries_transient_readonly` 从 `sqlite3.connect` 这一层注入一次 readonly（而不是只桩内部函数），确认真的能落到重试分支；无修复时失败、有修复时通过。两条用例一起跑 **24 passed**。
+
 ## 最近一次升级（美学分线 5：导航图标对齐，v1.8.169）
 - 主题：侧栏图标是 `anchor="w"` 从同一起点画的，但每个字形宽度不同（齿轮/麦克风/文件），文字起点按图标实测宽度算，于是每一行的文字起点都差几像素，整列看着毛糙。
 - 改法：图标放进固定 18px 槽位居中（`anchor="center"`），文字从槽位末端 +10px 起画，所有页的图标列与文字列各自落在一条线上；顺带去掉每次重绘都 `tk.call("font","measure")` 的量宽开销。

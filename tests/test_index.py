@@ -381,3 +381,33 @@ def test_write_retry_treats_readonly_as_transient(db, monkeypatch):
     assert len(calls) == 3
     assert index.count() == 1
     assert index.take_write_error() == ""
+def test_write_retries_transient_readonly(monkeypatch, tmp_path):
+    """Windows 上杀毒/同步盘会短暂把 history.db 变成「只读」，要重试而不是丢记录。
+
+    实测：连续写 250 条时偶尔有一条抛 `attempt to write a readonly database`，
+    以前只认 "locked"，这条就直接判失败、记录消失。
+    """
+    import sqlite3
+    import index as ix
+
+    db = tmp_path / "h.db"
+    monkeypatch.setattr(ix, "DB_PATH", str(db))
+    monkeypatch.setattr(ix, "_READY_PATH", None)
+    ix.LAST_WRITE_ERROR = ""
+
+    real = sqlite3.connect
+    state = {"n": 0}
+
+    def flaky(path, *a, **kw):
+        state["n"] += 1
+        if state["n"] == 2:      # 第二刀模拟瞬时只读
+            raise sqlite3.OperationalError("attempt to write a readonly database")
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr(ix.sqlite3, "connect", flaky)
+    f = tmp_path / "a.png"
+    f.write_bytes(b"x")
+    ok = ix.add("shot", str(f))
+    monkeypatch.setattr(ix.sqlite3, "connect", real)
+    assert ok is True, ix.take_write_error()
+    assert ix.count() == 1
