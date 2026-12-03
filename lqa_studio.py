@@ -5481,6 +5481,16 @@ class Studio:
         if want and d and os.path.isdir(d) and not running:
             self._watch_stop = watch_directory(d, self._on_watch_file)
             self._watch_dir_current = d
+        elif want and not running and not getattr(self, "_watch_warned", False):
+            # 开关是开的、目录却不在了（U 盘拔掉/目录改名）：以前静默不监听，
+            # 用户以为文件会被自动处理。提示一次，开关保持原样方便改回正确目录。
+            self._watch_warned = True
+            msg = (t("msg_watch_no_dir") if not d
+                   else t("msg_watch_dir_missing") % shorten(d, 40))
+            try:
+                self.toast.show(msg, "warn")
+            except Exception:
+                pass
 
     def _on_watch_file(self, path):
         ext = os.path.splitext(path)[1].lower()

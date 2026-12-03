@@ -2924,3 +2924,24 @@ def test_pick_root_applies_dirs_immediately(studio_app, monkeypatch, tmp_path):
     assert saved and os.path.normpath(saved[-1]["out_root"]) == os.path.normpath(str(new_root))
     assert os.path.isdir(str(new_root / "screenshots")), "新目录结构应已建好"
     root.update()
+
+
+def test_watch_enabled_without_dir_warns(studio_app, monkeypatch, tmp_path):
+    """监听开关开着但目录没选/已不存在时，要提示而不是静默不监听。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda msg, kind="info": shown.append((msg, kind)))
+    monkeypatch.setattr(studio, "watch_directory", lambda d, cb: None, raising=False)
+
+    studio.st["watch_enabled"] = True
+    studio.st["watch_dir"] = ""
+    studio._apply_watch_setting()
+    assert shown and shown[-1][1] == "warn" and "监听" in shown[-1][0]
+
+    studio.st["watch_dir"] = str(tmp_path / "gone")
+    studio._watch_warned = False
+    studio._apply_watch_setting()
+    assert len(shown) == 2 and "gone" in shown[-1][0]
+    root.update()
