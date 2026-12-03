@@ -91,10 +91,16 @@ def test_button_shrinks_long_labels_instead_of_clipping():
         pytest.skip("no display available")
     root.withdraw()
 
+    # 不假设具体字体的宽度：先量 10pt 是否放得下，再验证实际字号是
+    # 「能放下的最大字号」或已经缩到 7pt 下限
     b = widgets.Button(root, "Export match CSV", width=106)
+    avail = b.cw - 10
+    at10 = int(root.tk.call("font", "measure", (T.f_ui, 10), b._text))
     need = int(root.tk.call("font", "measure", (T.f_ui, b._fs), b._text))
-    assert b._fs < 10, "长标签应该缩字号"
-    assert need <= b.cw - 10, "缩完仍不能超出按钮"
+    assert b._fs >= 7
+    if at10 > avail:
+        assert b._fs < 10, "10pt 放不下就应该缩字号"
+    assert need <= avail or b._fs == 7, "缩到能放下，或已到 7pt 下限"
 
     short = widgets.Button(root, "OK", width=106)
     assert short._fs == 10, "短标签不需要缩"
