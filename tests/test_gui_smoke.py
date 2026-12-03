@@ -2396,3 +2396,59 @@ def test_settings_scale_values_follow_language(studio_app):
     studio._rebuild_ui()
     assert L.scale_value(L.scale_label("auto")) == "auto"
     root.update()
+
+
+def test_no_untranslated_chinese_in_english_ui(studio_app):
+    """英文界面里不许再出现中文界面文案。
+
+    第 20 轮的审计脚本是靠手工跑的（当时抓到「自动（跟随系统）」和录屏
+    质量/颜色下拉），把它固化成用例：遍历八个页面的自绘按钮文案与 Label，
+    只允许「语言选择」那一行保留各语言母语写法。
+    """
+    import re
+    from i18n import set_lang
+    from widgets import Button
+
+    studio, root = studio_app
+    set_lang("en")
+    studio._rebuild_ui()
+    root.update()
+
+    cjk = re.compile(r"[\u4e00-\u9fff]")
+    offenders = []
+    for page in PAGES:
+        studio.select(page)
+        root.update()
+        for w in _all_desc(studio.pages[page]):
+            try:
+                if isinstance(w, Button):
+                    if cjk.search(w._text):
+                        offenders.append((page, "Button", w._text))
+                elif w.winfo_class() in ("Label", "TLabel"):
+                    text = str(w.cget("text"))
+                    if not cjk.search(text):
+                        continue
+                    # 语言下拉的提示按惯例用各语言母语写法：中文 / English / 日本語 / 한국어
+                    if "English / 日本語" in text:
+                        continue
+                    offenders.append((page, "Label", text))
+            except Exception:
+                continue
+
+    # 固定选项下拉（窗口列表、文件名、搜索历史等属于数据，不在此列）：
+    # 第 19 轮的「高/中/低」「red/yellow/green」就是漏在这里的
+    gui_combos = ("cb_quality", "cb_hl_color", "cb_hl_dur", "cb_scale", "cb_theme",
+                  "cb_ui_lang", "cb_mode", "cb_model", "cb_seg", "cb_fps", "cb_res")
+    for attr in gui_combos:
+        cb = getattr(studio, attr, None)
+        if cb is None:
+            continue
+        try:
+            for v in (cb.cget("values") or []):
+                if cjk.search(str(v)):
+                    offenders.append((attr, "Combo", str(v)))
+        except Exception:
+            continue
+    assert not offenders, "英文界面残留中文：%r" % offenders[:5]
+    set_lang("zh")
+    root.update()
