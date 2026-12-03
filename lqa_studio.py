@@ -85,6 +85,13 @@ def scale_value(label, default="auto"):
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
 
+# 判读四档：utils.grade_translation() 保持纯函数（测试断言中文），界面再翻
+GRADE_KEYS = {"致命": "grade_fatal", "需修": "grade_fix",
+              "可接受": "grade_ok", "可入库": "grade_ship"}
+
+def grade_label(grade):
+    return t(GRADE_KEYS.get(grade, "grade_fix"))
+
 # 录屏质量：下拉显示当前语言，存设置时再换回 high/medium/low
 QUALITY_KEYS = (("q_high", "high"), ("q_medium", "medium"), ("q_low", "low"))
 
@@ -4103,7 +4110,7 @@ class Studio:
                         continue
                     pool.append((idx, en, n))
                 if not pool:
-                    out.append("%s  =>  （无匹配）" % line)
+                    out.append("%s  =>  %s" % (line, t("out_no_match")))
                     results.append((line, "", "", 0.0, []))
                     continue
                 ranked = sorted(((score_quotes(nl, n), idx, en) for idx, en, n in pool),
@@ -4117,7 +4124,7 @@ class Studio:
                     gs, gg = grade_translation(best[0], term_bad)
                     suffix = ""
                     if term_bad:
-                        suffix = "\n        术语可疑: %s" % "、".join(term_bad[:5])
+                        suffix = "\n        " + t("out_term_bad") % "、".join(term_bad[:5])
                     llm_suffix = ""
                     if self.st.get("llm_judge", False):
                         jr = llm_judge(line, best[2], self.st.get("llm_backend", "ollama"),
@@ -4125,24 +4132,26 @@ class Studio:
                                        self.st.get("llm_endpoint", "http://localhost:11434"),
                                        self.st.get("llm_api_key", ""))
                         if jr:
-                            llm_suffix = "\n        LLM: %s（%s）" % (jr[0], jr[1])
+                            llm_suffix = "\n        " + t("out_llm") % (jr[0], jr[1])
                     alt = ""
                     if len(ranked) > 1 and ranked[1][0] >= 0.25:
-                        alt = "\n        备选: %s" % "、".join(
+                        alt = "\n        " + t("out_alt") % "、".join(
                             "%s(%.2f)" % (idx, sc) for sc, idx, en in ranked[1:])
                     diff_suffix = ""
                     d = word_diff(normalize_quotes(line), normalize_quotes(best[2]))
                     if d:
                         diff_suffix = "\n        diff: %s" % d
-                    out.append("%s  =>  [%d分·%s] %s | %s%s%s%s%s" % (line, gs, gg, best[1], best[2], suffix, llm_suffix, alt, diff_suffix))
+                    out.append("%s  =>  [%s] %s | %s%s%s%s%s" % (
+                        line, t("out_pts") % (gs, grade_label(gg)),
+                        best[1], best[2], suffix, llm_suffix, alt, diff_suffix))
                     results.append((line, best[1], best[2], best[0], term_bad))
                 else:
-                    out.append("%s  =>  （无匹配）" % line)
+                    out.append("%s  =>  %s" % (line, t("out_no_match")))
                     results.append((line, "", "", 0.0, []))
             self.q.put((sink, "\n".join(out)))
             self.q.put(("match_done", results))
             self.q.put(("status", t("msg_match_done")))
-            self.q.put(("toast", ("匹配完成", "ok")))
+            self.q.put(("toast", (t("msg_match_done"), "ok")))
         except Exception as e:
             self.q.put((sink, t("msg_match_fail") % e))
             self.q.put(("toast", (t("msg_match_fail") % e, "err")))

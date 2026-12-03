@@ -2588,3 +2588,46 @@ def test_selfcheck_output_scrolls_and_enlarges(studio_app):
     assert texts and "CHECK_LINE_B" in texts[0].get("1.0", "end")
     tops[-1].destroy()
     root.update()
+
+
+def test_judgment_output_is_localized(studio_app, tmp_path, monkeypatch):
+    """判读结果行（分数档位/术语/备选）要跟界面语言，不只中文。
+
+    utils.grade_translation() 保持返回中文档位（纯函数、单测断言它），界面用
+    grade_label() 翻成当前语言。
+    """
+    import importlib
+    import sqlite3
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    term = importlib.import_module("terminology")
+    monkeypatch.setattr(term, "load_terms", lambda *a, **k: {})
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("1001", "k1", "魔法", "magic trick"),
+                     ("1002", "k2", "魔法攻击", "magic strike")])
+    con.commit()
+    con.close()
+
+    def run_once():
+        got = []
+        monkeypatch.setattr(studio.q, "put", lambda item: got.append(item))
+        studio._ocr_match_worker("magic trick", db)
+        return got
+
+    set_lang("en")
+    got = run_once()
+    body = "\n".join(str(x[1]) for x in got if x[0] == "ocr")
+    assert "pts" in body and "分" not in body, body
+    assert any(g in body for g in ("Fatal", "Must fix", "Acceptable", "Shippable")), body
+
+    set_lang("zh")
+    got = run_once()
+    body_zh = "\n".join(str(x[1]) for x in got if x[0] == "ocr")
+    assert "分·" in body_zh, body_zh
+    set_lang("zh")
+    root.update()
