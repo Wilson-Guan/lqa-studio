@@ -1862,7 +1862,8 @@ def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, 
 
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    monkeypatch.setattr(L, "HERE", str(out_dir))
+    # 导出落输出目录（安装到 Program Files 时安装目录不可写）
+    studio.out_root = str(out_dir)
     studio._export_hist_csv()
     files = list(out_dir.glob("history_*.csv"))
     assert len(files) == 1
@@ -3003,4 +3004,24 @@ def test_history_missing_only_filter(studio_app, tmp_path):
     studio._clear_hist_filters()
     assert studio.lb_hist.size() == 2
     assert studio.sw_hist_missing.get() is False
+    root.update()
+
+
+def test_exports_land_in_output_root(studio_app, tmp_path):
+    """导出文件落用户选的输出目录，不在（可能不可写的）安装目录。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    out = tmp_path / "out"
+    out.mkdir()
+    studio.out_root = str(out)
+    p = tmp_path / "x.png"
+    p.write_bytes(b"x")
+    L.history.add("shot", str(p))
+    studio._export_hist_csv()
+    files = list(out.glob("history_*.csv"))
+    assert files, "导出应落在 out_root"
+    studio._lang_rows = [("1", "k", "中", "en")]
+    studio._export_lang_csv()
+    assert list(out.glob("lang_search_*.csv"))
     root.update()

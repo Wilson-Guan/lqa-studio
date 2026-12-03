@@ -1387,12 +1387,25 @@ class Studio:
         except Exception as e:
             self.q.put(("log_lang", tr("术语比对失败：%s") % e))
 
+    def _export_path(self, prefix, ext="csv"):
+        """导出文件落输出目录（用户自己选的、一定可写），而不是安装目录。
+
+        安装到 Program Files 时 HERE 不可写，一键导出只会报「导出失败」。
+        """
+        base = getattr(self, "out_root", "") or HERE
+        try:
+            os.makedirs(base, exist_ok=True)
+        except Exception:
+            base = HERE
+        return os.path.join(base, "%s_%s.%s" % (
+            prefix, time.strftime("%Y%m%d_%H%M%S"), ext))
+
     def _export_term_csv(self):
         results = getattr(self, "_term_results", None)
         if not results:
             self.toast.show(tr("先跑一次术语比对"), "warn")
             return
-        path = os.path.join(HERE, "term_check_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = self._export_path("term_check")
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -1567,7 +1580,7 @@ class Studio:
             if not local:
                 self.toast.show(tr("没有本地术语"), "warn")
                 return
-            path = os.path.join(HERE, "local_terms_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+            path = self._export_path("local_terms")
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
                 w = _csv.writer(fh)
                 w.writerow(["中文", "English"])
@@ -1747,7 +1760,7 @@ class Studio:
         return len(rows)
 
     def _export_judgment_csv(self):
-        path = os.path.join(HERE, "judgments_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = self._export_path("judgments")
         try:
             n = self._judgment_csv(path)
         except Exception as e:
@@ -1763,7 +1776,7 @@ class Studio:
         if not rows:
             self.toast.show(tr("先搜索"), "warn")
             return
-        path = os.path.join(HERE, "lang_search_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = self._export_path("lang_search")
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -1780,7 +1793,7 @@ class Studio:
         if not results:
             self.toast.show(tr("先跑一次全量扫描"), "warn")
             return
-        path = os.path.join(HERE, "term_scan_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = self._export_path("term_scan")
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -1914,7 +1927,7 @@ class Studio:
         if not results:
             self.toast.show(tr("先跑一次语录体检"), "warn")
             return
-        path = os.path.join(HERE, "quotes_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = self._export_path("quotes")
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -2389,7 +2402,7 @@ class Studio:
         if not rows:
             self.toast.show(tr("没有历史记录"), "warn")
             return
-        path = os.path.join(HERE, "history_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        path = self._export_path("history")
         try:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
