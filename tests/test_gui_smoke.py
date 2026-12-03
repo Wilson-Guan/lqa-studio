@@ -3460,3 +3460,40 @@ def test_clean_button_label_follows_missing_filter(studio_app, tmp_path):
     studio._do_history_search()
     assert studio.btn_hist_clean._text == L.t("btn_clean_missing")
     root.update()
+def test_shot_empty_state_centred_and_follows_resize(studio_app):
+    """空预览的图标/标题/提示要跟着画布居中，窗口变大变小都居中。
+
+    它们是 Canvas 图元，不是 pack 控件：没有 Configure 重排就会永远停在
+    (0,0) 左上角——正是这轮要修的那个观感问题。
+    """
+    studio, root = studio_app
+    root.deiconify()
+    root.geometry("1000x700")
+    root.update_idletasks()
+    root.update()
+    studio.select("shot")
+    for _ in range(6):
+        root.update_idletasks()
+        root.update()
+
+    cv = studio.shot_prev
+    assert cv.find_withtag("shot_empty"), "空状态图元没画出来"
+    cx = cv.winfo_width() / 2.0
+    tx, _ = cv.coords(studio._shot_empty_title)
+    assert abs(tx - cx) <= 3, (tx, cx)
+
+    root.geometry("1220x780")
+    for _ in range(6):
+        root.update_idletasks()
+        root.update()
+    cx2 = cv.winfo_width() / 2.0
+    tx2, _ = cv.coords(studio._shot_empty_title)
+    assert abs(tx2 - cx2) <= 3, (tx2, cx2)
+    assert abs(tx2 - cx) > 1, "窗口变宽了，标题却没跟着移动"
+
+    # 换上一张图时清空画布，重排回调不能报错（图元已经没了）
+    cv.delete("all")
+    root.geometry("1010x700")
+    for _ in range(4):
+        root.update_idletasks()
+        root.update()

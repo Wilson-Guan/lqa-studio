@@ -101,6 +101,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（美学分线 6：截图页空状态，v1.8.172）
+- 主题：截图页空预览原来只是左上角两行弱提示（`anchor="nw"` 画在 20,20），整块画布一大半是空的，看着像没加载出来。
+- 改法：空状态改成「圆形图标徽章 + 标题 + 提示」居中一列，绑 `<Configure>` 随画布尺寸重排；文案仍用 `ph_shot_empty`（四语），字号用 `fs_*` 角色；日/韩文案本来没有空行，代码按「无第二行就不画提示」处理。
+- 验证：分线实拍 Pro/Lite × 明暗 × 四语；本机新增用例 `test_shot_empty_state_centred_and_follows_resize`——放大窗口后标题必须跟着挪到新中心，去掉 Configure 绑定即失败；GUI 用例 **101 passed**（7s）。
+
 ## 最近一次升级（history.db 瞬时只读：补连接级回归用例，v1.8.170）
 - 背景：连续跑 GUI 用例时 `test_history_load_more_pages_through_all_matches` 偶发失败——第 250 条插入抛 `OperationalError: attempt to write a readonly database`，这条记录直接丢掉。
 - 根因：Windows 上杀毒/同步盘短暂占住库文件时，SQLite 建不了 journal，报 **readonly** 而非 locked；原来只重试 locked，第一刀就放弃。并发那条线已把 `_write_with_retry` 改成 locked/readonly/busy 都重试（61d5276）。
