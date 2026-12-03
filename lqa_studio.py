@@ -64,6 +64,20 @@ VID_CRIT_FREE = int(1.5 * GB)
 SCALE_CHOICES = ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5")
 
 
+LANG_COLS = (("all", "label_all"), ("zh", "label_hit_zh"), ("en", "label_hit_en"))
+
+
+def lang_col_labels():
+    return [t(k) for _v, k in LANG_COLS]
+
+
+def lang_col_value(label, default=None):
+    for val, key in LANG_COLS:
+        if label == t(key):
+            return val
+    return default
+
+
 def scale_label(key):
     if key == "auto":
         return t("scale_auto")
@@ -1113,6 +1127,11 @@ class Studio:
                                       values=self.st.get("lang_search_history", []), width=30)
         self.cb_lang_q.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
         self.cb_lang_q.bind("<Return>", lambda e: self._do_lang_search())
+        # 命中列过滤：查术语时通常只关心「英文列有没有这个词」
+        self.cb_lang_col = ttk.Combobox(row, values=lang_col_labels(), state="readonly", width=9)
+        self.cb_lang_col.set(t("label_all"))
+        self.cb_lang_col.pack(side="left", padx=(0, 8))
+        self.cb_lang_col.bind("<<ComboboxSelected>>", lambda e: self._do_lang_search())
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88,
                icon=I_SEARCH).pack(side="left")
         info_row = tk.Frame(c1.inner, bg=T.surface)
@@ -1252,10 +1271,18 @@ class Studio:
         if not words:
             words = [q]
         where, args = [], []
+        col = lang_col_value(self.cb_lang_col.get())
         for w in words:
             like = "%" + w + "%"
-            where.append("(key like ? or zh like ? or en like ?)")
-            args += [like, like, like]
+            if col == "zh":
+                where.append("(zh like ?)")
+                args += [like]
+            elif col == "en":
+                where.append("(en like ?)")
+                args += [like]
+            else:
+                where.append("(key like ? or zh like ? or en like ?)")
+                args += [like, like, like]
         self._lang_db = db
         self._lang_where = (where, args)
         self._lang_words = words

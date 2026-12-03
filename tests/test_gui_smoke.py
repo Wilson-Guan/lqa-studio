@@ -2826,3 +2826,47 @@ def test_video_audio_switch_synced_and_saved(studio_app, monkeypatch):
     assert studio.sw_va.get() is True
     assert saved[-1]["video_audio"] is True
     root.update()
+
+
+def test_lang_search_can_filter_hit_column(studio_app, tmp_path, monkeypatch):
+    """语言包搜索可按命中的列过滤：查术语时通常只关心英文列。"""
+    import sqlite3
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("1", "k1", "魔法技巧", "magic trick"),     # 中英都命中
+        ("2", "k2", "魔法城堡", "castle"),          # 只有中文命中
+        ("3", "k3", "普通物品", "magic wand"),      # 只有英文命中
+    ])
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+
+    studio.var_lang.set("魔法")
+    studio.cb_lang_col.set(L.t("label_hit_en"))
+    studio._do_lang_search()
+    assert [r[0] for r in studio._lang_rows] == [], "英文列没有「魔法」"
+
+    studio.var_lang.set("magic")
+    studio.cb_lang_col.set(L.t("label_hit_en"))
+    studio._do_lang_search()
+    assert sorted(r[0] for r in studio._lang_rows) == ["1", "3"]
+
+    studio.cb_lang_col.set(L.t("label_hit_zh"))
+    studio._do_lang_search()
+    assert [r[0] for r in studio._lang_rows] == [], "中文列没有 magic（魔法≠magic）"
+
+    studio.var_lang.set("魔法")
+    studio._do_lang_search()
+    assert sorted(r[0] for r in studio._lang_rows) == ["1", "2"]
+
+    studio.cb_lang_col.set(L.t("label_all"))
+    studio._do_lang_search()
+    assert sorted(r[0] for r in studio._lang_rows) == ["1", "2"]
+    root.update()
