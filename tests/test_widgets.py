@@ -75,3 +75,27 @@ def test_card_inner_follows_when_squeezed():
     assert abs(card.inner.winfo_height() - (card.winfo_height() - pad)) <= 2, (
         "内层高度应跟随卡片，实测 %d / 卡片 %d" % (card.inner.winfo_height(), card.winfo_height()))
     root.destroy()
+
+
+def test_button_shrinks_long_labels_instead_of_clipping():
+    """英文/日文文案更长：固定宽度按钮放不下时缩字号，而不是把词裁掉。"""
+    import tkinter as tk
+
+    import pytest
+
+    from theme import T
+    T.apply("dark")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+
+    b = widgets.Button(root, "Export match CSV", width=106)
+    need = int(root.tk.call("font", "measure", (T.f_ui, b._fs), b._text))
+    assert b._fs < 10, "长标签应该缩字号"
+    assert need <= b.cw - 10, "缩完仍不能超出按钮"
+
+    short = widgets.Button(root, "OK", width=106)
+    assert short._fs == 10, "短标签不需要缩"
+    root.destroy()

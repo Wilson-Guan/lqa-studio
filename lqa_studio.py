@@ -415,11 +415,11 @@ class Studio:
             rowB.pack(fill="x", pady=(6, 0))
             Button(rowB, t("btn_copy_path"), "ghost", self._copy_shot_path, width=88, height=30).pack(side="left")
             Button(rowB, t("btn_copy_report"), "ghost", self._copy_shot_report, width=92, height=30).pack(side="left", padx=6)
-            Button(rowB, t("btn_annotate"), "ghost", self._do_annotate, width=88, height=30).pack(side="left", padx=6)
+            Button(rowB, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=6)
             self.btn_ann_mode = Button(rowB, t("btn_annotate_mode"), "ghost",
                                        self._toggle_annotate_mode, width=88, height=30)
             self.btn_ann_mode.pack(side="left", padx=6)
-            Button(rowB, t("btn_export_match"), "ghost", self._export_match_csv, width=96, height=30).pack(side="left", padx=6)
+            Button(rowB, t("btn_export_match"), "ghost", self._export_match_csv, width=106, height=30).pack(side="left", padx=6)
             Button(rowB, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=96, height=30).pack(side="left", padx=6)
             Button(rowB, t("btn_diff"), "ghost", self._do_diff, width=70, height=30).pack(side="left", padx=6)
 
@@ -897,7 +897,7 @@ class Studio:
         self.entry_path.bind("<Return>", lambda e: self.run_pasted())
         self.entry_path.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
-        Button(row, t("btn_transcribe"), "primary", self.run_pasted, width=88, icon=I_PLAY).pack(side="left", padx=(8, 0))
+        Button(row, t("btn_transcribe"), "primary", self.run_pasted, width=98, icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(row, t("btn_browse"), "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
         Button(row, t("btn_batch_transcribe"), "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
         self.btn_resume = Button(row, t("btn_resume_batch"), "ghost", self._resume_batch,
@@ -1011,7 +1011,7 @@ class Studio:
         self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat", width=1,
                                 font=(T.f_ui, 9), height=3, padx=6, pady=4)
         self.txt_term.pack(side="left", fill="x", expand=True)
-        Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=92,
+        Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=108,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
 
@@ -1035,7 +1035,7 @@ class Studio:
                  highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
         Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
-        Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=70, height=28).pack(side="left", padx=6)
+        Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=96, height=28).pack(side="left", padx=6)
         self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_local_terms.pack(side="left", padx=6)
         self._refresh_local_terms()

@@ -35,6 +35,7 @@ class Button(tk.Canvas):
         self._text, self._kind, self._cmd = text, kind, command
         self.cw, self.ch, self.cr = width, height, radius
         self._icon, self._fs = icon, font_size
+        self._fit_text()
         self._state = "normal"
         self.chover = False
         self._hover_t = 0.0
@@ -44,6 +45,26 @@ class Button(tk.Canvas):
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<ButtonRelease-1>", self._on_release)
         self._draw()
+
+    def _fit_text(self):
+        """按钮宽度是固定像素，英文/日文文案常比中文长：放不下就缩字号（最低 8）。
+
+        此前英文界面里「Export match CSV」「Refresh Glossary」这类标签会被
+        按钮边缘裁掉半个词，中文界面看不出来，只有切到 en 才暴露。
+        """
+        if not self._text:
+            return
+        avail = self.cw - (42 if self._icon else 10)
+        fs = self._fs
+        try:
+            while fs > 7:
+                need = int(self.tk.call("font", "measure", (T.f_ui, fs), self._text))
+                if need <= avail:
+                    break
+                fs -= 1
+        except Exception:
+            return
+        self._fs = fs
 
     def set_bg(self, color):
         self.configure(bg=color)
