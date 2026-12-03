@@ -1900,6 +1900,27 @@ class Studio:
         self._refresh_hist_stats()
         self._do_history_search()
 
+    def _hist_check_write(self):
+        """写库失败时提示一次：记录悄悄丢了比报错更糟。"""
+        try:
+            err = history.take_write_error()
+        except Exception:
+            err = ""
+        if err:
+            # 可能来自后台线程（转写/监听目录），统一交给界面队列
+            self.q.put(("toast", (t("msg_hist_write_fail") % shorten(err, 70), "err")))
+        return not err
+
+    def _hist_add(self, kind, path, text=""):
+        ok = history.add(kind, path, text)
+        self._hist_check_write()
+        return ok
+
+    def _hist_update_text(self, path, text):
+        ok = history.update_text(path, text)
+        self._hist_check_write()
+        return ok
+
     def _refresh_hist_stats(self):
         try:
             d, total = history.stats()
@@ -3321,7 +3342,7 @@ class Studio:
             self._last_shot_win = foreground_window_title()
         except Exception:
             self._last_shot_win = ""
-        history.add("shot", path)
+        self._hist_add("shot", path)
         # 画廊刷新要重建缩略图（约 0.2s）、写剪贴板约 0.13s，都别压在截图动作上；
         # 但先指好当前截图，否则「存完自动 OCR」会去读上一张
         self._gal_cur = path
@@ -3743,7 +3764,7 @@ class Studio:
             out = annotate.diff_images(Image.open(path), Image.open(other))
             out_path = path.replace(os.path.splitext(path)[1], "_diff.png")
             out.save(out_path)
-            history.add("shot", out_path)
+            self._hist_add("shot", out_path)
             self._load_gallery()
             self._show_gal(out_path)
             self.toast.show(tr("差异图已生成：%s") % os.path.basename(out_path), "ok")
@@ -3764,7 +3785,7 @@ class Studio:
                 return
             out_path = sibling_with_suffix(path, "annotated")
             out.save(out_path)
-            history.add("shot", out_path)
+            self._hist_add("shot", out_path)
             # 线程里不能直接刷新画廊/切图：会抛 main thread is not in main loop，
             # 结果图存出来了、界面却没反应
             self.q.put(("gallery_reload", None))
@@ -3857,7 +3878,7 @@ class Studio:
             out = annotate.highlight_boxes(img, [(bx[0], by[0], bx[1] - bx[0], by[1] - by[0])])
             out_path = sibling_with_suffix(path, "annotated")
             out.save(out_path)
-            history.add("shot", out_path)
+            self._hist_add("shot", out_path)
             self._load_gallery()
             self._show_gal(out_path)
             self.toast.show(t("msg_annotated") % os.path.basename(out_path), "ok")
@@ -3914,7 +3935,7 @@ class Studio:
                 self.q.put(("ocr", t("msg_ocr_fail") % (r.stderr or "")[:200]))
             else:
                 self.q.put(("ocr", text))
-                history.update_text(path, text)
+                self._hist_update_text(path, text)
                 try:
                     txt_path = os.path.splitext(path)[0] + ".txt"
                     with open(txt_path, "w", encoding="utf-8") as fh:
@@ -4284,7 +4305,7 @@ class Studio:
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
                 self.q.put((sink, "共 %d 行 · %d 字" % (len(lines), nchars)))
                 self.q.put(("txt_path", out_txt))
-                history.update_text(path, "\n".join(lines))
+                self._hist_update_text(path, "\n".join(lines))
             except Exception as e:
                 # 原来这里 except: pass —— 框里有结果、说「已保存」，磁盘上其实什么都没有
                 self.q.put((sink, t("msg_txt_save_fail") % (os.path.basename(out_txt), e)))
@@ -4678,7 +4699,7 @@ class Studio:
                     self.q.put(("toast", ("没有检测到声音", "warn")))
                     return
             self._transcribe(cut, "log_a", cancel=threading.Event())
-            history.add("audio", path)
+            self._hist_add("audio", path)
             if auto_copy:
                 self.q.put(("auto_copy_a", None))
             if auto_open:
@@ -5005,7 +5026,7 @@ class Studio:
             vinfo = "（%s）" % human_size(size)
             self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
             self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
-            history.add("video", self.video_path)
+            self._hist_add("video", self.video_path)
         if not empty and self.st.get("video_copy_path", False):
             try:
                 copy_text(self.video_path)
@@ -5184,7 +5205,7 @@ class Studio:
                                capture_output=True, text=True, encoding="utf-8",
                                timeout=180)
             text = (r.stdout or "").strip()
-            history.add("shot", path, text)
+            self._hist_add("shot", path, text)
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
         except Exception as e:
             self.q.put(("log_lang", "OCR 失败 %s：%s" % (os.path.basename(path), e)))

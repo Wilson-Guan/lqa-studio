@@ -190,3 +190,20 @@ def test_judgment_rows_newest_first_and_limited(db):
     rows = index.judgment_rows()
     assert [r[0] for r in rows] == ["idx_0", "idx_1", "idx_2", "idx_3", "idx_4"]
     assert len(index.judgment_rows(limit=2)) == 2
+
+
+def test_write_error_is_reported_not_swallowed(tmp_path, monkeypatch):
+    """写库失败要能报出来：静默失败会让截图「看起来进了历史」。"""
+    bad = tmp_path / "no_such_dir" / "history.db"
+    monkeypatch.setattr(index, "DB_PATH", str(bad))
+    monkeypatch.setattr(index, "LAST_WRITE_ERROR", "")
+    assert index.add("shot", str(tmp_path / "a.png")) is False
+    err = index.take_write_error()
+    assert err, "失败原因不能为空"
+    assert index.take_write_error() == "", "取走一次后应清空"
+
+    # 正常路径仍然返回 True 且不留下错误
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "ok.db"))
+    monkeypatch.setattr(index, "LAST_WRITE_ERROR", "")
+    assert index.add("shot", str(tmp_path / "b.png")) is True
+    assert index.take_write_error() == ""

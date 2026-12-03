@@ -32,6 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_judgments_type ON judgments(issue_type);
 
 
 LAST_REPAIR = ""      # 上次检测到并修复的库问题（界面提示一次）
+LAST_WRITE_ERROR = ""  # 上次写库失败的原因（界面提示一次，别让记录悄悄消失）
 
 
 def _create():
@@ -81,6 +82,13 @@ def init():
         return False
 
 
+def take_write_error():
+    """取走（并清空）上次写库失败的原因，供界面提示一次。"""
+    global LAST_WRITE_ERROR
+    msg, LAST_WRITE_ERROR = LAST_WRITE_ERROR, ""
+    return msg
+
+
 def take_repair():
     """取走（并清空）上次的修复说明，供界面提示一次。"""
     global LAST_REPAIR
@@ -107,32 +115,52 @@ def health():
     return ""
 
 
+def _write_with_retry(fn, attempts=3):
+    """写库并带少量重试：第二个实例/杀毒/同步盘会短暂锁住 history.db。
+
+    以前 `except: pass` 会直接把这条记录丢掉；现在至少确认写进去了，
+    确实写不进去就把原因交给界面提示一次。
+    """
+    global LAST_WRITE_ERROR
+    err = None
+    for i in range(attempts):
+        try:
+            init()
+            con = sqlite3.connect(DB_PATH, timeout=3)
+            try:
+                fn(con)
+                con.commit()
+            finally:
+                con.close()
+            LAST_WRITE_ERROR = ""
+            return True
+        except Exception as e:
+            err = e
+            if "locked" in str(e).lower() and i < attempts - 1:
+                time.sleep(0.15 * (i + 1))
+                continue
+            break
+    LAST_WRITE_ERROR = "%s: %s" % (err.__class__.__name__, str(err)[:160])
+    return False
+
+
 def add(kind, path, text=""):
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        size = os.path.getsize(path) if os.path.exists(path) else 0
+    size = os.path.getsize(path) if os.path.exists(path) else 0
+
+    def _do(con):
         # 一个文件只留一条记录：同一个路径重复登记时先清掉旧的，
         # 否则历史页会出现两条同名条目（旧的那条文本还是过期的）
         con.execute("DELETE FROM items WHERE path=?", (path,))
         con.execute(
             "INSERT INTO items (kind, path, name, size, text, created) VALUES (?,?,?,?,?,?)",
             (kind, path, os.path.basename(path), size, text, time.time()))
-        con.commit()
-        con.close()
-    except Exception:
-        pass
+
+    return _write_with_retry(_do)
 
 
 def update_text(path, text):
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        con.execute("UPDATE items SET text=? WHERE path=?", (text, path))
-        con.commit()
-        con.close()
-    except Exception:
-        pass
+    return _write_with_retry(
+        lambda con: con.execute("UPDATE items SET text=? WHERE path=?", (text, path)))
 
 
 def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",

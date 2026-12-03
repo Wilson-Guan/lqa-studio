@@ -1104,7 +1104,8 @@ def test_stop_video_is_idempotent(monkeypatch, tmp_path):
     import lqa_studio as L
 
     added = []
-    monkeypatch.setattr(L.history, "add", lambda kind, path: added.append((kind, path)))
+    monkeypatch.setattr(L.history, "add",
+                        lambda kind, path, text="": added.append((kind, path)))
     toasts = []
     monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
     monkeypatch.setattr(app.host, "winfo_width", lambda: 100)
@@ -1132,7 +1133,8 @@ def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path):
     import lqa_studio as L
 
     added = []
-    monkeypatch.setattr(L.history, "add", lambda kind, path: added.append((kind, path)))
+    monkeypatch.setattr(L.history, "add",
+                        lambda kind, path, text="": added.append((kind, path)))
     toasts = []
     monkeypatch.setattr(app.toast, "show", lambda msg, kind="info": toasts.append((msg, kind)))
 
@@ -1970,6 +1972,7 @@ def test_history_load_more_pages_through_all_matches(studio_app, monkeypatch, tm
         p.write_bytes(b"x")
         L.history.add("shot", str(p))
 
+    assert L.history.count() == 250, "250 条都应写进索引（写失败会被重试）"
     studio._clear_hist_filters()
     assert studio.lb_hist.size() == 200, "首屏应只加载一页"
     assert studio.btn_hist_more.winfo_manager() == "pack", "还有下一页时要露出「加载更多」"
@@ -2280,3 +2283,18 @@ def test_text_page_result_actions_visible_at_min_window(monkeypatch):
     for key in ("btn_copy_all", "btn_export_csv", "btn_save_as", "btn_play"):
         assert L.t(key) in labels, "%s 不在结果卡里" % key
     root.destroy()
+
+
+def test_hist_write_failure_reaches_ui(studio_app, monkeypatch, tmp_path):
+    """历史写库失败时，界面要收到一条明确的提示。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    msgs = []
+    monkeypatch.setattr(studio.q, "put", lambda item: msgs.append(item))
+    monkeypatch.setattr(L.history, "add", lambda *a, **k: False)
+    monkeypatch.setattr(L.history, "take_write_error", lambda: "database is locked")
+    studio._hist_add("shot", str(tmp_path / "x.png"))
+    assert msgs and msgs[-1][0] == "toast"
+    assert "database is locked" in msgs[-1][1][0]
+    root.update()
