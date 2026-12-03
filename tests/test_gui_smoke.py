@@ -2734,3 +2734,31 @@ def test_pick_langdb_saves_and_updates_both_labels(studio_app, monkeypatch, tmp_
     if hasattr(studio, "lb_langdb_lang"):
         assert "langpack.db" in studio.lb_langdb_lang.cget("text")
     root.update()
+
+
+def test_save_st_maps_localized_labels_back(studio_app, monkeypatch):
+    """保存设置时，本地化下拉标签要换回存储值（high/green/1.5）。
+
+    这几处 2026-12-03 才从写死中文/英文改成按语言显示，映射写错的话
+    设置会存成「高」「Red」这种值，重启后质量/颜色/缩放全部回默认。
+    """
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    set_lang("en")
+    studio._rebuild_ui()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)))
+
+    studio.cb_quality.set("High")
+    studio.cb_hl_color.set("Green")
+    studio.cb_scale.set("150%")
+    studio.save_st()
+    assert studio.st["video_quality"] == "high", studio.st["video_quality"]
+    assert studio.st["click_hl_color"] == "green", studio.st["click_hl_color"]
+    assert studio.st["ui_scale"] == "1.5", studio.st["ui_scale"]
+    assert saved, "save_st 应当写盘"
+    assert saved[-1]["video_quality"] == "high"
+    set_lang("zh")
+    root.update()

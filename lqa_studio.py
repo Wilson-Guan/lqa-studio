@@ -5341,6 +5341,8 @@ class Studio:
         if d:
             self.st["txt_out_dir"] = d
             self.lb_txt_out.configure(text=shorten(d, 40))
+            # 选完就落盘：和监听目录/语言包库一致，不用再点「保存设置」
+            save_settings(self.st)
 
     def _apply_watch_setting(self):
         """按当前设置启停「监听目录」，改完设置立刻生效，不用重启。"""
@@ -5568,6 +5570,22 @@ class Studio:
             pass
         self.st["keep_raw_video"] = self.sw_keep_raw.get()
         self.st["video_audio"] = self.sw_va_default.get()
+        # 录屏页的点击高亮/输出选项平时靠控件回调即时写 st；这里再按当前
+        # 控件状态兜一次，导入设置或程序化改值后也不会存到旧值
+        for attr, key in (("sw_hl", "click_highlight"),
+                          ("sw_open_dir", "video_open_dir"),
+                          ("sw_copy_path", "video_copy_path")):
+            sw = getattr(self, attr, None)
+            if sw is not None:
+                try:
+                    self.st[key] = bool(sw.get())
+                except Exception:
+                    pass
+        try:
+            self.st["click_hl_duration"] = self.cb_hl_dur.get()
+            self.st["click_hl_color"] = color_value(self.cb_hl_color.get())
+        except Exception:
+            pass
         self.st["feishu_token"] = self.var_feishu_token.get().strip()
         self.st["feishu_sheet"] = self.var_feishu_sheet.get().strip()
         self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
