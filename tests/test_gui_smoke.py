@@ -3035,7 +3035,7 @@ def test_exports_land_in_output_root(studio_app, tmp_path):
     root.update()
 
 
-def test_clean_missing_respects_missing_filter(studio_app, tmp_path):
+def test_clean_missing_respects_missing_filter(studio_app, tmp_path, monkeypatch):
     """「只看失效」时清理只删当前列出的，不越界删别的失效条目。"""
     import os
     import lqa_studio as L
@@ -3052,6 +3052,7 @@ def test_clean_missing_respects_missing_filter(studio_app, tmp_path):
     studio._do_history_search()
     assert studio.lb_hist.size() == 1
 
+    monkeypatch.setattr("tkinter.messagebox.askyesno", lambda *a, **k: True)
     studio._clean_missing()
     left = [r[1] for r in L.history.search("")]
     assert str(p1) not in left
@@ -3318,3 +3319,45 @@ def test_card_in_scroll_area_keeps_full_height(studio_app):
     for (y1, h1), (y2, _) in zip(tops, tops[1:]):
         assert y2 >= y1 + h1, (tops,)
     host.destroy()
+
+
+def test_clean_missing_asks_and_can_cancel(studio_app, tmp_path, monkeypatch):
+    """清理失效前先确认并给条数；点取消则什么都不删。"""
+    import os
+    import lqa_studio as L
+    from tkinter import messagebox
+
+    studio, root = studio_app
+    p = tmp_path / "gone3.png"
+    p.write_bytes(b"x")
+    L.history.add("shot", str(p))
+    os.remove(str(p))
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+
+    asked = []
+    monkeypatch.setattr(messagebox, "askyesno", lambda title, msg, **k: asked.append(msg) or False)
+    studio._clean_missing()
+    assert asked and "1" in asked[0]
+    assert L.history.count() == 1, "取消时不能删"
+
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    studio._clean_missing()
+    assert L.history.count() == 0
+    root.update()
+
+
+def test_clean_missing_none_toasts_without_asking(studio_app, monkeypatch):
+    """没有失效条目时不弹确认框，只提示一句。"""
+    import lqa_studio as L
+    from tkinter import messagebox
+
+    studio, root = studio_app
+    asked = []
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: asked.append(1) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda msg, kind="info": shown.append((msg, kind)))
+    studio._clean_missing()
+    assert not asked
+    assert shown and shown[-1][1] == "warn" and "没有失效" in shown[-1][0]
+    root.update()

@@ -2177,6 +2177,15 @@ class Studio:
                 subset = list(getattr(self, "_hist_paths", []))
         except Exception:
             subset = None
+        # 清理前先说清楚范围与条数：只删索引、不动文件，但用户有权先知道会删几条
+        pending = history.count_missing(subset)
+        if not pending:
+            self.toast.show(t("msg_clean_none"), "warn")
+            return
+        ask = (t("msg_clean_confirm_filtered") % pending if subset is not None
+               else t("msg_clean_confirm") % pending)
+        if not messagebox.askyesno(APP_NAME, ask):
+            return
         n = history.delete_missing(subset)
         if subset is not None:
             msg = t("msg_clean_done_filtered") % n

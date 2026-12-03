@@ -258,6 +258,20 @@ def today_count():
                                 (t0,)).fetchone()[0], 0)
 
 
+def count_missing(paths=None):
+    """有多少条记录指向的文件已不存在（paths 给了就只数这些）。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        if paths is None:
+            rows = con.execute("SELECT path FROM items").fetchall()
+            paths = [p for (p,) in rows]
+        con.close()
+        return sum(1 for p in paths if not os.path.exists(p))
+    except Exception:
+        return 0
+
+
 def delete_missing(paths=None):
     """删除指向已不存在文件的记录。返回删除数。
 

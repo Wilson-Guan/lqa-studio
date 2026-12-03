@@ -351,3 +351,14 @@ def test_write_retry_survives_long_lock(db, monkeypatch):
     assert index._write_with_retry(fn) is True
     assert len(calls) == 5
     assert index.count() == 1
+
+
+def test_count_missing_scoped(db, tmp_path):
+    """清理前要知道会删几条；给了路径就只数这些。"""
+    a = _mk(tmp_path, "a.png")
+    b = _mk(tmp_path, "b.png")
+    import os
+    os.remove(a)
+    assert index.count_missing() == 1
+    assert index.count_missing([a]) == 1
+    assert index.count_missing([b]) == 0
