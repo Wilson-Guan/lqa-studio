@@ -2631,3 +2631,54 @@ def test_judgment_output_is_localized(studio_app, tmp_path, monkeypatch):
     assert "分·" in body_zh, body_zh
     set_lang("zh")
     root.update()
+
+
+def test_runtime_text_output_localized(studio_app, monkeypatch, tmp_path):
+    """术语比对与格式校验写到日志框的内容要跟界面语言。"""
+    import importlib
+    import re
+    import sqlite3
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    term = importlib.import_module("terminology")
+    cjk = re.compile(r"[\u4e00-\u9fff]")
+
+    def run(fn):
+        got = []
+        monkeypatch.setattr(studio.q, "put", lambda item: got.append(item))
+        fn()
+        return "\n".join(str(x[1]) for x in got if x[0] in ("log_lang", "log_t"))
+
+    monkeypatch.setattr(term, "load_terms", lambda *a, **k: {"魔法": "magic"})
+    # 标准中文术语属于数据，会原样显示；这里留空，只验证界面文案
+    monkeypatch.setattr(term, "check_terms",
+                        lambda line, terms: [("magic", "可疑", ""),
+                                             ("castle", "一致", "")])
+    set_lang("en")
+    body = run(lambda: studio._term_worker("magic castle"))
+    assert "Suspect" in body and "Match" in body, body
+    assert not cjk.search(body), body
+
+    # 格式校验：占位符/换行/首尾空格/长度比四种问题
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("1", "k1", "你好%s", "Hello"),                    # 占位符
+        ("2", "k2", "两行\n文本", "one line"),             # 换行
+        ("3", "k3", " 前后空格 ", "no padding"),           # 首尾空格
+        ("4", "k4", "短", "a very very long english"),     # 长度比
+    ])
+    con.commit()
+    con.close()
+    body2 = run(lambda: studio._ph_worker(db))
+    assert not cjk.search(body2), body2
+    assert "missing" in body2 and "newlines" in body2 and "padding" in body2, body2
+
+    set_lang("zh")
+    body_zh = run(lambda: studio._term_worker("magic castle"))
+    assert cjk.search(body_zh), "中文界面应显示中文状态"
+    set_lang("zh")
+    root.update()

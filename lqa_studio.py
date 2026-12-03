@@ -1276,6 +1276,8 @@ class Studio:
             import terminology
             terms = terminology.load_terms()
             mark = {"一致": "✓", "可疑": "?", "非术语": "·"}
+            status = {"一致": t("status_ok"), "可疑": t("status_suspect"),
+                      "非术语": t("status_notterm")}
             src_lines = [l.strip() for l in text.splitlines() if l.strip()]
             out_lines = []
             collect = []
@@ -1283,7 +1285,7 @@ class Studio:
                 if len(src_lines) > 1:
                     out_lines.append("── %s ──" % line[:40])
                 for w, st, zh in terminology.check_terms(line, terms):
-                    out_lines.append("%s [%s] %s%s" % (mark.get(st, st), st, w,
+                    out_lines.append("%s [%s] %s%s" % (mark.get(st, st), status.get(st, st), w,
                                                        ("  ← " + zh) if zh else ""))
                     collect.append((line[:40], st, w, zh))
             self.q.put(("log_lang", "\n".join(out_lines) or tr("(无匹配)")))
@@ -1501,21 +1503,23 @@ class Studio:
             lines, rows_j = [], []
             for idx, zh, en, z, e, zn, en_, zs, es, lr in bad:
                 parts = []
+                yn = (t("yn_yes"), t("yn_no"))
                 if z or e:
                     detail = "zh缺:%s en缺:%s" % ("、".join(e), "、".join(z))
-                    parts.append(detail)
+                    parts.append(tr("zh缺:%s en缺:%s") % ("、".join(e), "、".join(z)))
                     rows_j.append((idx, "占位符", detail))
                 if zn != en_:
                     detail = "zh%d/en%d" % (zn, en_)
-                    parts.append("换行 " + detail)
+                    parts.append(tr("换行 %s") % detail)
                     rows_j.append((idx, "换行", detail))
                 if zs or es:
-                    parts.append("首尾空格 zh%s/en%s" % ("有" if zs else "无", "有" if es else "无"))
+                    parts.append(tr("首尾空格 zh%s/en%s")
+                                 % (yn[0] if zs else yn[1], yn[0] if es else yn[1]))
                 if lr > 10 or lr < 0.2:
                     detail = "%.1f" % lr
-                    parts.append("长度比 " + detail)
+                    parts.append(tr("长度比 %s") % detail)
                     rows_j.append((idx, "长度", detail))
-                lines.append("%s | %s | %s" % (idx, "；".join(parts), en[:36]))
+                lines.append("%s | %s | %s" % (idx, tr("；").join(parts), en[:36]))
             # 逐条写库实测 10ms/项，本机真实语言包一次就有上千项
             written = history.add_judgments(rows_j)
             shown = lines[:300]
