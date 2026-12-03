@@ -270,3 +270,49 @@ def test_read_retries_on_locked(db, tmp_path, monkeypatch):
     monkeypatch.setattr(index.sqlite3, "connect", flaky)
     assert index.count() == 1, "第一次锁失败后应重试成功"
     assert len(index.search("")) == 1
+
+
+def test_concurrent_writes_and_reads_stay_consistent(tmp_path, monkeypatch):
+    """并发登记 + 同时搜索：不丢记录、读不报错（自动 OCR/监听目录会这样跑）。"""
+    import threading
+
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "cc.db"))
+    monkeypatch.setattr(index, "_READY_PATH", None)
+    files = []
+    for i in range(60):
+        p = tmp_path / ("cc_%02d.png" % i)
+        p.write_bytes(b"x")
+        files.append(str(p))
+
+    start = threading.Barrier(5)
+    errors = []
+    write_ok = []
+
+    def writer(chunk):
+        start.wait()
+        for p in chunk:
+            try:
+                write_ok.append(index.add("shot", p))
+            except Exception as e:
+                errors.append(e)
+
+    def reader():
+        start.wait()
+        for _ in range(40):
+            try:
+                index.search("cc_", 50)
+                index.count()
+                index.count_matches("cc_")
+            except Exception as e:
+                errors.append(e)
+
+    writers = [threading.Thread(target=writer, args=(files[i::3],)) for i in range(3)]
+    readers = [threading.Thread(target=reader) for _ in range(2)]
+    for t in writers + readers:
+        t.start()
+    for t in writers + readers:
+        t.join(20)
+
+    assert not errors, errors[:3]
+    assert all(write_ok), "所有写入都应成功（锁冲突靠重试解决）"
+    assert index.count() == 60, index.count()
