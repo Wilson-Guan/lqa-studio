@@ -465,7 +465,7 @@ class Studio:
         Button(row2, t("btn_burst"), "ghost", self._do_burst, width=80).pack(side="left")
         self.sw_after = Switch(
             row2, bool(self.st.get("shot_copy_after", True)),
-            command=lambda v: (self.st.__setitem__("shot_copy_after", v), save_settings(self.st)),
+            command=lambda v: (self.st.__setitem__("shot_copy_after", v), self._save_now()),
             bg=T.surface)
         self.sw_after.pack(side="left", padx=(18, 6))
         tk.Label(row2, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
@@ -473,7 +473,7 @@ class Studio:
         if not self.is_lite:
             self.sw_ocr_after = Switch(
                 row2, bool(self.st.get("auto_ocr", False)),
-                command=lambda v: (self.st.__setitem__("auto_ocr", v), save_settings(self.st)),
+                command=lambda v: (self.st.__setitem__("auto_ocr", v), self._save_now()),
                 bg=T.surface)
             self.sw_ocr_after.pack(side="left", padx=(16, 6))
             tk.Label(row2, text=t("label_auto_ocr"), bg=T.surface, fg=T.dim,
@@ -1910,7 +1910,7 @@ class Studio:
             self.toast.show(tr("填录音路径和前缀"), "warn")
             return
         self.st["q_prefix"] = prefix
-        save_settings(self.st)
+        self._save_now()
         if not os.path.exists(path):
             self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
             return
@@ -5102,7 +5102,7 @@ class Studio:
             crs.append(label)
             self.st["custom_res_list"] = crs[:10]
         self.st["custom_res"] = label
-        save_settings(self.st)
+        self._save_now()
 
     def _pick_video_encoder(self):
         if getattr(self, "_video_enc", None):
@@ -5448,7 +5448,7 @@ class Studio:
         # 以前只改标签：out_shot/out_audio 还指向旧目录，截图继续落在老地方，
         # 用户以为没生效。这里真正切换目录并立刻保存。
         self._dirs()
-        save_settings(self.st)
+        self._save_now()
         root_dir = self.st.get("out_root", d)
         self.lb_root.configure(text=shorten(root_dir, 62))
         self.lb_out.configure(text=tr("输出  ") + shorten(root_dir, 46))
@@ -5474,6 +5474,13 @@ class Studio:
         except Exception:
             pass
 
+    def _save_now(self):
+        """即时保存（开关/目录选择）：失败要明确提示，不能假装存上了。"""
+        ok = save_settings(self.st)
+        if ok is False:
+            self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
+        return ok
+
     def _set_video_audio(self, v):
         """「同时抓声音」在录屏页与设置页是同一项设置：同步两边并立刻保存。"""
         self.st["video_audio"] = bool(v)
@@ -5485,7 +5492,7 @@ class Studio:
                         sw.set(bool(v))
                 except Exception:
                     pass
-        save_settings(self.st)
+        self._save_now()
 
     def _refresh_langdb_labels(self):
         path = self.st.get("langpack_db", "")
@@ -5505,7 +5512,7 @@ class Studio:
         if f:
             self.st["langpack_db"] = f
             # 以前只改内存和设置页标签，没写盘：重启后又要重新选
-            save_settings(self.st)
+            self._save_now()
             self._refresh_langdb_labels()
 
     def pick_watch(self):
@@ -5513,7 +5520,7 @@ class Studio:
         if d:
             self.st["watch_dir"] = d
             self.lb_watch.configure(text=shorten(d, 40))
-            save_settings(self.st)
+            self._save_now()
             self._apply_watch_setting()     # 换目录即刻生效，不用重启
 
     def pick_txt_out(self):
@@ -5522,7 +5529,7 @@ class Studio:
             self.st["txt_out_dir"] = d
             self.lb_txt_out.configure(text=shorten(d, 40))
             # 选完就落盘：和监听目录/语言包库一致，不用再点「保存设置」
-            save_settings(self.st)
+            self._save_now()
 
     def _apply_watch_setting(self):
         """按当前设置启停「监听目录」，改完设置立刻生效，不用重启。"""

@@ -3066,3 +3066,21 @@ def test_export_paths_do_not_overwrite(studio_app, tmp_path):
     open(a, "w", encoding="utf-8").write("x")
     b = studio._export_path("history")
     assert a != b and b.endswith("-1.csv"), (a, b)
+
+
+def test_instant_save_failure_is_visible(studio_app, monkeypatch):
+    """即时保存失败（磁盘满/文件被占）要提示，不能假装存上了。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda msg, kind="info": shown.append((msg, kind)))
+    monkeypatch.setattr(L, "save_settings", lambda s: False)
+
+    assert studio._save_now() is False
+    assert shown and shown[-1][1] == "err" and "settings.json" in shown[-1][0]
+
+    studio._set_video_audio(False)
+    assert studio.st["video_audio"] is False, "保存失败也要先应用当前选择"
+    assert len(shown) == 2 and shown[-1][1] == "err"
+    root.update()
