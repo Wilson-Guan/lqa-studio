@@ -2196,3 +2196,33 @@ def test_ocr_result_double_click_opens_big_window(studio_app):
     assert texts and "OCR_LINE_2" in texts[0].get("1.0", "end")
     tops[-1].destroy()
     root.update()
+
+
+def test_manage_local_terms_deletes_single(studio_app, tmp_path, monkeypatch):
+    """点击计数标签打开管理窗，可逐条删除本地术语（不只整表清空）。"""
+    import importlib
+    import lqa_studio as L
+
+    studio, root = studio_app
+    term = importlib.import_module("terminology")
+    monkeypatch.setattr(term, "LOCAL_TERMS_PATH", str(tmp_path / "local.json"))
+    term.add_local_term("魔法", "magic")
+    term.add_local_term("城堡", "castle")
+    studio._refresh_local_terms()
+    assert "2" in studio.lb_local_terms.cget("text")
+
+    studio._manage_local_terms()
+    root.update()
+    tops = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert tops, "应当弹出管理窗"
+    lists = [w for w in tops[-1].winfo_children()[0].winfo_children()
+             if w.winfo_class() == "Listbox"]
+    assert lists and lists[0].size() == 2
+
+    # 逐条删除
+    n = studio._remove_local_term("魔法")
+    assert n == 1
+    assert term.load_local_terms() == {"城堡": "castle"}
+    assert "1" in studio.lb_local_terms.cget("text")
+    tops[-1].destroy()
+    root.update()

@@ -1084,8 +1084,12 @@ class Studio:
         Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=96, height=28).pack(side="left", padx=6)
-        self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
+        # 计数本身就是入口：点开可查看/删除单条（「清空」是唯一的管理手段时，
+        # 一条加错的术语只能把整表清掉）
+        self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2,
+                                       font=(T.f_ui, 8), cursor="hand2")
         self.lb_local_terms.pack(side="left", padx=6)
+        self.lb_local_terms.bind("<Button-1>", lambda e: self._manage_local_terms())
         self._refresh_local_terms()
 
         c2 = Card(p, t("card_result"), t("hint_dbl_click"))
@@ -1281,10 +1285,86 @@ class Studio:
                 self.lb_local_terms.configure(text=tr("本地术语读取失败"))
                 self.toast.show(err, "err")
                 return
-            self.lb_local_terms.configure(text=tr("本地术语 %d 条") % len(local))
+            self.lb_local_terms.configure(
+                text=(tr("本地术语 %d 条") % len(local)) + " · " + t("btn_manage_terms"))
         except Exception as e:
             self.lb_local_terms.configure(text=tr("本地术语读取失败"))
             self.toast.show(tr("读取本地术语失败：%s") % e, "err")
+
+    def _remove_local_term(self, zh):
+        """删一条本地术语并刷新计数；失败返回 -1。"""
+        try:
+            import terminology
+            n = terminology.remove_local_term(zh)
+            self._refresh_local_terms()
+            self.toast.show(t("msg_term_removed") % shorten(zh, 30), "ok")
+            return n
+        except Exception as e:
+            self.toast.show(tr("删除失败：%s") % e, "err")
+            return -1
+
+    def _manage_local_terms(self):
+        """查看本地术语并逐条删除（只影响本地 json，不碰飞书共享表）。"""
+        try:
+            import terminology
+            local = terminology.load_local_terms()
+            err = getattr(terminology, "LAST_LOAD_ERROR", "")
+        except Exception as e:
+            self.toast.show(tr("读取本地术语失败：%s") % e, "err")
+            return
+        if err:
+            self.toast.show(err, "err")
+            return
+        if not local:
+            self.toast.show(tr("没有本地术语"), "warn")
+            return
+        rows = list(local.items())
+        top = tk.Toplevel(self.root)
+        top.title(t("btn_manage_terms"))
+        top.configure(bg=T.bg)
+        top.transient(self.root)
+        top.geometry("560x420+%d+%d" % (
+            max(0, self.root.winfo_rootx() + 140), max(0, self.root.winfo_rooty() + 110)))
+        wrap = tk.Frame(top, bg=T.bg)
+        wrap.pack(fill="both", expand=True, padx=16, pady=16)
+        bar = tk.Frame(wrap, bg=T.bg)
+        bar.pack(side="bottom", fill="x", pady=(10, 0))
+        listbox = tk.Listbox(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                             font=(T.f_ui, 10), selectbackground=T.accent,
+                             selectforeground="#08101E", activestyle="none",
+                             highlightthickness=0)
+        listbox.pack(side="left", fill="both", expand=True)
+        ThinScroll(wrap, listbox).pack(side="right", fill="y", padx=(6, 0))
+
+        def fill():
+            listbox.delete(0, "end")
+            for zh, en in rows:
+                listbox.insert("end", "%s  →  %s" % (zh, en))
+
+        def delete_sel():
+            sel = listbox.curselection()
+            if not sel:
+                self.toast.show(t("msg_pick_term"), "warn")
+                return
+            zh = rows[sel[0]][0]
+            n = self._remove_local_term(zh)
+            if n < 0:
+                return
+            rows.pop(sel[0])
+            fill()
+            if not rows:
+                top.destroy()
+
+        fill()
+        Button(bar, t("btn_close"), "ghost", top.destroy, width=88, height=30).pack(side="right")
+        Button(bar, t("btn_del_selected"), "ghost", delete_sel, width=104,
+               height=30).pack(side="right", padx=(0, 8))
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.focus_set()
+        try:
+            dark_titlebar(top, dark=self.st.get("theme", "dark") != "light")
+        except Exception:
+            pass
 
     def _clear_local_terms(self):
         try:

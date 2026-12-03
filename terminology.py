@@ -93,6 +93,20 @@ def add_local_term(zh, en):
     return len(local)
 
 
+def remove_local_term(zh):
+    """删除一条本地术语，返回剩余条数。
+
+    读不出文件时抛异常：静默按空表写回会把用户攒的术语全抹掉。
+    """
+    local = load_local_terms()
+    if LAST_LOAD_ERROR:
+        raise RuntimeError(LAST_LOAD_ERROR + "；请修好或删掉该文件后再操作")
+    local.pop(zh, None)
+    with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
+        json.dump(local, fh, ensure_ascii=False, indent=2)
+    return len(local)
+
+
 def clear_local_terms():
     """清空本地术语。返回是否成功。"""
     try:

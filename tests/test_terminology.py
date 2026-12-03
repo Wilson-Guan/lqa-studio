@@ -118,3 +118,16 @@ def test_terms_skip_header_and_use_whole_column(tmp_path, monkeypatch):
     terms = tm.load_terms(force_refresh=True)
     assert terms == {"埃德加": "Edgar", "金币": "Gold Coin"}
     assert "Chinese_PRC" not in terms
+
+
+def test_remove_local_term(tmp_path, monkeypatch):
+    """本地术语要能逐条删除，而不是只能整表清空。"""
+    import importlib
+    t = importlib.import_module("terminology")
+    monkeypatch.setattr(t, "LOCAL_TERMS_PATH", str(tmp_path / "local.json"))
+    assert t.add_local_term("魔法", "magic") == 1
+    assert t.add_local_term("城堡", "castle") == 2
+    assert t.remove_local_term("魔法") == 1
+    assert t.load_local_terms() == {"城堡": "castle"}
+    # 删不存在的键不报错、也不多删
+    assert t.remove_local_term("不存在") == 1
