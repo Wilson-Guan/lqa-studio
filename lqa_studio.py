@@ -31,7 +31,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range,
                    sibling_with_suffix, text_out_path, make_icon, check_update,
-                   download_release, apply_update, overlay_clicks, map_clicks_to_frame,
+                   download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
                    tool_version,
@@ -2688,8 +2688,13 @@ class Studio:
         urow = tk.Frame(info, bg=T.surface)
         urow.pack(fill="x", pady=(0, 4))
         Button(urow, t("btn_check_update"), "ghost", self._do_update, width=110, height=28).pack(side="left")
+        Button(urow, t("btn_open_releases"), "ghost", self._open_releases,
+               width=118, height=28).pack(side="left", padx=8)
         self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_update.pack(side="left", padx=8)
+        # 更新源写出来：以后换仓库/排查 404 时，不用去翻代码常量
+        tk.Label(info, text=t("msg_update_source") % (self.st.get("update_repo") or DEFAULT_UPDATE_REPO),
+                 bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(anchor="w", pady=(0, 6))
         self.deps_box = tk.Frame(info, bg=T.surface)
         self.deps_box.pack(fill="x")
         cached_env = getattr(self, "_about_env", None)
@@ -3139,6 +3144,14 @@ class Studio:
         self._update = (latest, html)
         self.toast.show(t("msg_update_available") % latest, "ok")
         self.status(t("msg_update_available") % latest)
+
+    def _open_releases(self):
+        """直接打开当前更新源的 Release 页（发版/核对资产时少一步手打 URL）。"""
+        repo = (self.st.get("update_repo") or DEFAULT_UPDATE_REPO).strip().strip("/")
+        try:
+            open_path("https://github.com/%s/releases" % repo)
+        except Exception as e:
+            self.toast.show(t("msg_open_settings_fail") % e, "err")
 
     def _do_update(self):
         # 连点会把同一个 _update.zip 交给两个下载线程，甚至拉出两个 update.bat
