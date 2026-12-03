@@ -333,3 +333,21 @@ def test_delete_missing_can_be_scoped(db, tmp_path):
     # 全库清理把 b 也清掉
     assert index.delete_missing() == 1
     assert [r[1] for r in index.search("")] == [c]
+
+
+def test_write_retry_survives_long_lock(db, monkeypatch):
+    """写锁被占好几轮也要等到（以前 4 次×0.1s 就放弃，偶发丢一条）。"""
+    import sqlite3
+    calls = []
+
+    def fn(con):
+        calls.append(1)
+        if len(calls) < 5:
+            raise sqlite3.OperationalError("database is locked")
+        con.execute("INSERT INTO items (kind, path, name, size, text, created) "
+                    "VALUES ('shot','p','p',0,'',0)")
+
+    monkeypatch.setattr(index.time, "sleep", lambda s: None)
+    assert index._write_with_retry(fn) is True
+    assert len(calls) == 5
+    assert index.count() == 1

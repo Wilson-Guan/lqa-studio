@@ -121,7 +121,7 @@ def health():
     return ""
 
 
-def _write_with_retry(fn, attempts=4):
+def _write_with_retry(fn, attempts=6):
     """写库并带少量重试：第二个实例/杀毒/同步盘会短暂锁住 history.db。
 
     以前 `except: pass` 会直接把这条记录丢掉；现在至少确认写进去了，
@@ -143,8 +143,9 @@ def _write_with_retry(fn, attempts=4):
         except Exception as e:
             err = e
             if "locked" in str(e).lower() and i < attempts - 1:
-                # 0.1 / 0.2 / 0.4s：杀毒扫描或另一个实例的短事务通常几百毫秒内结束
-                time.sleep(0.1 * (2 ** i))
+                # 0.1 / 0.2 / 0.4 / 0.8 / 1.0s（封顶）：杀毒扫描或另一个实例的
+                # 事务偶尔会占住几秒，多等几轮比丢一行记录划算
+                time.sleep(min(0.1 * (2 ** i), 1.0))
                 continue
             break
     LAST_WRITE_ERROR = "%s: %s" % (err.__class__.__name__, str(err)[:160])

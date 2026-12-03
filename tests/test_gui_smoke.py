@@ -1973,12 +1973,16 @@ def test_history_load_more_pages_through_all_matches(studio_app, monkeypatch, tm
     import lqa_studio as L
 
     studio, root = studio_app
+    failed = []
     for i in range(250):
         p = tmp_path / ("many_%03d.png" % i)
         p.write_bytes(b"x")
-        L.history.add("shot", str(p))
+        if not L.history.add("shot", str(p)):
+            failed.append((i, L.history.take_write_error()))
 
-    assert L.history.count() == 250, "250 条都应写进索引（写失败会被重试）"
+    assert not failed, "登记失败的条目：%r" % failed[:3]
+    assert L.history.count() == 250, (
+        "250 条都应写进索引，实际 %d（失败 %d 条）" % (L.history.count(), len(failed)))
     studio._clear_hist_filters()
     assert studio.lb_hist.size() == 200, "首屏应只加载一页"
     assert studio.btn_hist_more.winfo_manager() == "pack", "还有下一页时要露出「加载更多」"
