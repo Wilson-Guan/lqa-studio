@@ -2795,3 +2795,25 @@ def test_lang_search_load_more_pages(studio_app, tmp_path, monkeypatch):
     assert len(studio._lang_rows) == 250
     assert studio.txt_lang.get("1.0", "end").count("】 item") == 250
     assert studio.btn_lang_more.winfo_manager() == "", "到底后按钮应收起"
+
+
+def test_video_audio_switch_synced_and_saved(studio_app, monkeypatch):
+    """录屏页「同时抓声音」与设置页同名开关是同一项设置：同步 + 即时保存。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)))
+
+    studio.sw_va.set(False)
+    studio._set_video_audio(False)
+    assert studio.st["video_audio"] is False
+    assert studio.sw_va_default.get() is False
+    assert saved and saved[-1]["video_audio"] is False
+
+    studio.sw_va_default.set(True)
+    studio._set_video_audio(True)
+    assert studio.st["video_audio"] is True
+    assert studio.sw_va.get() is True
+    assert saved[-1]["video_audio"] is True
+    root.update()

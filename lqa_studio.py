@@ -907,7 +907,9 @@ class Studio:
         self.cb_fps = ttk.Combobox(row, values=["15", "24", "25", "30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
         self.cb_fps.pack(side="left", padx=(8, 18))
-        self.sw_va = Switch(row, self.st.get("video_audio", True), bg=T.surface)
+        # 和设置页那个开关是同一项设置：两边同步并即时落盘
+        self.sw_va = Switch(row, self.st.get("video_audio", True),
+                            command=self._set_video_audio, bg=T.surface)
         self.sw_va.pack(side="left")
         tk.Label(row, text=t("label_capture_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=(8, 0))
@@ -2582,7 +2584,8 @@ class Studio:
                  font=(T.f_ui, 9)).pack(side="left", padx=8)
         r2 = tk.Frame(c2b.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
-        self.sw_va_default = Switch(r2, self.st.get("video_audio", True), bg=T.surface)
+        self.sw_va_default = Switch(r2, self.st.get("video_audio", True),
+                                    command=self._set_video_audio, bg=T.surface)
         self.sw_va_default.pack(side="left")
         tk.Label(r2, text=t("label_default_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left", padx=8)
@@ -5353,6 +5356,19 @@ class Studio:
             self.q.put(("root_size", human_size(sz)))
         except Exception:
             pass
+
+    def _set_video_audio(self, v):
+        """「同时抓声音」在录屏页与设置页是同一项设置：同步两边并立刻保存。"""
+        self.st["video_audio"] = bool(v)
+        for attr in ("sw_va", "sw_va_default"):
+            sw = getattr(self, attr, None)
+            if sw is not None:
+                try:
+                    if bool(sw.get()) != bool(v):
+                        sw.set(bool(v))
+                except Exception:
+                    pass
+        save_settings(self.st)
 
     def _refresh_langdb_labels(self):
         path = self.st.get("langpack_db", "")
