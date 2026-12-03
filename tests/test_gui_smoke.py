@@ -3084,3 +3084,32 @@ def test_instant_save_failure_is_visible(studio_app, monkeypatch):
     assert studio.st["video_audio"] is False, "保存失败也要先应用当前选择"
     assert len(shown) == 2 and shown[-1][1] == "err"
     root.update()
+
+
+def test_shot_report_labels_judgment_not_ocr(studio_app, monkeypatch, tmp_path):
+    """结果框里是判读行时，复制报告的标题应写「判读结果」而不是「OCR 文本」。"""
+    import lqa_studio as L
+    from PIL import Image
+
+    studio, root = studio_app
+    p = tmp_path / "shot.png"
+    Image.new("RGB", (40, 30), (1, 2, 3)).save(p)
+    studio._gal_cur = str(p)
+    got = []
+    monkeypatch.setattr(studio, "_copy_or_show", lambda text, label: got.append(text))
+
+    studio.txt_ocr.configure(state="normal")
+    studio.txt_ocr.delete("1.0", "end")
+    studio.txt_ocr.insert("1.0", "magic trick  =>  [95分·可入库] 1234 | 魔法技巧")
+    studio.txt_ocr._ph = False
+    studio.txt_ocr.configure(state="disabled")
+    studio._copy_shot_report()
+    assert L.t("rep_match") in got[-1] and L.t("rep_ocr") not in got[-1]
+
+    studio.txt_ocr.configure(state="normal")
+    studio.txt_ocr.delete("1.0", "end")
+    studio.txt_ocr.insert("1.0", "just plain ocr text")
+    studio.txt_ocr.configure(state="disabled")
+    studio._copy_shot_report()
+    assert L.t("rep_ocr") in got[-1] and L.t("rep_match") not in got[-1]
+    root.update()

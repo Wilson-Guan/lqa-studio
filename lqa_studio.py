@@ -4022,7 +4022,8 @@ class Studio:
         win = getattr(self, "_last_shot_win", "")
         if win:
             lines.append(t("rep_window") % win)
-        lines.append(t("rep_ocr"))
+        # 跑过「匹配语言包」后结果框里是判读行（含 "=> ["），标题不能还写 OCR
+        lines.append(t("rep_match") if re.search(r"=>\s*\[", ocr) else t("rep_ocr"))
         lines.append("```")
         lines.append(ocr or t("rep_no_ocr"))
         lines.append("```")
