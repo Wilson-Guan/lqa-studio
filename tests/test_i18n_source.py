@@ -120,3 +120,36 @@ def test_no_raw_chinese_in_queue_messages():
                 continue
             bad.append((lineno, m.group(1)))
     assert not bad, "这些队列消息没走 i18n：%r" % bad[:5]
+
+
+def test_no_unused_i18n_keys():
+    """i18n 键不许留死键：删掉不再使用的文案，四语言一起删。
+
+    只用直接引用的键会被统计到；`title_<page>` / `sub_<page>` 是唯一允许的
+    动态拼接（select() 里按页面 key 拼出来），显式放行。
+    """
+    root = os.path.dirname(ROOT)
+    src = []
+    for base, dirs, files in os.walk(root):
+        if any(part in base for part in (".git", "dist", "build", "__pycache__",
+                                         ".pytest_cache", "captures")):
+            continue
+        for fn in files:
+            if fn.endswith(".py") and fn != "i18n.py":
+                try:
+                    with io.open(os.path.join(base, fn), encoding="utf-8",
+                                 errors="ignore") as fh:
+                        src.append(fh.read())
+                except Exception:
+                    pass
+    blob = "".join(src)
+    pages = ("shot", "audio", "screen", "text", "lang", "history", "settings", "about")
+    allowed = {"%s_%s" % (pre, p) for pre in ("title", "sub") for p in pages}
+    dead = []
+    for key in i18n.STRINGS["zh"]:
+        if key in allowed:
+            continue
+        if ('"%s"' % key) in blob or ("'%s'" % key) in blob:
+            continue
+        dead.append(key)
+    assert not dead, "这些 i18n 键已无人使用：%r" % dead[:8]

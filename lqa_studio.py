@@ -355,7 +355,7 @@ class Studio:
         box.pack(side="left", padx=int(10 * S))
         tk.Label(box, text=APP_NAME, bg=T.bg, fg=T.text,
                  font=(T.f_ui, 11, "bold")).pack(anchor="w")
-        tk.Label(box, text="Capture · Record · Transcribe", bg=T.bg, fg=T.dim2,
+        tk.Label(box, text=t("app_subtitle"), bg=T.bg, fg=T.dim2,
                  font=(T.f_ui, 7)).pack(anchor="w")
 
         for key, icon, label in (("shot", I_SHOT, t("nav_shot")), ("audio", I_MIC, t("nav_audio")),
