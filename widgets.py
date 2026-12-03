@@ -31,6 +31,7 @@ class Button(tk.Canvas):
         self._text, self._kind, self._cmd = text, kind, command
         self.cw, self.ch, self.cr = width, height, radius
         self._icon, self._fs = icon, font_size
+        self._base_fs = font_size      # 改文案时从原始字号重新算，不会越缩越小
         self._fit_text()
         self._state = "normal"
         self.chover = False
@@ -51,7 +52,7 @@ class Button(tk.Canvas):
         if not self._text:
             return
         avail = self.cw - (int(42 * self._S) if self._icon else int(10 * self._S))
-        fs = self._fs
+        fs = getattr(self, "_base_fs", self._fs)
         try:
             while fs > 7:
                 need = int(self.tk.call("font", "measure", (T.f_ui, fs), self._text))
@@ -61,6 +62,12 @@ class Button(tk.Canvas):
         except Exception:
             return
         self._fs = fs
+
+    def set_text(self, text):
+        """运行时换按钮文案（如「清理失效」→「清理这批」），并重新适配字号。"""
+        self._text = str(text)
+        self._fit_text()
+        self._draw()
 
     def set_bg(self, color):
         self.configure(bg=color)

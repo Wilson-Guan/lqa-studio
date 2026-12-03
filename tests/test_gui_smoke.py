@@ -3445,3 +3445,18 @@ def test_diagnostics_meta_has_support_facts(studio_app, tmp_path, monkeypatch):
     assert "out_root=ok" in meta
     assert "watch=off" in meta
     root.update()
+
+
+def test_clean_button_label_follows_missing_filter(studio_app, tmp_path):
+    """「只看失效」时清理按钮改叫「清理这批」，关掉恢复「清理失效」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("history")
+    studio.sw_hist_missing.set(True)
+    studio._do_history_search()
+    assert studio.btn_hist_clean._text == L.t("btn_clean_missing_filtered")
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+    assert studio.btn_hist_clean._text == L.t("btn_clean_missing")
+    root.update()

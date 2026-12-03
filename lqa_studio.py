@@ -2109,8 +2109,9 @@ class Studio:
                  font=(T.f_ui, T.fs_caption), anchor="w", width=1).pack(side="left", fill="x", expand=True)
         Button(brow, t("btn_clear_all"), "ghost", self._clear_all_hist, width=96,
                height=30).pack(side="right")
-        Button(brow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
-               height=30).pack(side="right", padx=(8, 0))
+        self.btn_hist_clean = Button(brow, t("btn_clean_missing"), "ghost",
+                                     self._clean_missing, width=96, height=30)
+        self.btn_hist_clean.pack(side="right", padx=(8, 0))
         Button(brow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
@@ -2311,6 +2312,13 @@ class Studio:
             msg = t("hist_match_total") % (total, shown)
         else:
             msg = t("hist_match_count") % shown
+        try:
+            # 按钮文案跟着范围变：全库清理 vs 只清理当前列出的这批
+            self.btn_hist_clean.set_text(
+                t("btn_clean_missing_filtered") if missing_only
+                else t("btn_clean_missing"))
+        except Exception:
+            pass
         q, kind, date_from, date_to, order = self._hist_flt or ("", None, None, None, "")
         if q or kind or date_from or date_to:
             msg += "  ·  " + t("hist_filtered")

@@ -140,3 +140,28 @@ def test_widgets_scale_with_ui_factor():
     finally:
         T.set_scale(1.0)
         root.destroy()
+
+
+def test_button_set_text_refits_from_base_size():
+    """运行时换按钮文案要重新适配字号（且不会被越缩越小）。"""
+    import tkinter as tk
+
+    import pytest
+
+    from theme import T
+    T.apply("dark")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    long_label = "Export the whole match table as CSV"
+    b = widgets.Button(root, long_label, width=110)
+    shrunk = b._fs
+    assert shrunk < 10, "长文案应缩字号"
+    b.set_text("OK")
+    assert b._text == "OK"
+    assert b._fs == 10, "换短文案要回到原始字号"
+    b.set_text(long_label)
+    assert b._fs == shrunk, "再换回长文案，字号应与初次一致"
+    root.destroy()
