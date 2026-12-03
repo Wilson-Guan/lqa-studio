@@ -5382,12 +5382,23 @@ class Studio:
 
     # ---------- 设置 ----------
     def pick_root(self):
-        d = filedialog.askdirectory(title="选择输出目录")
-        if d:
-            self.st["out_root"] = d
-            self.lb_root.configure(text=shorten(d, 62))
-            self.lb_out.configure(text=tr("输出  ") + shorten(d, 46))
-            self._update_root_size()
+        d = filedialog.askdirectory(title=t("btn_pick_root"))
+        if not d:
+            return
+        self.st["out_root"] = d
+        # 以前只改标签：out_shot/out_audio 还指向旧目录，截图继续落在老地方，
+        # 用户以为没生效。这里真正切换目录并立刻保存。
+        self._dirs()
+        save_settings(self.st)
+        root_dir = self.st.get("out_root", d)
+        self.lb_root.configure(text=shorten(root_dir, 62))
+        self.lb_out.configure(text=tr("输出  ") + shorten(root_dir, 46))
+        self._update_root_size()
+        try:
+            self._load_audio_list()
+        except Exception:
+            pass
+        self.toast.show(t("msg_out_dir_applied") % shorten(root_dir, 40), "ok")
 
     def _update_root_size(self):
         try:

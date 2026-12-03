@@ -2902,3 +2902,25 @@ def test_env_not_ready_toast_once(studio_app, monkeypatch):
     studio._apply_about_env({"ok": True, "issues": [], "deps": []})
     assert len(shown) == 1, "环境就绪时不该再提示"
     root.update()
+
+
+def test_pick_root_applies_dirs_immediately(studio_app, monkeypatch, tmp_path):
+    """「更改目录」要真的把截图/录音/录屏目录切过去并保存（以前只改标签）。"""
+    import os
+    import lqa_studio as L
+
+    studio, root = studio_app
+    new_root = tmp_path / "new_caps"
+    new_root.mkdir()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)))
+    monkeypatch.setattr(L.filedialog, "askdirectory", lambda **k: str(new_root))
+    monkeypatch.setattr(studio, "_update_root_size", lambda: None)
+
+    studio.pick_root()
+    assert os.path.normpath(studio.out_shot) == os.path.normpath(str(new_root / "screenshots"))
+    assert os.path.normpath(studio.out_audio) == os.path.normpath(str(new_root / "audio"))
+    assert os.path.normpath(studio.out_screen) == os.path.normpath(str(new_root / "videos"))
+    assert saved and os.path.normpath(saved[-1]["out_root"]) == os.path.normpath(str(new_root))
+    assert os.path.isdir(str(new_root / "screenshots")), "新目录结构应已建好"
+    root.update()
