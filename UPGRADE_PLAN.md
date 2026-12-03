@@ -101,6 +101,12 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（设置页标签列被裁：固定 8 字符宽，v1.8.168）
+- 问题：设置页左侧标签列写死 `width=8`（字符数）。字号提到 10pt 后，英文 `Seg sensitivity` 被裁成 `Seg sensiti`，`Transcript out`、`Shot Column`，日文 `エンドポイント`、`ディレクトリ`、`録画ウィンドウ` 同样被裁。
+- 为什么以前没发现：固定宽度的 Label，请求宽度永远等于设定值，`req > actual` 这类检查永远绿；GUI 冒烟测试抓不到。
+- 改法：新增 `_label_col_width(texts)`，用当前字号 `tkfont.measure` 量出最长标签的像素宽再折回字符数（CJK/韩文倍宽也算得准），`_page_settings` 里 16 个标签统一用这个宽度。四语各算各的。
+- 验证：新增用例 `test_settings_labels_fit_all_languages`——四种语言各重建一次界面，逐个 Label 用字体实测文字像素比对控件宽度；旧代码抓出 6 条（en 3、ja 3），新代码 0 条；全量 **218 passed, 1 skipped**（630s）。
+
 ## 最近一次升级（美学分线 4：字号阶梯，v1.8.167）
 - 主题：字号全是散在各处的魔数（7/8/9/10/11/13/18），标题和正文只差 2pt，读起来没有层次。`theme.py` 定义六个字号角色（display 22 / heading 13 / body 11 / label 10 / caption 9 / micro 7），全界面改用它引用。
 - 改法：`lqa_studio.py` 里 145 处 `font=(T.f_ui, N)` 换成角色常量，标题 18→22pt、卡片标题 11→13pt，正文/标签各 +1pt；`widgets.py` 同步（按钮文字、导航、卡片标题）。

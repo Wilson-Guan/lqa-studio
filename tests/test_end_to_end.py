@@ -237,6 +237,13 @@ def test_standalone_clis_report_version_and_config(tmp_path):
         assert out.returncode == 0, out.stderr
         assert utils.APP_VER in out.stdout
 
+    # 非中文控制台（CI 的 cp1252）下打印中文不能崩：--help / --version 都要 0
+    env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    for name, flag in (("批量插图.py", "--help"), ("语录体检.py", "--help")):
+        r = subprocess.run([sys.executable, os.path.join(root, name), flag],
+                           cwd=root, capture_output=True, text=True, timeout=120, env=env)
+        assert r.returncode == 0, (name, r.stderr[-300:])
+
     # 批量插图：没有 token 时明确报「未配置」并以 2 退出（--dry-run 不受影响）
     spec = importlib.util.spec_from_file_location(
         "bulk_insert_cli", os.path.join(root, "批量插图.py"))

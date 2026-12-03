@@ -173,6 +173,24 @@ def gal_page_size(avail, scale=1.0, thumb=GAL_THUMB[0], gap=6, more=40):
     return min(n, 24)
 
 
+
+def _label_col_width(texts, floor=8):
+    """设置页左侧标签列宽（字符数），按当前语言实测取最长的一条。
+
+    原来写死 `width=8`：英文「Seg sensitivity」在 10pt 下被裁成「Seg sensiti」，
+    而 Tk 的 Label width 以字符计，写死就一定会被别的语言撑破。先用当前字号
+    量出像素，再折回「0」的宽度，CJK/韩文这种倍宽字形也算得准。
+    """
+    try:
+        from tkinter import font as tkfont
+        f = tkfont.Font(font=(T.f_ui, T.fs_label))
+        unit = max(1, f.measure("0"))
+        need = max([f.measure(x) for x in texts] or [0])
+        return max(floor, -(-need // unit) + 1)
+    except Exception:
+        return floor
+
+
 # --------------------------------------------------------------------------- 主应用
 class Studio:
     def __init__(self, root):
@@ -2491,12 +2509,19 @@ class Studio:
         sc.pack(fill="both", expand=True)
         self.sc_settings = sc
         p = sc.inner          # 卡片长过窗口，必须在滚动区里，否则「保存」按钮被压没
+        LW = _label_col_width([
+            t("label_model"), t("label_lang"), "beam", t("label_trans_window"),
+            t("label_seg_sens"), t("label_llm_ep"), t("label_ui_lang"),
+            tr("主题"), tr("界面缩放"), t("label_mode"), t("label_dir"),
+            t("label_txt_out"), t("label_langpack"), t("label_shot_col"),
+            "token", "sheet_id",
+        ])
 
         c1 = Card(p, t("card_transcribe"))
         c1.pack(fill="x")
         r1 = tk.Frame(c1.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
-        tk.Label(r1, text=t("label_model"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r1, text=t("label_model"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_model = ttk.Combobox(r1, values=["small", "medium", "large-v3"],
                                      state="readonly", width=14)
@@ -2507,7 +2532,7 @@ class Studio:
 
         r2 = tk.Frame(c1.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
-        tk.Label(r2, text=t("label_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r2, text=t("label_lang"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_lang = ttk.Combobox(r2, values=["en", "zh", "auto"], state="readonly", width=14)
         self.cb_lang.set(self.st["lang"])
@@ -2515,7 +2540,7 @@ class Studio:
 
         r4 = tk.Frame(c1.inner, bg=T.surface)
         r4.pack(fill="x", pady=3)
-        tk.Label(r4, text="beam", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r4, text="beam", width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_beam = ttk.Combobox(r4, values=["1", "5", "8"], state="readonly", width=8)
         self.cb_beam.set(str(self.st.get("beam_size", 5)))
@@ -2529,7 +2554,7 @@ class Studio:
 
         r4b = tk.Frame(c1.inner, bg=T.surface)
         r4b.pack(fill="x", pady=3)
-        tk.Label(r4b, text=t("label_trans_window"), width=8, anchor="w", bg=T.surface,
+        tk.Label(r4b, text=t("label_trans_window"), width=LW, anchor="w", bg=T.surface,
                  fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_trans_window = ttk.Combobox(
             r4b, values=["6", "10", "20", "32"], state="readonly", width=8)
@@ -2540,7 +2565,7 @@ class Studio:
 
         r5 = tk.Frame(c1.inner, bg=T.surface)
         r5.pack(fill="x", pady=3)
-        tk.Label(r5, text=t("label_seg_sens"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r5, text=t("label_seg_sens"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_seg = ttk.Combobox(r5, values=["low", "mid", "high"], state="readonly", width=10)
         self.cb_seg.set(self.st.get("seg_sens", "mid"))
@@ -2576,7 +2601,7 @@ class Studio:
 
             r8 = tk.Frame(c1.inner, bg=T.surface)
             r8.pack(fill="x", pady=3)
-            tk.Label(r8, text=t("label_llm_ep"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+            tk.Label(r8, text=t("label_llm_ep"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                      font=(T.f_ui, T.fs_label)).pack(side="left")
             self.var_llm_ep = tk.StringVar(value=self.st.get("llm_endpoint", "http://localhost:11434"))
             tk.Entry(r8, textvariable=self.var_llm_ep, width=30, bg=T.surface2, fg=T.text,
@@ -2593,7 +2618,7 @@ class Studio:
         c_ui.pack(fill="x", pady=10)
         r_ui = tk.Frame(c_ui.inner, bg=T.surface)
         r_ui.pack(fill="x", pady=3)
-        tk.Label(r_ui, text=t("label_ui_lang"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_ui, text=t("label_ui_lang"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
         self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
@@ -2603,7 +2628,7 @@ class Studio:
 
         r_theme = tk.Frame(c_ui.inner, bg=T.surface)
         r_theme.pack(fill="x", pady=3)
-        tk.Label(r_theme, text=tr("主题"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_theme, text=tr("主题"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
         self.cb_theme.set(self.st.get("theme", "dark"))
@@ -2613,7 +2638,7 @@ class Studio:
 
         r_scale = tk.Frame(c_ui.inner, bg=T.surface)
         r_scale.pack(fill="x", pady=3)
-        tk.Label(r_scale, text=tr("界面缩放"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_scale, text=tr("界面缩放"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_scale = ttk.Combobox(r_scale, values=scale_labels(),
                                      state="readonly", width=14)
@@ -2624,7 +2649,7 @@ class Studio:
 
         r_mode = tk.Frame(c_ui.inner, bg=T.surface)
         r_mode.pack(fill="x", pady=3)
-        tk.Label(r_mode, text=t("label_mode"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_mode, text=t("label_mode"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_mode = ttk.Combobox(r_mode, values=[t("mode_pro"), t("mode_lite")], state="readonly", width=14)
         self.cb_mode.set(t("mode_lite") if self.is_lite else t("mode_pro"))
@@ -2636,7 +2661,7 @@ class Studio:
         c2.pack(fill="x", pady=10)
         r3 = tk.Frame(c2.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
-        tk.Label(r3, text=t("label_dir"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r3, text=t("label_dir"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.lb_root = tk.Label(r3, text=shorten(self.st["out_root"], 62), bg=T.surface,
                                 fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
@@ -2660,7 +2685,7 @@ class Studio:
         Button(r_watch, t("btn_pick_watch"), "ghost", self.pick_watch, width=76, height=26).pack(side="right")
         r_txt_out = tk.Frame(c2.inner, bg=T.surface)
         r_txt_out.pack(fill="x", pady=(8, 0))
-        tk.Label(r_txt_out, text=t("label_txt_out"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r_txt_out, text=t("label_txt_out"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.lb_txt_out = tk.Label(r_txt_out, text=shorten(self.st.get("txt_out_dir", ""), 40) or tr("（和媒体同目录）"),
                                    bg=T.surface, fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
@@ -2669,7 +2694,7 @@ class Studio:
         if not self.is_lite:
             r_db = tk.Frame(c2.inner, bg=T.surface)
             r_db.pack(fill="x", pady=(8, 0))
-            tk.Label(r_db, text=t("label_langpack"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+            tk.Label(r_db, text=t("label_langpack"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                      font=(T.f_ui, T.fs_label)).pack(side="left")
             self.lb_langdb = tk.Label(r_db, text=shorten(self.st.get("langpack_db", ""), 50),
                                       bg=T.surface, fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
@@ -2696,7 +2721,7 @@ class Studio:
         c_f.pack(fill="x", pady=10)
         r1 = tk.Frame(c_f.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
-        tk.Label(r1, text="token", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r1, text="token", width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_feishu_token = tk.StringVar(value=self.st.get("feishu_token", ""))
         tk.Entry(r1, textvariable=self.var_feishu_token, bg=T.surface2, fg=T.text,
@@ -2704,7 +2729,7 @@ class Studio:
                  highlightbackground=T.border, show="*").pack(side="left", fill="x", expand=True, padx=8, ipady=3)
         r2 = tk.Frame(c_f.inner, bg=T.surface)
         r2.pack(fill="x", pady=3)
-        tk.Label(r2, text="sheet_id", width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r2, text="sheet_id", width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_feishu_sheet = tk.StringVar(value=self.st.get("feishu_sheet", ""))
         tk.Entry(r2, textvariable=self.var_feishu_sheet, bg=T.surface2, fg=T.text,
@@ -2712,7 +2737,7 @@ class Studio:
                  highlightbackground=T.border).pack(side="left", fill="x", expand=True, padx=8, ipady=3)
         r3 = tk.Frame(c_f.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
-        tk.Label(r3, text=t("label_shot_col"), width=8, anchor="w", bg=T.surface, fg=T.dim,
+        tk.Label(r3, text=t("label_shot_col"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_feishu_col = tk.StringVar(value=self.st.get("feishu_col", "I"))
         tk.Entry(r3, textvariable=self.var_feishu_col, width=8, bg=T.surface2, fg=T.text,

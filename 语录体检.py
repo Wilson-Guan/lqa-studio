@@ -126,6 +126,11 @@ def score(asr_norm, en_norm):
 
 
 def main():
+    # 必须在 argparse 之前：--help 的中文说明本身就可能打不出来
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("wav")
     ap.add_argument("--prefix", required=True, help="语段前缀，如 19551501（Ashley）")

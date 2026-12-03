@@ -107,7 +107,16 @@ def _app_version():
         return "?"
 
 
+def _tolerant_console():
+    """控制台编码打不出中文时用 ? 代替，别让脚本因打印失败崩掉。"""
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
+
+
 def main():
+    _tolerant_console()
     if "--version" in sys.argv:
         print("LQA Studio batch-insert v%s" % _app_version())
         return 0

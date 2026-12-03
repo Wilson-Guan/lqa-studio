@@ -3361,3 +3361,58 @@ def test_clean_missing_none_toasts_without_asking(studio_app, monkeypatch):
     assert not asked
     assert shown and shown[-1][1] == "warn" and "没有失效" in shown[-1][0]
     root.update()
+
+
+def _label_text_fits(lb, tol=1):
+    """标签文字是否装得下：按实际字体量文字像素，和控件宽度比。"""
+    import tkinter.font as tkfont
+    try:
+        text = lb.cget("text")
+        f = tkfont.Font(font=lb.cget("font"))
+    except Exception:
+        return True
+    if not text:
+        return True
+    return f.measure(text) <= lb.winfo_width() + tol
+
+
+def test_settings_labels_fit_all_languages(studio_app):
+    """设置页左侧标签列在四种语言下都不能被裁。
+
+    曾经写死 `width=8`：英文「Seg sensitivity」在 10pt 下被裁成「Seg sensiti」，
+    而 GUI 冒烟测试看不出来——固定宽度的 Label 请求宽度永远等于设定值，
+    `req > actual` 这类检查永远是绿的。这里改用字体实测文字像素。
+    """
+    import i18n
+
+    studio, root = studio_app
+    # 固定到最小窗口尺寸再量：withdraw 状态下所有控件都只有几十像素宽，
+    # 量出来的「装不下」全是假阳性
+    root.deiconify()
+    root.geometry("1000x700")
+    root.update_idletasks()
+    root.update()
+    bad = []
+    for lang in ("zh", "en", "ja", "ko"):
+        i18n.set_lang(lang)
+        studio.st["ui_lang"] = lang
+        studio._rebuild_ui()
+        studio.select("settings")
+        for _ in range(6):
+            root.update_idletasks()
+            root.update()
+        self_lbs = []
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, tk.Label):
+                    self_lbs.append(c)
+                walk(c)
+
+        walk(studio.pages["settings"])
+        for lb in self_lbs:
+            if lb.winfo_ismapped() and not _label_text_fits(lb):
+                bad.append((lang, lb.cget("text")[:30], lb.winfo_width()))
+    i18n.set_lang("zh")
+    assert not bad, bad[:6]
+    root.update()

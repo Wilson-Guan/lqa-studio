@@ -622,3 +622,31 @@ def test_mark_matches():
     assert mark_matches("abc", []) == "abc"
     assert mark_matches("", ["a"]) == ""
     assert mark_matches("a.b c", ["a.b"]) == "【a.b】 c", "正则元字符要转义"
+
+
+def test_text_out_path_avoids_overwriting_other_content(tmp_path):
+    """共享输出目录里同名 txt：内容相同就覆盖，内容不同要另存。"""
+    from utils import text_out_path
+
+    out = tmp_path / "out"
+    out.mkdir()
+    media_a = str(tmp_path / "a" / "audio_1.wav")
+    media_b = str(tmp_path / "b" / "audio_1.wav")
+    target = out / "audio_1.txt"
+
+    # 目标不存在：直接用
+    assert text_out_path(media_a, str(out), "hello") == str(target)
+
+    # 已存在但内容相同：同一路径（重跑同一份媒体不堆副本）
+    target.write_text("hello\n", encoding="utf-8")
+    assert text_out_path(media_a, str(out), "hello") == str(target)
+
+    # 内容不同：另存 audio_1-1.txt
+    assert text_out_path(media_b, str(out), "different") == str(out / "audio_1-1.txt")
+
+    # 空文本（取消/失败）不触发另存
+    assert text_out_path(media_b, str(out), "") == str(target)
+
+    # 输出目录不存在时落在媒体旁边
+    assert text_out_path(media_a, str(tmp_path / "nope"), "x") == str(
+        tmp_path / "a" / "audio_1.txt")
