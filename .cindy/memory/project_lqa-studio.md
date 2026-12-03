@@ -1,15 +1,15 @@
 ---
 type: project
 title: LQA Studio
-description: What this workspace builds, where current state is documented, and how it ships
-updatedAt: "2026-11-25T19:30:00.000Z"
+description: What this workspace builds, its two editions, where state is documented, and how it ships
+updatedAt: "2026-12-03T19:30:00.000Z"
 ---
-LQA Studio is this workspace's product: a desktop localization-QA toolkit covering screenshot / audio / screen recording, offline transcription (faster-whisper), OCR + language-pack judgment (word diff, terminology, placeholder and length checks, optional LLM review), a judgment ledger, and a local history index. Python + tkinter; ffmpeg and tesseract are external; PyInstaller one-dir build.
+LQA Studio is this workspace's product: a desktop localization-QA toolkit covering screenshot / audio / screen recording, offline transcription (faster-whisper), OCR + language-pack judgment (word and term diff, placeholder and length checks, four-tier score, optional LLM review), a judgment ledger, and a local history index. Python + tkinter; ffmpeg and tesseract are external; PyInstaller one-dir build.
 
-- Modules: `lqa_studio.py` (UI and flows), `osutil.py` (platform layer), `utils.py` (settings, update check, helpers), `i18n.py`, `theme.py`, `widgets.py`, `audio.py`, `index.py`, `terminology.py`, `annotate.py`; `tests/` holds the pytest suite.
-- `APP_VER` in `utils.py` is the single version source (v1.8.25 on 2026-11-25). `git log` and `APP_VER` are authoritative; the header of `UPGRADE_PLAN.md` can lag behind.
-- Docs: `UPGRADE_PLAN.md` (topic history, todo, lessons) and `README.md` (features, shortcuts, build, release). Read them instead of keeping copies here.
-- Shipping: private repo `Wilson-Guan/lqa-studio` (old `xindong/lqa-studio` is legacy, keep releases readable until all installs migrate). A `v*` tag pushed to GitHub triggers Actions, which runs pytest and then publishes an installer plus a portable zip (details in `reference_release-and-mac`). Local builds land in `dist/LQA Studio/`.
-- Sensitive values (Feishu token, sheet, langpack path) live in gitignored `secrets.json`; `utils.default_settings()` only holds placeholders, and settings export redacts the token.
-- Judgment output caliber adopted 2026-11-23: a 0–100 score in four tiers (fatal / must fix / acceptable / shippable) with a reason, not a bare verdict.
-- Product position: capture evidence, point at the problem, and export suggested updates for the tester to apply. It does not claim rows in the Feishu Buglist or silently write the shared language-pack DB.
+- Two editions from one codebase: **Pro** (everything, keeps growing) and **Lite** (capture / transcription / history / self-check / auto-update only — no language-pack judgment, LLM, ledger or watch automation). Switch with the settings mode or `--lite`; `build.py --lite` trims judgment-only modules. Lite is fixed in scope: polish it, do not add modules.
+- Modules: `lqa_studio.py`, `osutil.py`, `utils.py`, `i18n.py`, `theme.py`, `widgets.py`, `audio.py`, `index.py`, `terminology.py`, `annotate.py`; `tests/` holds the pytest suite (210+ tests, a few minutes on Windows).
+- `APP_VER` in `utils.py` is the single version source (v1.8.161 on 2026-12-03); `git log` and `APP_VER` beat the `UPGRADE_PLAN.md` header. Docs: `UPGRADE_PLAN.md` and `README.md`; read them, don't copy.
+- Shipping: public repo `Wilson-Guan/lqa-studio`. Old `xindong/lqa-studio` was deleted on 2026-12-03; its history was rewritten, so old SHAs no longer exist. A `v*` tag triggers CI, which publishes four assets: Pro/Lite × Setup.exe/zip (see `reference_release-and-mac`).
+- Security invariant: every secret lives in gitignored `secrets.json` and in the `SECRET_KEYS` list, which settings export removes entirely and diagnostics packs redact. No internal token is hardcoded in source.
+- Judgment output caliber: 0–100 in four tiers (fatal / must fix / acceptable / shippable) with a reason, not a bare verdict.
+- Product position: capture evidence, point at the problem, export suggested updates. It never claims rows in the Feishu Buglist or writes the shared language-pack DB.

@@ -14,3 +14,4 @@ On 2026-11-21 three upgrades (multi-monitor capture region, clipboard retry, dis
 - `git add <exact files>` only, then `git show --stat HEAD` to confirm your lines landed.
 - If your change already landed inside someone else's commit, verify the content and commit only what is still missing; do not rewrite or revert their commit.
 - Before concluding "duplicate schedule", compare commit times with session start times.
+- The aesthetics line works in its own worktree on `aesthetic/*` branches, so it does not contend for `main`; keep that separation rather than letting it commit here.

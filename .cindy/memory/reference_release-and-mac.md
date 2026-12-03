@@ -1,24 +1,23 @@
 ---
 type: reference
 title: Release pipeline, GitHub auth and the Mac verifier
-description: How a version ships, which identity can push, and how Mac-side checks are run
-updatedAt: "2026-11-25T19:30:00.000Z"
+description: How a version ships to the public repo, which identity can act, and how Mac checks are run
+updatedAt: "2026-12-03T19:30:00.000Z"
 ---
-Verified through 2026-11-25.
+Verified through 2026-12-03.
 
-**Release pipeline:** push a `v*` tag to the private repo `Wilson-Guan/lqa-studio` (the old `xindong/lqa-studio` is legacy: do not tag it). `.github/workflows/build.yml` then runs `pytest tests/ -q` on windows-latest, builds with PyInstaller, compiles `installer.iss` with Inno Setup, and publishes `LQA-Studio-Setup.exe` plus `LQA-Studio.zip` to a new release. Do not hand-build and hand-upload for a release; `build.py` / `build_mac.py` are for local smoke only. First verified end to end on tag `v1.8.22`.
+**Repo:** `Wilson-Guan/lqa-studio`, public, `main`. The old `xindong/lqa-studio` was archived and then deleted by the owner on 2026-12-03; the history was rewritten during the move, so every old SHA is gone. Never tag or link the old repo.
 
-**Auth:**
-- Pushing workflow files needs the `workflow` scope; `guanwei-xd` on this machine got it on 2026-11-24. If a workflow push is rejected, refresh with `gh auth refresh -h github.com -s workflow` on this machine (Mac authorization does not help).
-- The local SSH key authenticates as `Wilson-Guan` (inactive, cannot see org private repos). Use the gh HTTPS credential for `guanwei-xd`.
-- Private-repo release checks need a token: the app calls `gh auth token`; without `gh auth login` the update check silently returns nothing. Accepted for internal testers; the fallback is opening the release page.
-- Auto-update downloads the release zip and writes `update.bat` (Windows) or `update.sh` (Mac) to replace and restart. Windows replacement was tested in an isolated directory, not against a running install.
+**Release pipeline:** push a `v*` tag. `.github/workflows/build.yml` runs `pytest tests/ -q` on windows-latest, builds Pro and Lite with PyInstaller, compiles both installers with Inno Setup, and publishes **four assets**: `LQA-Studio-Setup.exe`, `LQA-Studio.zip`, `LQA-Studio-Lite-Setup.exe`, `LQA-Studio-Lite.zip`. Do not hand-build and hand-upload. Because the repo is public, `check_update()` works anonymously against the GitHub API; `DEFAULT_UPDATE_REPO` in `utils.py` points at the new repo.
 
-**Secrets:** Feishu token, Buglist sheet and langpack path live in gitignored `secrets.json`; `utils.default_settings()` holds only placeholders, and settings export redacts the token.
+**Git identity and gh:** the repo uses `Guan Wei <thegr8wilson@gmail.com>` (local `user.name`/`user.email`; global email is the same). The machine's active gh account is `guanwei-xd`, which cannot see `Wilson-Guan/lqa-studio` through the API (404) although SSH push works. For release or Actions queries either switch gh to the `Wilson-Guan` account, add `guanwei-xd` as a collaborator, or use the public API anonymously.
 
-**Mac:**
-- Platform work is implemented: Quartz window enumeration and Retina scaling, `screencapture` + `osascript` screenshot chain, `avfoundation` capture with `h264_videotoolbox`, `pynput` global hotkeys, `pbcopy`/`pbpaste`, and `build_mac.py` for a `.app`.
-- System audio needs the free BlackHole device (macOS has no native loopback); it is recorded as a normal input device. First run needs Screen Recording, Microphone and Accessibility permissions approved once.
-- Sync with `sync_to_mac.sh`, which copies every module. Partial `scp` twice produced `ImportError` on Mac (`SR16`, then `download_release`) — never sync a subset.
-- GUI tests time out after ~15 s on the verifier, so use the headless modes `--smoke-shot`, `--smoke-win-shot`, `--smoke-video`; each prints `SMOKE_*_OK`/`FAIL` and exits. `--smoke-shot` passed on Mac (1.47 MB PNG). Button-level tests still need a desktop session.
-- The working verifier is `LQA Studio Mac 验收员` (`bot_1795270970048_uqbehu`) on the owner's MacBook Pro; send work with `send_to_session` using its current session id (moving its home changes the id). A duplicate `LQA Studio Mac 验收助手` (`bot_1795271697067_xj4i9o`) was created 12 minutes later and never used; the owner still has to decide its cleanup, so do not create another Mac verifier.
+**CI gotchas:** the test job needs the full `requirements.txt` (some tests import faster-whisper); Pro and Lite builds must delete only their own `dist` subfolder, not the whole tree; a Chinese `print()` crashes on the runner's cp1252 output encoding, so non-ASCII output must degrade with `errors="replace"` or be ASCII; tests must stub tokens because CI has no `secrets.json`.
+
+**Secrets:** `secrets.json` (gitignored) holds the Feishu token/sheet and langpack path; `SECRET_KEYS` drives export removal and diagnostics log redaction (`redact_secrets`). Never mask-and-reimport a secret; remove it.
+
+**Mac:** a read-only verification copy at `~/lqa-studio` — not a git clone, no credentials, synced by `sync_to_mac.sh` (every module; partial `scp` caused `ImportError` twice). PC is the single write point.
+- Non-GUI test suite passes on Mac (~105 tests); GUI-over-SSH is unreliable and `screencapture` needs the desktop-session Screen Recording grant, so use the desktop verifier for screenshots.
+- Headless modes `--smoke-shot`, `--smoke-win-shot`, `--smoke-video` print `SMOKE_*_OK`/`FAIL` and exit, working around the ~15 s GUI timeout.
+- System audio needs BlackHole; first run needs Screen Recording, Microphone and Accessibility permissions.
+- Working verifier: `LQA Studio Mac 验收员` (`bot_1795270970048_uqbehu`) on the owner's MacBook Pro. A duplicate `LQA Studio Mac 验收助手` (`bot_1795271697067_xj4i9o`) still awaits the owner's cleanup; do not create another.

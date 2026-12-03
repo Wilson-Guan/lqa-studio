@@ -1,16 +1,17 @@
 ---
 type: feedback
 title: Keep working without being prompted
-description: The owner expects unattended progress; the schedule cadence, morning report and hard limits
-updatedAt: "2026-11-25T19:30:00.000Z"
+description: The owner expects unattended progress; the cadence, the stopping problem, and hard limits
+updatedAt: "2026-12-03T19:30:00.000Z"
 ---
-The owner expects the upgrade to continue on its own and expects the buddy to set up the mechanism rather than wait to be told ("怎么保证不停", "你自己没有能力开启这个定时吗", "做完之后，自动开启新的自主开发计划和任务，循环往复，不用停。明早向我汇报进展"). On 2026-11-25 he asked for a timer that finds several feature or polish points per wake "一直干到早上八点", then said the interval was too long ("间隙过久").
+The owner expects the upgrade to continue on its own and expects the buddy to set up the mechanism. Repeated asks: "怎么保证不停", "后面能不能自动推进，不停下来问我", "做完一轮就给自己挖掘新目标", "别停就行".
 
-**Why:** a chat reply ends the run; without a schedule nothing happens until the owner speaks again, which reads as "reported and stopped". He also wants initiative on infrastructure, not only code, and wants to read a result in the morning instead of babysitting.
+**The stopping problem (verified twice):** a schedule whose prompt said "推进到 <date>" did stop on that date, and a paused schedule stayed paused; the owner then asked "后来咋样，实际上断了是吗" and "后来停了吗？". So a promised end date reads as "it stopped".
 
 **How to apply:**
-- Keep a Cindy schedule for this work, not a promise in text. Current one: `lqa-studio-upgrade`, `*/10 * * * *` Asia/Shanghai, silent when idle. Its prompt tells it to stop after 2026-11-26 08:00, so renew or disable the entry after that instead of leaving a dead timer. Short intervals matter to the owner: 2h was replaced by 30 min, then 10 min.
-- Do several small feature/polish points per wake when they verify cleanly, and commit each one; do not idle waiting for external results (Mac tests, owner answers).
-- Finish, verify and commit before reporting; then one short block. Leave a morning summary when the owner says he is going to sleep.
-- Owner's hard limits: do not write real Feishu tables or the shared language-pack DB without explicit approval (export CSV instead), do not install system-level packages, do not touch game packages, do not pay for anything, do not delete user files.
-- Ask the owner only for real forks he must own: releases being public vs private, creating or retiring a teammate, company API credentials, the shared-DB write boundary.
+- Keep a rolling schedule with no end date while the owner says "don't stop". Current entry: `lqa-studio-upgrade` renamed "无限开发", `*/10 * * * *` Asia/Shanghai, silent when idle, commits and pushes each round.
+- When resuming after a pause, check the schedule is enabled and has a next run, then say so with the next trigger time; do not just resume working and leave the timer dead.
+- Do not wait for the timer when the owner is present: "别等定时器" — work now, report after a few features.
+- Do several small verified items per wake; commit each. Do not idle waiting for Mac results or owner answers.
+- Owner's hard limits: no writes to the real Feishu table or shared language-pack DB without explicit approval (export CSV instead), no system-level package installs, no touching game packages, no payments, no deleting user files.
+- Ask only for real forks: public/private release repo, creating or retiring a teammate, company API credentials, shared-DB write boundary.

@@ -1,17 +1,23 @@
 ---
 type: feedback
 title: Product direction for LQA Studio
-description: The owner's bar and the chosen business path — i18n, visual polish, enterprise distribution, both platforms, unambiguous naming
-updatedAt: "2026-11-25T19:30:00.000Z"
+description: The owner's bar, the two-edition split, and the narrowed goal — a single-user tool that keeps improving
+updatedAt: "2026-12-03T19:30:00.000Z"
 ---
-The owner called the early build "too prototype" and set the direction: make it distributable inside the company, worth open-sourcing, built on an i18n architecture, and visually good. Asked on 2026-11-22 whether the future is enterprise distribution, open source or commercialization; the working answer, acted on since, is: **enterprise internal release is the main line, keep the code open-source ready (secrets externalized, MIT), defer commercialization** until judgment automation is deep enough to be a platform. The owner has not contradicted this.
+The owner called the early build "too prototype" and set the direction: i18n, visual polish, unambiguous naming, judgment automation over more capture buttons.
 
-**Why:** capture buttons alone do not make the tool valuable; the tester's real cost is comparing screen text with the language pack. The owner also treats arbitrary naming and half-translated UI as prototype signals.
+**Business path:** on 2026-11-22 the working answer was enterprise internal release as the main line, code kept open-source ready, commercialization deferred. On 2026-12-03 the owner narrowed it: "没人用，只有我用，已能继续开发为唯一目标，不用考虑我以外的用户" — the public repo is just the release channel, and continuous improvement for his own use is the goal. Do not spend effort on multi-user rollout concerns.
+
+**Two editions (2026-11-30):** Pro = "无限进化版", keeps growing big; Lite = "极速版", the basic four (screenshot/audio/video/transcription) plus history, self-check and auto-update, polished and then frozen — explicitly without judgment. One codebase and a mode switch, not two forks.
+
+**Visual work is delegated with full design freedom:** the owner asked for a separate aesthetics teammate and said not to prescribe designs ("完全不要告诉它具体怎么设计，任由它自由发挥"). Judge its output; do not dictate style.
+
+**Why:** capture buttons alone do not make the tool valuable; the tester's real cost is comparing screen text with the language pack. Arbitrary naming and half-translated UI read as prototype.
 
 **How to apply:**
-- Every user-facing string goes through `i18n.t()`; all four languages (zh/en/ja/ko) are complete and in key parity (332 keys each on 2026-11-25) — add a key to all four, not just zh/en. Runtime text (toasts, logs, placeholders) counts.
-- Output folders stay semantically disjoint: `screenshots/` (images), `audio/` (sound), `videos/` (video). Never `screen`/`screens`; `recordings` was rejected because it also covers audio.
-- Visual polish is a requirement, not a later nicety: colors come from the active theme, cards have rounded corners, buttons have hover/press states, light theme must look intentional.
+- Every user-facing string goes through `i18n.t()`; all four languages (zh/en/ja/ko) are complete and in key parity (332 keys on 2026-11-25) — add a key to all four. Runtime text counts.
+- Output folders stay disjoint: `screenshots/` (images), `audio/` (sound), `videos/` (video). Never `screen`/`screens`; `recordings` was rejected for overlapping audio.
+- Visual polish is required: colors from the active theme, rounded cards, hover/press states, intentional light theme, no clipped controls at 1000×700.
 - Keep the distribution surface current: `README.md`, `requirements.txt`, `LICENSE` (MIT), `build.py`, `build_mac.py`, `installer.iss`.
-- Windows and Mac both have to be testable. Platform-specific work belongs in `osutil.py`; do not scatter `sys.platform` branches through the UI.
-- When choosing what to build, judgment automation (word diff, terminology, format checks, scoring) outranks another capture option.
+- Windows and Mac both have to be testable; platform work belongs in `osutil.py`, mode work behind `is_lite`, never scattered.
+- Judgment automation (diff, terminology, format, score) outranks another capture option.
