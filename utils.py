@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.134"
+APP_VER = "1.8.135"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -304,7 +304,7 @@ def _ver_tuple(v):
         return (0,)
 
 
-DEFAULT_UPDATE_REPO = "xindong/lqa-studio"
+DEFAULT_UPDATE_REPO = "Wilson-Guan/lqa-studio"
 
 
 def check_update(current_ver, repo=None):
@@ -352,10 +352,11 @@ def _gh_token():
         return ""
 
 
-def download_release(tag, dest, repo="xindong/lqa-studio", progress=None):
+def download_release(tag, dest, repo=None, progress=None):
     """下载 release 的 zip 资产到 dest。progress(已下载字节, 总字节) 可选。返回 (True, dest) 或 (False, 错误)。"""
     import json as _json
     import urllib.request
+    repo = (repo or DEFAULT_UPDATE_REPO or "").strip().strip("/")
     token = _gh_token()
     try:
         api = "https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag)

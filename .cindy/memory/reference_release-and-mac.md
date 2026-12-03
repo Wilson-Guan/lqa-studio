@@ -6,7 +6,7 @@ updatedAt: "2026-11-25T19:30:00.000Z"
 ---
 Verified through 2026-11-25.
 
-**Release pipeline:** push a `v*` tag to the private repo `xindong/lqa-studio`. `.github/workflows/build.yml` then runs `pytest tests/ -q` on windows-latest, builds with PyInstaller, compiles `installer.iss` with Inno Setup, and publishes `LQA-Studio-Setup.exe` plus `LQA-Studio.zip` to a new release. Do not hand-build and hand-upload for a release; `build.py` / `build_mac.py` are for local smoke only. First verified end to end on tag `v1.8.22`.
+**Release pipeline:** push a `v*` tag to the private repo `Wilson-Guan/lqa-studio` (the old `xindong/lqa-studio` is legacy: do not tag it). `.github/workflows/build.yml` then runs `pytest tests/ -q` on windows-latest, builds with PyInstaller, compiles `installer.iss` with Inno Setup, and publishes `LQA-Studio-Setup.exe` plus `LQA-Studio.zip` to a new release. Do not hand-build and hand-upload for a release; `build.py` / `build_mac.py` are for local smoke only. First verified end to end on tag `v1.8.22`.
 
 **Auth:**
 - Pushing workflow files needs the `workflow` scope; `guanwei-xd` on this machine got it on 2026-11-24. If a workflow push is rejected, refresh with `gh auth refresh -h github.com -s workflow` on this machine (Mac authorization does not help).

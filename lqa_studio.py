@@ -2771,7 +2771,7 @@ class Studio:
         Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
                width=140, height=32).pack(side="left", padx=8)
         Button(c3.inner, t("btn_repo"), "ghost",
-               lambda: open_path("https://github.com/xindong/lqa-studio"),
+               lambda: open_path("https://github.com/Wilson-Guan/lqa-studio"),
                width=140, height=32).pack(side="left", padx=8)
         Button(c3.inner, t("btn_onboard"), "ghost", self._show_onboarding,
                width=120, height=32).pack(side="left")
