@@ -2375,3 +2375,24 @@ def test_recorder_params_localized_and_fit(monkeypatch):
         assert right <= row.winfo_rootx() + row.winfo_width() + 2, \
             "参数行有控件被挤出卡片（多了 %d px）" % (right - (row.winfo_rootx() + row.winfo_width()))
     root.destroy()
+
+
+def test_settings_scale_values_follow_language(studio_app):
+    """设置页「界面缩放」的 auto 档位要跟着界面语言（曾写死中文）。"""
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    set_lang("en")
+    studio._rebuild_ui()
+    studio.select("settings")
+    root.update()
+    assert studio.cb_scale.get() == "Auto (follow system)", studio.cb_scale.get()
+    assert "Auto (follow system)" in list(studio.cb_scale["values"])
+    studio.cb_scale.set("150%")
+    assert L.scale_value(studio.cb_scale.get()) == "1.5"
+    assert L.scale_value("Auto (follow system)") == "auto"
+    set_lang("zh")
+    studio._rebuild_ui()
+    assert L.scale_value(L.scale_label("auto")) == "auto"
+    root.update()

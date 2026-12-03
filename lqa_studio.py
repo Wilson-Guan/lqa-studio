@@ -60,9 +60,28 @@ VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
 
 # 界面缩放档位（设置里存 "auto" / "1.0" / "1.25" / "1.5"）
-SCALE_LABELS = {"auto": "自动（跟随系统）", "1.0": "100%",
-                "1.25": "125%", "1.5": "150%", "1.75": "175%", "2.0": "200%", "2.5": "250%"}
-SCALE_VALUES = dict((v, k) for k, v in SCALE_LABELS.items())
+# 标签要跟界面语言走：以前英文界面里这一项仍显示中文「自动（跟随系统）」
+SCALE_CHOICES = ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5")
+
+
+def scale_label(key):
+    if key == "auto":
+        return t("scale_auto")
+    try:
+        return "%d%%" % round(float(key) * 100)
+    except Exception:
+        return str(key)
+
+
+def scale_labels():
+    return [scale_label(k) for k in SCALE_CHOICES]
+
+
+def scale_value(label, default="auto"):
+    for k in SCALE_CHOICES:
+        if scale_label(k) == label:
+            return k
+    return default
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
 
@@ -2410,10 +2429,9 @@ class Studio:
         r_scale.pack(fill="x", pady=3)
         tk.Label(r_scale, text=tr("界面缩放"), width=8, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
-        self.cb_scale = ttk.Combobox(r_scale, values=list(SCALE_LABELS.values()),
+        self.cb_scale = ttk.Combobox(r_scale, values=scale_labels(),
                                      state="readonly", width=14)
-        self.cb_scale.set(SCALE_LABELS.get(self.st.get("ui_scale", "auto"),
-                                           SCALE_LABELS["auto"]))
+        self.cb_scale.set(scale_label(self.st.get("ui_scale", "auto")))
         self.cb_scale.pack(side="left", padx=8)
         tk.Label(r_scale, text=tr("高分屏字太小就调大，立即生效"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
@@ -5496,7 +5514,7 @@ class Studio:
         old_mode = self.st.get("mode", "pro")
         self.st["ui_lang"] = self.cb_ui_lang.get()
         self.st["theme"] = self.cb_theme.get()
-        self.st["ui_scale"] = SCALE_VALUES.get(self.cb_scale.get(), "auto")
+        self.st["ui_scale"] = scale_value(self.cb_scale.get())
         self.st["mode"] = "lite" if self.cb_mode.get() == t("mode_lite") else "pro"
         set_lang(self.st["ui_lang"])
         ok_saved = save_settings(self.st)
