@@ -2967,10 +2967,14 @@ def test_custom_resolution_validated(studio_app, monkeypatch):
     pick("1281x721")
     assert studio.cb_res.get() == "1280x720", studio.cb_res.get()
 
+    # 分辨率下拉的候选来自本机屏幕（CI 只有 1024x768），先注入一项让回退目标
+    # 在任何机器上都存在，否则断言会依赖屏幕大小
+    studio._res_opts.append(("1920x1080", (1920, 1080, 0, 0)))
     studio.st["video_w"], studio.st["video_h"] = 1920, 1080
     pick("99999x99999")
     assert shown and shown[-1][1] == "warn"
     assert studio.cb_res.get() == "1920x1080", "超范围应回退到已保存分辨率"
+    assert "99999x99999" not in [lb for lb, _ in studio._res_opts],         "非法值不能进候选列表"
 
     pick("hello")
     assert shown[-1][1] == "warn" and "1280x720" in shown[-1][0]
