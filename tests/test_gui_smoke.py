@@ -2974,3 +2974,33 @@ def test_custom_resolution_validated(studio_app, monkeypatch):
     pick("hello")
     assert shown[-1][1] == "warn" and "1280x720" in shown[-1][0]
     root.update()
+
+
+def test_history_missing_only_filter(studio_app, tmp_path):
+    """历史页勾「只看失效」后只列文件已不存在的条目（清理前对照用）。"""
+    import os
+    import lqa_studio as L
+
+    studio, root = studio_app
+    p1 = tmp_path / "alive.png"
+    p1.write_bytes(b"x")
+    p2 = tmp_path / "gone.png"
+    p2.write_bytes(b"y")
+    L.history.add("shot", str(p1))
+    L.history.add("shot", str(p2))
+    os.remove(str(p2))
+
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+    assert studio.lb_hist.size() == 2
+
+    studio.sw_hist_missing.set(True)
+    studio._do_history_search()
+    assert studio.lb_hist.size() == 1
+    assert "gone.png" in studio.lb_hist.get(0)
+    assert studio.btn_hist_more.winfo_manager() == ""
+
+    studio._clear_hist_filters()
+    assert studio.lb_hist.size() == 2
+    assert studio.sw_hist_missing.get() is False
+    root.update()

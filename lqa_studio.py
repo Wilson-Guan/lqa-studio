@@ -2036,6 +2036,12 @@ class Studio:
                  font=(T.f_ui, 8)).pack(side="left", padx=6)
         tk.Label(row2, text=t("hist_date_hint"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left")
+        # 只看失效：清理前先看清有哪些（清完就无从对照了）
+        self.sw_hist_missing = Switch(row2, False, bg=T.surface,
+                                      command=lambda v: self._do_history_search())
+        self.sw_hist_missing.pack(side="right", padx=(8, 0))
+        tk.Label(row2, text=t("label_hist_missing_only"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(side="right")
         info_row = tk.Frame(c1.inner, bg=T.surface)
         info_row.pack(fill="x", pady=(8, 0))
         self.lb_hist_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
@@ -2214,6 +2220,8 @@ class Studio:
         self.var_hist_to.set("")
         self.cb_hist_kind.set(t("label_all"))
         self.cb_hist_order.set(t("label_sort_time"))
+        if getattr(self, "sw_hist_missing", None) is not None:
+            self.sw_hist_missing.set(False)
         self._do_history_search()
 
     def _hist_append(self, rows):
@@ -2249,11 +2257,21 @@ class Studio:
         q, kind, date_from, date_to, order = flt
         rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
         self._hist_total = history.count_matches(q, kind, date_from, date_to)
+        missing_only = bool(getattr(self, "sw_hist_missing", None)
+                            and self.sw_hist_missing.get())
+        if missing_only:
+            # 失效条目没法在 SQL 里判（文件系统状态），直接拉全量再过滤；
+            # 这类视图本来就是给「清理」用的，不需要翻页
+            rows = [r for r in history.search(q, 10000, kind, date_from, date_to, order)
+                    if not os.path.exists(r[1])]
+            self._hist_total = len(rows)
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         self._hist_texts = []
         self._hist_append(rows)
         self._hist_info(self._hist_total)
+        if missing_only:
+            self.btn_hist_more.pack_forget()
         try:
             self.lb_hist_sel.configure(text="")
         except Exception:
