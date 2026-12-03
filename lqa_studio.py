@@ -389,6 +389,9 @@ class Studio:
         self.lb_out.configure(text=tr("输出  ") + shorten(self.st.get("out_root"), 46))
 
         self.toast = Toast(self.root)
+        # 截图页左右方向键切换画廊图片（焦点在输入框里时不抢键）
+        self.root.bind("<Left>", lambda e: self._gal_key(-1))
+        self.root.bind("<Right>", lambda e: self._gal_key(1))
 
         self._page_shot()
         self._page_audio()
@@ -3605,6 +3608,29 @@ class Studio:
             self.toast.show(t("msg_deleted"), "ok")
         except Exception as ex:
             self.toast.show(t("msg_delete_fail") % ex, "err")
+
+    def _gal_key(self, delta):
+        """截图页按 ←/→ 翻画廊。焦点在输入类控件里时不动，避免抢走光标移动。"""
+        if self.cur != "shot":
+            return None
+        try:
+            w = self.root.focus_get()
+            if w is not None and w.winfo_class() in (
+                    "Entry", "TEntry", "Text", "TCombobox", "Listbox", "Spinbox"):
+                return None
+        except Exception:
+            pass
+        paths = getattr(self, "_gal_paths", [])
+        if len(paths) < 2:
+            return None
+        try:
+            idx = paths.index(getattr(self, "_gal_cur", None))
+        except ValueError:
+            idx = 0
+        idx = max(0, min(len(paths) - 1, idx + delta))
+        if paths[idx] != getattr(self, "_gal_cur", None):
+            self._show_gal(paths[idx])
+        return "break"
 
     def _show_gal(self, path):
         if getattr(self, "_gal_cur", None) != path:

@@ -2682,3 +2682,35 @@ def test_runtime_text_output_localized(studio_app, monkeypatch, tmp_path):
     assert cjk.search(body_zh), "中文界面应显示中文状态"
     set_lang("zh")
     root.update()
+
+
+def test_gallery_arrow_keys_step_images(studio_app, monkeypatch):
+    """截图页 ←/→ 切换画廊图片；在输入框里或别的页面不抢键。"""
+    studio, root = studio_app
+    paths = ["a.png", "b.png", "c.png"]
+    studio._gal_paths = paths
+    studio._gal_cur = "b.png"
+    shown = []
+
+    def fake_show(p):
+        shown.append(p)
+        studio._gal_cur = p
+
+    monkeypatch.setattr(studio, "_show_gal", fake_show)
+
+    studio.select("shot")
+    root.update()
+    assert root.bind("<Right>"), "←/→ 应绑定在根窗口上"
+    assert studio._gal_key(1) == "break"
+    assert shown == ["c.png"], shown
+    assert studio._gal_key(1) == "break"
+    assert shown == ["c.png"], "已经在最后一张不应越界"
+    studio._gal_key(-1)
+    assert shown[-1] == "b.png"
+
+    # 其他页面不响应
+    studio.select("history")
+    root.update()
+    assert studio._gal_key(-1) is None
+    studio.select("shot")
+    root.update()
