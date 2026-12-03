@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_judgments_type ON judgments(issue_type);
 
 LAST_REPAIR = ""      # 上次检测到并修复的库问题（界面提示一次）
 LAST_WRITE_ERROR = ""  # 上次写库失败的原因（界面提示一次，别让记录悄悄消失）
+_READY_PATH = None     # 已经建过表的库路径（每次写都跑一遍建表脚本会多抢一次写锁）
 
 
 def _create():
@@ -52,11 +53,15 @@ def init():
     以前这里一抛异常，add/search/count 就各自 `except: pass`：历史索引从此
     全是空的，界面看起来只是「没有记录」，用户不会知道索引已经废了。
     """
-    global LAST_REPAIR
+    global LAST_REPAIR, _READY_PATH
+    if _READY_PATH == DB_PATH:
+        return True
     try:
         _create()
+        _READY_PATH = DB_PATH
         return True
     except sqlite3.DatabaseError as e:
+        _READY_PATH = None
         bak = "%s.bad-%s" % (DB_PATH, time.strftime("%Y%m%d_%H%M%S"))
         moved = False
         try:
@@ -75,6 +80,7 @@ def init():
             return False
         try:
             _create()
+            _READY_PATH = DB_PATH
             return True
         except Exception:
             return False
@@ -115,7 +121,7 @@ def health():
     return ""
 
 
-def _write_with_retry(fn, attempts=3):
+def _write_with_retry(fn, attempts=4):
     """写库并带少量重试：第二个实例/杀毒/同步盘会短暂锁住 history.db。
 
     以前 `except: pass` 会直接把这条记录丢掉；现在至少确认写进去了，
@@ -137,7 +143,8 @@ def _write_with_retry(fn, attempts=3):
         except Exception as e:
             err = e
             if "locked" in str(e).lower() and i < attempts - 1:
-                time.sleep(0.15 * (i + 1))
+                # 0.1 / 0.2 / 0.4s：杀毒扫描或另一个实例的短事务通常几百毫秒内结束
+                time.sleep(0.1 * (2 ** i))
                 continue
             break
     LAST_WRITE_ERROR = "%s: %s" % (err.__class__.__name__, str(err)[:160])

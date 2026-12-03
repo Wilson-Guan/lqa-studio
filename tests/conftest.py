@@ -17,6 +17,8 @@ def isolate_state_files(tmp_path, monkeypatch):
     index = importlib.import_module("index")
     monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "history.db"))
     monkeypatch.setattr(index, "LAST_REPAIR", "")
+    monkeypatch.setattr(index, "LAST_WRITE_ERROR", "")
+    monkeypatch.setattr(index, "_READY_PATH", None)
 
     try:
         terminology = importlib.import_module("terminology")

@@ -218,3 +218,37 @@ def test_clear_judgments_keeps_items(db, tmp_path):
     assert index.clear_judgments() == 4
     assert index.judgment_stats()[1] == 0
     assert index.count() == 1, "历史条目不能被台账清空带走"
+
+
+def test_init_runs_schema_once_per_path(tmp_path, monkeypatch):
+    """同一路径不重复建表：每次写都跑一遍建表脚本会多抢一次写锁。"""
+    calls = []
+    real_create = index._create
+
+    def counting():
+        calls.append(1)
+        real_create()
+
+    monkeypatch.setattr(index, "_create", counting)
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "a.db"))
+    monkeypatch.setattr(index, "_READY_PATH", None)
+    index.init()
+    index.init()
+    index.init()
+    assert len(calls) == 1, calls
+
+    # 换成另一个库（测试里很常见）要重新建表
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "b.db"))
+    index.init()
+    assert len(calls) == 2, calls
+
+
+def test_burst_adds_all_land(tmp_path, monkeypatch):
+    """连续 300 次登记不能丢：写锁争用时靠重试，不靠运气。"""
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "burst.db"))
+    monkeypatch.setattr(index, "_READY_PATH", None)
+    for i in range(300):
+        p = tmp_path / ("f%03d.png" % i)
+        p.write_bytes(b"x")
+        assert index.add("shot", str(p)) is True, i
+    assert index.count() == 300
