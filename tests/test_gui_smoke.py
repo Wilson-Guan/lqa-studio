@@ -2884,3 +2884,21 @@ def test_crash_log_rotates_when_large(tmp_path):
     body = (tmp_path / "error.log").read_text(encoding="utf-8")
     assert "ValueError" in body and "boom" in body
     assert len(body) < L.CRASH_LOG_MAX
+
+
+def test_env_not_ready_toast_once(studio_app, monkeypatch):
+    """缺依赖时启动后提示一次（新机器上没人会主动翻关于页）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda msg, kind="info": shown.append((msg, kind)))
+    env = {"ok": False, "issues": ["ffmpeg"], "deps": []}
+    studio._apply_about_env(env)
+    assert shown and shown[-1][1] == "warn" and "ffmpeg" in shown[-1][0]
+    studio._apply_about_env(env)          # 再次计算结果不应重复弹
+    assert len(shown) == 1
+
+    studio._apply_about_env({"ok": True, "issues": [], "deps": []})
+    assert len(shown) == 1, "环境就绪时不该再提示"
+    root.update()

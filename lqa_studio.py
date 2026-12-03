@@ -2976,6 +2976,12 @@ class Studio:
             self.lb_env.configure(text=text, fg=(T.green if ok else T.amber))
         except Exception:
             pass
+        # 缺依赖只提示一次：新机器上没人会主动去翻关于页，没了 ffmpeg/OCR
+        # 却什么都不知道，点按钮才发现「什么都没发生」
+        if not ok and not getattr(self, "_env_warned", False):
+            self._env_warned = True
+            issues = "、".join((env.get("issues") or [t("env_missing_short")])[:2])
+            self.toast.show(t("msg_env_not_ready") % issues, "warn")
         box = getattr(self, "deps_box", None)
         if box is None:
             return
