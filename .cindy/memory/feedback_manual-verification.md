@@ -12,3 +12,5 @@ Observed 2026-12-03: a throwaway script called `history.add_judgments()` 80 time
 - Before any ad-hoc script that calls `history.add*` / `terminology` loaders, point them at a temp path (`index.DB_PATH = tmp`) or pass only read-only calls.
 - Screenshots taken for layout checks go to `captures/_*.png` and must be deleted before finishing; `git status` must be clean.
 - After the run, verify user data: `SELECT COUNT(*) FROM items` / `judgments` against the known baseline (items 55, judgments 0 as of 2026-12-03) and `settings.json` unchanged (`ui_scale`, `theme`, `win_w/h`).
+
+**Editing lesson (2026-12-03):** rewriting a block by `s.index("anchor")` slicing deleted 60 lines of a neighbouring method (`_batch_transcribe_worker`) because the anchor text occurred earlier in the file; `py_compile` passed and the app only failed when constructed (`Studio()` → AttributeError). Use the edit tool with unique multi-line context, or verify `s.count(anchor) == 1`, and always construct the app (`hasattr` + one GUI smoke) before committing.
