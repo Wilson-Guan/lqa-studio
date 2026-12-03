@@ -127,7 +127,7 @@ def _write_with_retry(fn, attempts=6):
     以前 `except: pass` 会直接把这条记录丢掉；现在至少确认写进去了，
     确实写不进去就把原因交给界面提示一次。
     """
-    global LAST_WRITE_ERROR
+    global LAST_WRITE_ERROR, _READY_PATH
     err = None
     for i in range(attempts):
         try:
@@ -142,9 +142,14 @@ def _write_with_retry(fn, attempts=6):
             return True
         except Exception as e:
             err = e
-            if "locked" in str(e).lower() and i < attempts - 1:
+            msg = str(e).lower()
+            transient = ("locked" in msg or "readonly" in msg or "busy" in msg)
+            if transient and i < attempts - 1:
                 # 0.1 / 0.2 / 0.4 / 0.8 / 1.0s（封顶）：杀毒扫描或另一个实例的
-                # 事务偶尔会占住几秒，多等几轮比丢一行记录划算
+                # 事务偶尔会占住几秒，多等几轮比丢一行记录划算。
+                # Windows 上还偶发「attempt to write a readonly database」（杀软/
+                # 同步盘瞬间锁住文件），同样按 transient 处理并重查库是否还在。
+                _READY_PATH = None
                 time.sleep(min(0.1 * (2 ** i), 1.0))
                 continue
             break

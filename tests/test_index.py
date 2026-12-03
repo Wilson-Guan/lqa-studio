@@ -362,3 +362,22 @@ def test_count_missing_scoped(db, tmp_path):
     assert index.count_missing() == 1
     assert index.count_missing([a]) == 1
     assert index.count_missing([b]) == 0
+
+
+def test_write_retry_treats_readonly_as_transient(db, monkeypatch):
+    """Windows 上偶发「attempt to write a readonly database」也要重试。"""
+    import sqlite3
+    calls = []
+
+    def fn(con):
+        calls.append(1)
+        if len(calls) < 3:
+            raise sqlite3.OperationalError("attempt to write a readonly database")
+        con.execute("INSERT INTO items (kind, path, name, size, text, created) "
+                    "VALUES ('shot','p','p',0,'',0)")
+
+    monkeypatch.setattr(index.time, "sleep", lambda s: None)
+    assert index._write_with_retry(fn) is True
+    assert len(calls) == 3
+    assert index.count() == 1
+    assert index.take_write_error() == ""
