@@ -3133,3 +3133,21 @@ def test_hist_missing_filter_shows_missing_count(studio_app, tmp_path):
     studio._do_history_search()
     assert L.t("hist_match_count") % 1 in studio.lb_hist_info.cget("text")
     root.update()
+
+
+def test_export_settings_strips_all_secrets(studio_app, tmp_path, monkeypatch):
+    """导出设置必须剔除全部密钥（以前只剔飞书 token，LLM/HF key 会明文带走）。"""
+    import json
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.st.update({"feishu_token": "Tsecret123", "llm_api_key": "sk-secret-123",
+                      "hf_token": "hf_abcdefgh"})
+    path = tmp_path / "cfg.json"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(path))
+    studio.export_settings()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for k in ("feishu_token", "llm_api_key", "hf_token"):
+        assert k not in data, "导出文件里不能出现 %s" % k
+    assert data["model"] == studio.st["model"], "普通设置仍应导出"
+    root.update()

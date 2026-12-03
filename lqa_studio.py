@@ -57,6 +57,9 @@ import index as history
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
 GB = 1024 ** 3
 CRASH_LOG_MAX = 1024 * 1024   # 崩溃日志超过 1MB 轮转一份 .1
+# 不进导出文件/诊断包的敏感项（导出是「剔除」，诊断包是「打码」：
+# 打码文件如果再被导入，会把真 token 覆盖成 sk-a***）
+SECRET_KEYS = ("feishu_token", "llm_api_key", "hf_token")
 VID_MIN_FREE = 3 * GB
 VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
@@ -2926,7 +2929,7 @@ class Studio:
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
                 z.writestr("selfcheck.txt", "\n".join(self_check_report(self.st)))
                 safe = dict(self.st)
-                for k in ("feishu_token", "llm_api_key", "hf_token"):
+                for k in SECRET_KEYS:
                     if safe.get(k):
                         safe[k] = _mask(safe[k])
                 z.writestr("settings.json",
@@ -5704,7 +5707,9 @@ class Studio:
             return
         try:
             data = dict(self.st)
-            for k in ("feishu_token", "feishu_sheet"):
+            # 以前只剔除飞书 token：llm_api_key / hf_token 会被原样写进导出文件，
+            # 传给同事就等于把密钥发出去了
+            for k in SECRET_KEYS + ("feishu_sheet",):
                 data.pop(k, None)
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, ensure_ascii=False, indent=2)
