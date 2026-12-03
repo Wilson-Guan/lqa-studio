@@ -959,7 +959,9 @@ class Studio:
         r = tk.Frame(c1b.inner, bg=T.surface)
         r.pack(fill="x")
         self.var_qpath = tk.StringVar()
-        tk.Entry(r, textvariable=self.var_qpath, bg=T.surface2, fg=T.text,
+        # width=1 让输入框只请求最小宽度、由 fill/expand 吃掉剩余空间：
+        # 默认 20 字符的请求宽度在最小窗口里会把「导出 CSV」挤出卡片
+        tk.Entry(r, textvariable=self.var_qpath, width=1, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(side="left",
                  fill="x", expand=True, ipady=4)
@@ -979,15 +981,20 @@ class Studio:
         c1c.pack(fill="x", pady=(10, 0))
         r2 = tk.Frame(c1c.inner, bg=T.surface)
         r2.pack(fill="x")
-        self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+        # width=1：Text 默认请求 80 字符宽（约 570px），会把按钮挤到卡片外
+        self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat", width=1,
                                 font=(T.f_ui, 9), height=3, padx=6, pady=4)
         self.txt_term.pack(side="left", fill="x", expand=True)
         Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=92,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
-        Button(r2, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="left", padx=(8, 0))
-        Button(r2, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="left", padx=(8, 0))
-        Button(r2, t("btn_export_scan"), "ghost", self._export_term_csv, width=70).pack(side="left", padx=(8, 0))
+
+        # 批量动作单独一行：和粘贴框挤一行时，最小窗口下「刷新术语」「导出 CSV」会被裁掉
+        r2b = tk.Frame(c1c.inner, bg=T.surface)
+        r2b.pack(fill="x", pady=(8, 0))
+        Button(r2b, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="right")
+        Button(r2b, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="right", padx=(8, 0))
+        Button(r2b, t("btn_export_scan"), "ghost", self._export_term_csv, width=70).pack(side="right", padx=(8, 0))
 
         r3 = tk.Frame(c1c.inner, bg=T.surface)
         r3.pack(fill="x", pady=(8, 0))
@@ -1009,13 +1016,10 @@ class Studio:
 
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
-        self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                                font=(T.f_num, 9), padx=12, pady=10, wrap="word")
-        self.txt_lang.pack(fill="both", expand=True)
-        self.txt_lang.configure(state="disabled")
-        self._placeholder(self.txt_lang, t("ph_lang"))
+        # 底部按钮行先钉住，结果框再吃剩下的高度：最小窗口里结果卡只有
+        # 一百多像素，反过来 pack 会让按钮行被裁到窗口外。
         foot = tk.Frame(c2.inner, bg=T.surface)
-        foot.pack(fill="x", pady=(10, 0))
+        foot.pack(side="bottom", fill="x", pady=(10, 0))
         Button(foot, t("btn_copy_result"), "ghost", lambda: self._copy_widget(self.txt_lang),
                width=110, icon=I_COPY, height=32).pack(side="right")
         Button(foot, t("btn_copy_idx"), "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
@@ -1026,6 +1030,14 @@ class Studio:
         self.prog_lang.pack(side="left", padx=8)
         self.lb_prog_lang = tk.Label(foot, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
         self.lb_prog_lang.pack(side="left")
+
+        # height=1：Text 默认请求 24 行，最小窗口下结果卡会被顶出窗口底部；
+        # 让它只请求一行、由 fill/expand 吃满剩余空间
+        self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
+                                font=(T.f_num, 9), padx=12, pady=10, wrap="word")
+        self.txt_lang.pack(fill="both", expand=True)
+        self.txt_lang.configure(state="disabled")
+        self._placeholder(self.txt_lang, t("ph_lang"))
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()

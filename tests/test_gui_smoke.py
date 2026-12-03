@@ -1908,3 +1908,53 @@ def test_history_page_fits_min_window(monkeypatch):
         assert bottom <= card_bottom + 2, (
             "%s 超出卡片 %d px" % (child.winfo_class(), bottom - card_bottom))
     root.destroy()
+
+
+def _descendants(w):
+    for c in w.winfo_children():
+        yield c
+        for d in _descendants(c):
+            yield d
+
+
+def test_lang_page_controls_stay_inside_min_window(monkeypatch):
+    """最小窗口里语言包页的按钮/输入框不能伸出窗口（曾被裁成半个按钮）。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    root.geometry("1000x700")
+    app.select("lang")
+    root.update()
+    for _ in range(20):
+        root.update()
+        root.after(15)
+
+    rx, ry = root.winfo_rootx(), root.winfo_rooty()
+    rw, rh = root.winfo_width(), root.winfo_height()
+    bad = []
+    for w in _descendants(app.pages["lang"]):
+        if not w.winfo_ismapped() or w.winfo_width() <= 1:
+            continue
+        right = w.winfo_rootx() + w.winfo_width()
+        bottom = w.winfo_rooty() + w.winfo_height()
+        if right > rx + rw + 1 or bottom > ry + rh + 1:
+            bad.append((w.winfo_class(), right - (rx + rw), bottom - (ry + rh)))
+    assert not bad, "这些控件伸出了窗口：%r" % bad[:5]
+    root.destroy()
