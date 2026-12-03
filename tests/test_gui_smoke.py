@@ -2317,8 +2317,10 @@ def test_ledger_window_has_clear_and_clears(studio_app, monkeypatch):
         L.history.add_judgment("idx_%d" % i, "占位符", "x")
     studio._show_judgment_stats()
     root.update()
-    tops = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
-    assert tops
+    # 按标题找台账窗口：首次引导等别的 Toplevel 可能同时存在（CI 上偶发）
+    tops = [w for w in root.winfo_children()
+            if w.winfo_class() == "Toplevel" and w.title() == L.t("btn_stats")]
+    assert tops, [w.title() for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
     labels = [b._text for b in _all_desc(tops[-1]) if isinstance(b, Button)]
     assert L.t("btn_clear_ledger") in labels
 
