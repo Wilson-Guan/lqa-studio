@@ -2173,3 +2173,26 @@ def test_lang_result_double_click_opens_big_window(studio_app, monkeypatch):
     assert texts and body in texts[0].get("1.0", "end")
     tops[-1].destroy()
     root.update()
+
+
+def test_ocr_result_double_click_opens_big_window(studio_app):
+    """OCR 结果框只有 3 行，双击要大窗可读。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    if studio.is_lite:
+        pytest.skip("Lite 没有判读面")
+    studio.txt_ocr.configure(state="normal")
+    studio.txt_ocr.delete("1.0", "end")
+    studio.txt_ocr.insert("1.0", "OCR_LINE_1" + chr(10) + "OCR_LINE_2")
+    studio.txt_ocr._ph = False
+    before = len([w for w in root.winfo_children() if w.winfo_class() == "Toplevel"])
+    studio._enlarge_ocr()
+    root.update()
+    tops = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert len(tops) == before + 1
+    texts = [w for w in tops[-1].winfo_children()[0].winfo_children()
+             if w.winfo_class() == "Text"]
+    assert texts and "OCR_LINE_2" in texts[0].get("1.0", "end")
+    tops[-1].destroy()
+    root.update()

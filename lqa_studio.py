@@ -475,6 +475,8 @@ class Studio:
             self.txt_ocr.pack(fill="x", pady=(8, 0))
             self.txt_ocr.configure(state="disabled")
             self._placeholder(self.txt_ocr, t("ph_ocr"))
+            # 3 行高的结果框读整屏 OCR 不现实：双击放大到独立窗口
+            self.txt_ocr.bind("<Double-Button-1>", self._enlarge_ocr)
 
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
@@ -1424,6 +1426,13 @@ class Studio:
             dark_titlebar(top, dark=self.st.get("theme", "dark") != "light")
         except Exception:
             pass
+
+    def _enlarge_ocr(self, e=None):
+        """双击 OCR 结果：弹出大窗读全文（结果框只有 3 行）。"""
+        text = self.txt_ocr.get("1.0", "end").strip()
+        if not text or getattr(self.txt_ocr, "_ph", True):
+            return
+        self._text_window(t("btn_ocr"), text)
 
     def _enlarge_lang(self, e=None):
         """双击结果框：把搜索结果放进大窗读（最小窗口里只有 4 行）。"""
