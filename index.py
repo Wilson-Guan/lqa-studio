@@ -37,9 +37,17 @@ _READY_PATH = None     # 已经建过表的库路径（每次写都跑一遍建�
 
 
 def _create():
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(DB_PATH, timeout=5)
     try:
         con.executescript(_SCHEMA)
+        # WAL：读写互不阻塞（历史页搜索与后台 OCR 同时写时更稳）；
+        # 网络盘/特殊文件系统上可能不支持，失败就退回默认日志模式。
+        try:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA synchronous=NORMAL")
+            con.execute("PRAGMA busy_timeout=5000")
+        except Exception:
+            pass
         con.commit()
     finally:
         # 必须关：Windows 上没关的连接会让坏库文件挪不走（WinError 32），
@@ -64,15 +72,22 @@ def init():
         _READY_PATH = None
         bak = "%s.bad-%s" % (DB_PATH, time.strftime("%Y%m%d_%H%M%S"))
         moved = False
-        try:
-            os.replace(DB_PATH, bak)
-            moved = True
-        except Exception:
+        # WAL 模式下还有 -wal / -shm 两个伴随文件：坏库连它们一起挪走，
+        # 否则新库会读到旧日志，自愈等于白做
+        for suffix in ("", "-wal", "-shm"):
+            src = DB_PATH + suffix
+            if not os.path.exists(src):
+                continue
             try:
-                os.remove(DB_PATH)
+                os.replace(src, bak + suffix)
                 moved = True
             except Exception:
-                pass
+                if suffix == "":
+                    try:
+                        os.remove(src)
+                        moved = True
+                    except Exception:
+                        pass
         LAST_REPAIR = "history.db 已损坏（%s）%s" % (
             e, ("，已备份为 %s 并重建索引" % os.path.basename(bak)) if moved
             else "，且无法备份/删除，请手动处理")

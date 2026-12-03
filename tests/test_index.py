@@ -411,3 +411,20 @@ def test_write_retries_transient_readonly(monkeypatch, tmp_path):
     monkeypatch.setattr(ix.sqlite3, "connect", real)
     assert ok is True, ix.take_write_error()
     assert ix.count() == 1
+
+
+def test_db_uses_wal_and_sidecars_are_gitignored(db):
+    """历史库用 WAL：读写互不阻塞；伴随文件不应进版本库。"""
+    import sqlite3
+    con = sqlite3.connect(index.DB_PATH)
+    mode = con.execute("PRAGMA journal_mode").fetchone()[0]
+    con.close()
+    assert mode.lower() == "wal", mode
+
+    # .gitignore 覆盖 WAL 伴随文件
+    import io
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with io.open(os.path.join(root, ".gitignore"), encoding="utf-8") as fh:
+        body = fh.read()
+    assert "*-wal" in body and "*-shm" in body
