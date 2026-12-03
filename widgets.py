@@ -201,15 +201,13 @@ class NavItem(tk.Canvas):
         else:
             fg = T.dim
         ix = int(20 * S)
-        self.create_text(ix, self.ch / 2, text=self._icon,
+        icon_slot = int(18 * S)
+        self.create_text(ix + icon_slot / 2, self.ch / 2, text=self._icon,
                          fill=T.accent if self._active else (T.text if self.chover else T.dim),
-                         anchor="w", font=(T.f_icon, 13))
-        # 文字起点按图标实际宽度算：固定 46px 在放大字号时会让图标压到字上
-        try:
-            iw = int(self.tk.call("font", "measure", (T.f_icon, 13), self._icon))
-        except Exception:
-            iw = int(13 * S)
-        self.create_text(ix + iw + int(10 * S), self.ch / 2, text=self._text, fill=fg,
+                         anchor="center", font=(T.f_icon, 13))
+        # 固定图标槽位让各页图标和导航文案分别落在两条对齐线上。
+        label_x = ix + icon_slot + int(10 * S)
+        self.create_text(label_x, self.ch / 2, text=self._text, fill=fg,
                          anchor="w", font=(T.f_ui, T.fs_body))
 
 
