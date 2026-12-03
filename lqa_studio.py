@@ -478,7 +478,6 @@ class Studio:
         tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         mid = tk.Frame(left.inner, bg=T.surface)
-        mid.pack(expand=True)
         self.btn_rec = tk.Canvas(mid, width=104, height=104, bg=T.surface,
                                  highlightthickness=0, cursor="hand2")
         self.btn_rec.pack(pady=(6, 8))
@@ -504,65 +503,91 @@ class Studio:
                                 font=(T.f_ui, 8), wraplength=210, justify="center")
         self.lb_adev.pack()
 
-        ttk.Separator(left.inner, orient="horizontal").pack(fill="x", pady=(14, 8))
-        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, 8)).pack(anchor="w")
+        # 底部固定区先 pack(side="bottom")，录音区（mid）再吃剩下的高度。
+        # 反过来 pack 时 mid 会先把高度抢光，最小窗口里「最近录音」的列表
+        # 和「打开 / 重新转写」会掉出卡片。
+        abtn = tk.Frame(left.inner, bg=T.surface)
+        abtn.pack(side="bottom", fill="x", pady=(8, 0))
+        Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
+        Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
+        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                                     highlightthickness=0, selectbackground=T.accent,
+                                     selectforeground="#FFFFFF", font=(T.f_ui, 9), height=7,
+                                     activestyle="none")
+        self.audio_list.pack(side="bottom", fill="x")
+        self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        self.audio_list.bind("<Button-3>", self._audio_menu)
         self.var_audio_q = tk.StringVar()
         self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
         tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                  highlightthickness=1, highlightbackground=T.border).pack(
-                     fill="x", pady=(4, 6), ipady=3)
-        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                                     highlightthickness=0, selectbackground=T.accent,
-                                     selectforeground="#FFFFFF", font=(T.f_ui, 9), height=7,
-                                     activestyle="none")
-        self.audio_list.pack(fill="x")
-        self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
-        self.audio_list.bind("<Button-3>", self._audio_menu)
-        abtn = tk.Frame(left.inner, bg=T.surface)
-        abtn.pack(fill="x", pady=(8, 0))
-        Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
-        Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
+                     side="bottom", fill="x", pady=(4, 6), ipady=3)
+        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(side="bottom", anchor="w")
+        ttk.Separator(left.inner, orient="horizontal").pack(side="bottom", fill="x", pady=(14, 8))
+        mid.pack(expand=True)
 
         right = Card(p, t("card_transcript"), t("hint_transcript"))
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        # 底部各行全部先 pack(side="bottom")，转写框（wrap）最后吃掉剩下的高度：
+        # 反过来时文本区会把高度抢光，最小窗口里下面两排按钮直接掉出窗口。
+        foot2 = tk.Frame(right.inner, bg=T.surface)
+        foot2.pack(side="bottom", fill="x", pady=(8, 0))
+        Button(foot2, t("btn_open_dir"), "ghost", lambda: open_path(self.out_audio),
+               width=118, height=32, icon=I_FOLDER).pack(side="right")
+        Button(foot2, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
+               width=96, height=32).pack(side="right", padx=(0, 8))
+
+        # 按钮拆两行：一行五项要 528px，窄窗口（转写卡 344px）放不下
+        foot = tk.Frame(right.inner, bg=T.surface)
+        foot.pack(side="bottom", fill="x", pady=(10, 0))
+        Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
+               icon=I_COPY, height=32).pack(side="right")
+        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96,
+               height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_a),
+               width=90, height=32).pack(side="right", padx=(0, 8))
+
+        # 这两个开关原来塞在按钮行里，那行请求 954px、卡片只有 344–524px，
+        # 开关被挤成 1px（界面上根本看不到，功能等于不存在）。
+        opt = tk.Frame(right.inner, bg=T.surface)
+        opt.pack(side="bottom", fill="x", pady=(8, 0))
+        self.sw_auto_copy = Switch(opt, False, bg=T.surface)
+        self.sw_auto_copy.pack(side="left", padx=(0, 6))
+        tk.Label(opt, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(side="left")
+        self.sw_auto_open = Switch(opt, False, bg=T.surface)
+        self.sw_auto_open.pack(side="left", padx=(14, 6))
+        tk.Label(opt, text=t("label_auto_open"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(side="left")
+
+        # 历史转写结果单独一行：和五个按钮挤一行时，最小窗口里下拉框会被挤没
+        histrow = tk.Frame(right.inner, bg=T.surface)
+        histrow.pack(side="bottom", fill="x", pady=(8, 0))
+        tk.Label(histrow, text=t("label_hist_txt"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(side="left")
+        self.cb_hist_txt = ttk.Combobox(histrow, values=[], state="readonly", width=24)
+        self.cb_hist_txt.pack(side="left", padx=(8, 0))
+        self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
+
+        prow = tk.Frame(right.inner, bg=T.surface)
+        prow.pack(side="bottom", fill="x", pady=(0, 6))
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
+        self.prog_a = Progress(prow, width=240)
+        self.prog_a.pack(side="left", padx=8)
+        self.lb_prog_a = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
+        self.lb_prog_a.pack(side="left")
+
         wrap = tk.Frame(right.inner, bg=T.surface)
         wrap.pack(fill="both", expand=True)
-        self.txt_a = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+        self.txt_a = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
                              insertbackground=T.text, font=(T.f_num, 9),
                              padx=12, pady=10, wrap="word")
         ThinScroll(wrap, self.txt_a).pack(side="right", fill="y", padx=(6, 0))
         self.txt_a.pack(side="left", fill="both", expand=True)
         self.txt_a.configure(state="disabled")
         self._placeholder(self.txt_a, t("ph_audio"))
-        prow = tk.Frame(right.inner, bg=T.surface)
-        prow.pack(fill="x", pady=(0, 6))
-        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
-        self.prog_a = Progress(prow, width=240)
-        self.prog_a.pack(side="left", padx=8)
-        self.lb_prog_a = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
-        self.lb_prog_a.pack(side="left")
-        foot = tk.Frame(right.inner, bg=T.surface)
-        foot.pack(fill="x", pady=(10, 0))
-        Button(foot, t("btn_open_dir"), "ghost", lambda: open_path(self.out_audio),
-               width=104, height=32, icon=I_FOLDER).pack(side="right")
-        Button(foot, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
-               width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_a),
-               width=90, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
-               icon=I_COPY, height=32).pack(side="right", padx=(0, 8))
-        self.sw_auto_copy = Switch(foot, False, bg=T.surface)
-        self.sw_auto_copy.pack(side="right", padx=(0, 6))
-        tk.Label(foot, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
-        self.sw_auto_open = Switch(foot, False, bg=T.surface)
-        self.sw_auto_open.pack(side="right", padx=(0, 6))
-        tk.Label(foot, text=t("label_auto_open"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="right")
-        self.cb_hist_txt = ttk.Combobox(foot, values=[], state="readonly", width=24)
-        self.cb_hist_txt.pack(side="left")
-        self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
 
     def _load_audio_list(self):
         files = []

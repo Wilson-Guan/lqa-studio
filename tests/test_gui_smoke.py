@@ -2011,3 +2011,49 @@ def test_judgment_ledger_export_and_no_clobber(studio_app, monkeypatch, tmp_path
     assert rows[0][0] == "idx"
     assert len(rows) == 4, "表头 + 3 行明细"
     root.update()
+
+
+def test_audio_page_switches_and_history_combo_visible(monkeypatch):
+    """录音页的「自动复制/自动打开」开关与历史结果下拉必须真的能看到。
+
+    它们原来和五个按钮挤在同一行（请求 954px，卡片只有 344–524px），被挤成
+    1px：界面上没有、功能等于不存在。
+    """
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    root.geometry("1000x700")
+    app.select("audio")
+    root.update()
+    for _ in range(20):
+        root.update()
+        root.after(15)
+
+    rx, ry = root.winfo_rootx(), root.winfo_rooty()
+    rw, rh = root.winfo_width(), root.winfo_height()
+    checks = (("自动复制开关", app.sw_auto_copy, 20),
+              ("自动打开开关", app.sw_auto_open, 20),
+              ("历史结果下拉", app.cb_hist_txt, 60),
+              ("最近录音列表", app.audio_list, 100))
+    for name, w, min_w in checks:
+        assert w.winfo_width() >= min_w, "%s 被挤成 %dpx" % (name, w.winfo_width())
+        assert w.winfo_rootx() + w.winfo_width() <= rx + rw + 1, "%s 伸出窗口右侧" % name
+        assert w.winfo_rooty() + w.winfo_height() <= ry + rh + 1, "%s 伸出窗口底部" % name
+    root.destroy()
