@@ -11,8 +11,23 @@ from utils import HERE
 
 CACHE_PATH = os.path.join(HERE, "terminology_cache.json")
 LOCAL_TERMS_PATH = os.path.join(HERE, "local_terms.json")
-FEISHU_TOKEN = "Txj2sKJY3hnzExtP0HTcpei9npd"
 FEISHU_SHEET = "ew8iRO"
+
+
+def feishu_token():
+    """表格 token 从设置/环境读，不再写死在源码里（仓库是公开的）。
+
+    `--spreadsheet-token` 需要的是表格 id（不是登录凭证），但公开仓库里放内部
+    文档 id 也不合适；优先环境变量，便于 CI/临时切换。
+    """
+    tok = os.environ.get("LQA_TERMS_TOKEN", "").strip()
+    if tok:
+        return tok
+    try:
+        from utils import load_settings
+        return str(load_settings().get("feishu_token") or "").strip()
+    except Exception:
+        return ""
 # 整列拉取：原来写死 D2:E2700，表长过 2700 行之后新术语会被悄悄漏掉
 TERMS_RANGE = "D:E"
 LAST_FETCH_ERROR = ""     # 上次拉取术语表失败的原因
@@ -21,8 +36,11 @@ LAST_FETCH_ERROR = ""     # 上次拉取术语表失败的原因
 def fetch_terms():
     """从飞书术语表 TB 拉全量中文→英文，返回 dict。"""
     import csv as _csv
+    token = feishu_token()
+    if not token:
+        raise RuntimeError("未配置飞书表格 token（设置页填写，或设置环境变量 LQA_TERMS_TOKEN）")
     cmd = ('lark-cli sheets +csv-get --as user --spreadsheet-token %s '
-           '--sheet-id %s --range %s' % (FEISHU_TOKEN, FEISHU_SHEET, TERMS_RANGE))
+           '--sheet-id %s --range %s' % (token, FEISHU_SHEET, TERMS_RANGE))
     r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
                        timeout=120, shell=True)
     d = json.loads(r.stdout)

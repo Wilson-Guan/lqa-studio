@@ -131,3 +131,24 @@ def test_remove_local_term(tmp_path, monkeypatch):
     assert t.load_local_terms() == {"城堡": "castle"}
     # 删不存在的键不报错、也不多删
     assert t.remove_local_term("不存在") == 1
+
+
+def test_feishu_token_comes_from_env_or_settings(monkeypatch):
+    """表格 token 不能写死在源码里：优先环境变量，其次设置。"""
+    import importlib
+    import pytest
+    import utils
+
+    t = importlib.import_module("terminology")
+    monkeypatch.setenv("LQA_TERMS_TOKEN", "env-token-123")
+    assert t.feishu_token() == "env-token-123"
+
+    monkeypatch.delenv("LQA_TERMS_TOKEN", raising=False)
+    monkeypatch.setattr(utils, "load_settings", lambda: {"feishu_token": "set-token-456"})
+    assert t.feishu_token() == "set-token-456"
+
+    monkeypatch.setattr(utils, "load_settings", lambda: {})
+    assert t.feishu_token() == ""
+    with pytest.raises(RuntimeError) as ei:
+        t.fetch_terms()
+    assert "LQA_TERMS_TOKEN" in str(ei.value) or "token" in str(ei.value)

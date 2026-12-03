@@ -3214,9 +3214,9 @@ def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypat
     logs = tmp_path / "logs"
     logs.mkdir()
     (logs / "push.log").write_text(
-        "I7 图.png -> failed: token Txj2sKJY3hnzExtP0HTcpei9npd rejected", encoding="utf-8")
+        "I7 图.png -> failed: token FAKEsheetToken0001 rejected", encoding="utf-8")
     (logs / "error.log").write_text("boom sk-secret-12345678", encoding="utf-8")
-    studio.st["feishu_token"] = "Txj2sKJY3hnzExtP0HTcpei9npd"
+    studio.st["feishu_token"] = "FAKEsheetToken0001"
     studio.st["llm_api_key"] = "sk-secret-12345678"
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
@@ -3229,8 +3229,8 @@ def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypat
     with zipfile.ZipFile(str(out)) as z:
         push = z.read("logs/push.log").decode("utf-8")
         err = z.read("logs/error.log").decode("utf-8")
-    assert "Txj2sKJY3hnzExtP0HTcpei9npd" not in push
-    assert "Txj2***" in push
+    assert "FAKEsheetToken0001" not in push
+    assert "FAKE***" in push
     assert "sk-secret-12345678" not in err
     root.update()
 

@@ -4,7 +4,7 @@
 
 为什么不用插件：xd-feishu 插件只有「读浮动图」两个只读接口，没有单元格插图；
 本机 lark-cli 的 `sheets +cells-set-image` 才有。lark-cli 已以「管威」user 身份授权，
-能直接读写 Txj2sKJY3hnzExtP0HTcpei9npd。
+能直接读写该表格（token 从设置读取）。
 
 用法:
     python 批量插图.py mapping.tsv                # 每行: 行号<TAB>图片绝对路径
@@ -26,8 +26,17 @@ import sys
 import json
 import os
 
-TOKEN = "Txj2sKJY3hnzExtP0HTcpei9npd"
-SHEET = "dRvwfm"
+def _settings():
+    try:
+        from utils import load_settings
+        return load_settings()
+    except Exception:
+        return {}
+
+
+# 表格 token / 页签从设置读，不写死在源码里（仓库是公开的）
+TOKEN = str(_settings().get("feishu_token") or "")
+SHEET = str(_settings().get("feishu_sheet") or "dRvwfm")
 COL = "I"
 
 

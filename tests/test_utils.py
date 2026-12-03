@@ -482,7 +482,7 @@ def test_diagnostics_masks_tokens(tmp_path, monkeypatch):
     import utils as U
 
     st = U.default_settings()
-    st["feishu_token"] = "Txj2sKJY3hnzExtP0HTcpei9npd"
+    st["feishu_token"] = "FAKEsheetToken0001"
     st["llm_api_key"] = "sk-secret-value-123"
     st["hf_token"] = "hf_abcdefghijklmn"
 
@@ -497,7 +497,7 @@ def test_diagnostics_masks_tokens(tmp_path, monkeypatch):
         z.writestr("settings.json", _json.dumps(safe, ensure_ascii=False))
     with zipfile.ZipFile(str(zp)) as z:
         body = z.read("settings.json").decode("utf-8")
-    assert "Txj2sKJY3hnzExtP0HTcpei9npd" not in body
+    assert "FAKEsheetToken0001" not in body
     assert "sk-secret-value-123" not in body
     assert "hf_abcdefghijklmn" not in body
     assert "***" in body
@@ -604,10 +604,10 @@ def test_parse_resolution_rules():
 def test_redact_secrets():
     from utils import redact_secrets
 
-    text = "cmd --token Txj2sKJY3hnzExtP0HTcpei9npd failed; key=sk-secret-value"
-    out = redact_secrets(text, ["Txj2sKJY3hnzExtP0HTcpei9npd", "sk-secret-value", "", "short"])
-    assert "Txj2sKJY3hnzExtP0HTcpei9npd" not in out
+    text = "cmd --token FAKEsheetToken0001 failed; key=sk-secret-value"
+    out = redact_secrets(text, ["FAKEsheetToken0001", "sk-secret-value", "", "short"])
+    assert "FAKEsheetToken0001" not in out
     assert "sk-secret-value" not in out
-    assert "Txj2***" in out and "sk-s***" in out
+    assert "FAKE***" in out and "sk-s***" in out
     # 空值/短值不参与替换，避免把普通文本打成星号
     assert redact_secrets("hint: short", ["short"]) == "hint: short"
