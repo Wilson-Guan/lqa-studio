@@ -252,3 +252,21 @@ def test_burst_adds_all_land(tmp_path, monkeypatch):
         p.write_bytes(b"x")
         assert index.add("shot", str(p)) is True, i
     assert index.count() == 300
+
+
+def test_read_retries_on_locked(db, tmp_path, monkeypatch):
+    """读库遇到一次 database is locked 要重试，而不是当成「没有记录」。"""
+    import sqlite3
+    _mk(tmp_path, "one.png")
+    real = sqlite3.connect
+    calls = []
+
+    def flaky(*a, **k):
+        if not calls:
+            calls.append(1)
+            raise sqlite3.OperationalError("database is locked")
+        return real(*a, **k)
+
+    monkeypatch.setattr(index.sqlite3, "connect", flaky)
+    assert index.count() == 1, "第一次锁失败后应重试成功"
+    assert len(index.search("")) == 1

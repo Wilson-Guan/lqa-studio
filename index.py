@@ -170,98 +170,91 @@ def update_text(path, text):
         lambda con: con.execute("UPDATE items SET text=? WHERE path=?", (text, path)))
 
 
+def _read(fn, default, attempts=3):
+    """读库带少量重试：自动 OCR/另一个实例的写事务会短暂锁住库。
+
+    以前读失败一律 `except: return []`，界面看起来就是「历史里什么都没有」，
+    而实际上记录还在。读重试比写重试更便宜，值得多做两次。
+    """
+    for i in range(attempts):
+        try:
+            init()
+            con = sqlite3.connect(DB_PATH, timeout=3)
+            try:
+                return fn(con)
+            finally:
+                con.close()
+        except Exception as e:
+            if "locked" in str(e).lower() and i < attempts - 1:
+                time.sleep(0.08 * (i + 1))
+                continue
+            return default
+    return default
+
+
 def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
            offset=0):
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        like = "%" + (query or "") + "%"
-        conds = ["(name LIKE ? OR text LIKE ?)"]
-        args = [like, like]
-        if kind:
-            conds.append("kind=?")
-            args.append(kind)
-        if date_from:
-            conds.append("created>=?")
-            args.append(date_from)
-        if date_to:
-            conds.append("created<=?")
-            args.append(date_to)
-        order_sql = "size" if order == "size" else "created"
-        # 排序加 id 兜底：同大小/同秒的条目顺序稳定，翻页才不会重复或漏行
-        sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
-               + " AND ".join(conds)
-               + " ORDER BY %s DESC, id DESC LIMIT ? OFFSET ?" % order_sql)
-        args.extend([max(int(limit or 0), 0), max(int(offset or 0), 0)])
-        rows = con.execute(sql, args).fetchall()
-        con.close()
-        return rows
-    except Exception:
-        return []
+    like = "%" + (query or "") + "%"
+    conds = ["(name LIKE ? OR text LIKE ?)"]
+    args = [like, like]
+    if kind:
+        conds.append("kind=?")
+        args.append(kind)
+    if date_from:
+        conds.append("created>=?")
+        args.append(date_from)
+    if date_to:
+        conds.append("created<=?")
+        args.append(date_to)
+    order_sql = "size" if order == "size" else "created"
+    # 排序加 id 兜底：同大小/同秒的条目顺序稳定，翻页才不会重复或漏行
+    sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
+           + " AND ".join(conds)
+           + " ORDER BY %s DESC, id DESC LIMIT ? OFFSET ?" % order_sql)
+    args.extend([max(int(limit or 0), 0), max(int(offset or 0), 0)])
+    return _read(lambda con: con.execute(sql, args).fetchall(), [])
 
 
 def count_matches(query, kind=None, date_from=None, date_to=None):
     """当前条件下总共有多少条（用来区分「只显示了前 N 条」）。"""
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        like = "%" + (query or "") + "%"
-        conds = ["(name LIKE ? OR text LIKE ?)"]
-        args = [like, like]
-        if kind:
-            conds.append("kind=?")
-            args.append(kind)
-        if date_from:
-            conds.append("created>=?")
-            args.append(date_from)
-        if date_to:
-            conds.append("created<=?")
-            args.append(date_to)
-        n = con.execute("SELECT COUNT(*) FROM items WHERE " + " AND ".join(conds),
-                        args).fetchone()[0]
-        con.close()
-        return n
-    except Exception:
-        return 0
+    like = "%" + (query or "") + "%"
+    conds = ["(name LIKE ? OR text LIKE ?)"]
+    args = [like, like]
+    if kind:
+        conds.append("kind=?")
+        args.append(kind)
+    if date_from:
+        conds.append("created>=?")
+        args.append(date_from)
+    if date_to:
+        conds.append("created<=?")
+        args.append(date_to)
+    sql = "SELECT COUNT(*) FROM items WHERE " + " AND ".join(conds)
+    return _read(lambda con: con.execute(sql, args).fetchone()[0], 0)
 
 
 def count():
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        n = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
-        con.close()
-        return n
-    except Exception:
-        return 0
+    return _read(lambda con: con.execute("SELECT COUNT(*) FROM items").fetchone()[0], 0)
 
 
 def stats():
     """返回 ({kind: (条数, 总字节)}, (总条数, 总字节))。"""
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
+    def _q(con):
         rows = con.execute(
             "SELECT kind, COUNT(*), COALESCE(SUM(size),0) FROM items GROUP BY kind").fetchall()
         total = con.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM items").fetchone()
-        con.close()
         return {kind: (n, sz) for kind, n, sz in rows}, tuple(total)
-    except Exception:
-        return {}, (0, 0)
+
+    return _read(_q, ({}, (0, 0)))
 
 
 def today_count():
     """今天的记录数。"""
-    try:
-        import datetime
-        init()
-        con = sqlite3.connect(DB_PATH)
-        t0 = time.mktime(datetime.date.today().timetuple())
-        n = con.execute("SELECT COUNT(*) FROM items WHERE created >= ?", (t0,)).fetchone()[0]
-        con.close()
-        return n
-    except Exception:
-        return 0
+    import datetime
+    t0 = time.mktime(datetime.date.today().timetuple())
+    return _read(
+        lambda con: con.execute("SELECT COUNT(*) FROM items WHERE created >= ?",
+                                (t0,)).fetchone()[0], 0)
 
 
 def delete_missing():
@@ -345,17 +338,14 @@ def add_judgments(rows):
 
 def judgment_stats(limit=20):
     """统计高频问题：返回 [(问题类型+细节, 次数)]。"""
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
+    def _q(con):
         rows = con.execute(
             "SELECT issue_type, detail, COUNT(*) c FROM judgments "
             "GROUP BY issue_type, detail ORDER BY c DESC LIMIT ?", (limit,)).fetchall()
         total = con.execute("SELECT COUNT(*) FROM judgments").fetchone()[0]
-        con.close()
         return rows, total
-    except Exception:
-        return [], 0
+
+    return _read(_q, ([], 0))
 
 
 def clear_judgments():
@@ -374,13 +364,8 @@ def clear_judgments():
 
 def judgment_rows(limit=100000):
     """判读台账明细（最新在前），供导出 CSV。"""
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        rows = con.execute(
-            "SELECT idx, issue_type, detail, created FROM judgments "
-            "ORDER BY created DESC, id DESC LIMIT ?", (max(int(limit), 0),)).fetchall()
-        con.close()
-        return rows
-    except Exception:
-        return []
+    return _read(lambda con: con.execute(
+        "SELECT idx, issue_type, detail, created FROM judgments "
+        "ORDER BY created DESC, id DESC LIMIT ?", (max(int(limit), 0),)).fetchall(), [])
+
+
