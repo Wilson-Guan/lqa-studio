@@ -261,8 +261,8 @@ class Studio:
             threading.Thread(target=self._check_update, daemon=True).start()
         except Exception:
             pass
-        # 画廊缩略图要解码整张 2K 截图（8 张约 1.8s），等窗口画出来再加载
-        self.root.after(900, self._load_gallery)
+        # 画廊缩略图要解码整张 2K 截图（8 张约 1.8s）：不在启动时无条件加载，
+        # 由 select("shot") 按需触发（见 _schedule_gallery），开在别的页不用白等
         if self._settings_repaired:
             self.root.after(600, self._warn_repaired_settings)
         if getattr(self, "_out_root_error", ""):
@@ -437,6 +437,8 @@ class Studio:
         for k, item in self.nav.items():
             item.set_active(k == key)
         self.cur = key
+        if key == "shot" and not getattr(self, "_gal_loaded", False):
+            self.root.after(200, self._schedule_gallery)
         for p in self.pages.values():
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
@@ -3658,6 +3660,13 @@ class Studio:
             self.root.after(60, lambda p=path: self._do_ocr(p))
         return path
 
+    def _schedule_gallery(self):
+        """切到截图页时再解码缩略图；同一时间只排一次。"""
+        if getattr(self, "_gal_loaded", False):
+            return
+        self._gal_loaded = True
+        self._load_gallery()
+
     def _load_gallery(self):
         try:
             if not self.root.winfo_exists() or not self.gal_frame.winfo_exists():
@@ -5695,7 +5704,9 @@ class Studio:
             pass
         # 画廊缩略图要解码 2K 截图（约 1.5s）、标题栏要跑一次全量布局，
         # 都别压在这条切换动作上：先让新界面出来，再补这两件。
-        self.root.after(300, self._load_gallery)
+        self._gal_loaded = False
+        if self.cur == "shot":
+            self.root.after(300, self._schedule_gallery)
         dark = self.st.get("theme", "dark") != "light"
         self.root.after(60, lambda: dark_titlebar(self.root, dark=dark))
 

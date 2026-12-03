@@ -3151,3 +3151,51 @@ def test_export_settings_strips_all_secrets(studio_app, tmp_path, monkeypatch):
         assert k not in data, "导出文件里不能出现 %s" % k
     assert data["model"] == studio.st["model"], "普通设置仍应导出"
     root.update()
+
+
+def test_gallery_loads_only_when_shot_page_shown(monkeypatch):
+    """启动落在录音页时不解码画廊缩略图；切到截图页才加载（启动更快）。"""
+    import tkinter as tk
+    import lqa_studio as L
+    import utils
+
+    calls = []
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    st = dict(utils.default_settings())
+    st["last_page"] = "audio"
+    monkeypatch.setattr(L, "load_settings", lambda: dict(st))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: calls.append(1))
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    app = L.Studio(root)
+    for _ in range(30):
+        root.update()
+        time.sleep(0.02)
+    assert not calls, "开在录音页不应解码画廊"
+
+    app.select("shot")
+    deadline = time.time() + 2
+    while time.time() < deadline and not calls:
+        root.update()
+        time.sleep(0.02)
+    assert calls == [1], calls
+    # 再切回来不重复解码
+    app.select("audio")
+    app.select("shot")
+    for _ in range(20):
+        root.update()
+        time.sleep(0.02)
+    assert calls == [1], calls
+    root.destroy()
