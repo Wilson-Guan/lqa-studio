@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.154"
+APP_VER = "1.8.155"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -748,6 +748,20 @@ def parse_date_range(frm, to):
     if t0 is not None and t1 is not None and t0 > t1:
         return t0, t1, "reversed"
     return t0, t1, ""
+
+
+def redact_secrets(text, values):
+    """把文本里出现的密钥值替换成 `前4位***`。
+
+    诊断包会把日志尾部一起打包发给同事；日志里理论上不该有 token，但命令回显、
+    报错原文都可能带出来，发送前统一做一次替换最稳。
+    """
+    out = str(text or "")
+    for v in values or []:
+        v = str(v or "")
+        if len(v) >= 6 and v in out:
+            out = out.replace(v, v[:4] + "***")
+    return out
 
 
 def human_size(n):

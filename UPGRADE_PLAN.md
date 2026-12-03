@@ -101,6 +101,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-04 04:35）
+- 主题：诊断包里的日志也做密钥打码。诊断包会把 `logs/error.log` 与 `logs/push.log` 尾部各带 300/200 行发给同事；push.log 记的是 lark-cli 的报错原文，命令回显/报错里一旦带上 `--spreadsheet-token` 的值，就会跟着诊断包出去（之前只对 settings.json 打了码）。
+- 改法：新增 `utils.redact_secrets(text, values)`（≥6 位的密钥值替换成「前4位***」，空值/短值不动）；`_export_diagnostics()` 在写入两个日志尾部前统一过一遍，密钥值取 `SECRET_KEYS`。
+- 验证：新增 2 个用例——纯函数替换与「短值不误伤」；诊断包里塞入带 token 的 push.log / error.log，导出的 zip 里只剩 `Txj2***` / `sk-s***`；**207 passed**（148.7s）。
+
 ## 最近一次升级（2026-12-04 04:15）
 - 主题：修 CLI 自检在非中文控制台崩溃。v1.8.153 的 CI 红在 `--self-check`：CI runner 的控制台是 cp1252，`print()` 打中文直接抛 `UnicodeEncodeError`、进程以 1 退出——而这条命令的用途恰恰是「在别人机器上排查」，正是最可能遇到异常编码的场景。本地 cp936 能打中文，所以没暴露。
 - 改法：打印失败时按控制台编码 `errors="replace"` 降级输出（中文变 `?` 也比命令直接失败好）；用例补一条 `PYTHONIOENCODING=cp1252` 的子进程断言。

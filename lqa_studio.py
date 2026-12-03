@@ -25,7 +25,7 @@ from tkinter import ttk, filedialog, messagebox
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen, read_text,
-                   parse_resolution,
+                   parse_resolution, redact_secrets,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
@@ -2927,6 +2927,7 @@ class Studio:
                 return ""
             return s[:4] + "***" if len(s) > 6 else "***"
 
+        secret_values = [self.st.get(k) for k in SECRET_KEYS]
         try:
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
                 z.writestr("selfcheck.txt", "\n".join(self_check_report(self.st)))
@@ -2941,15 +2942,18 @@ class Studio:
                 if os.path.exists(err):
                     try:
                         with open(err, encoding="utf-8", errors="replace") as fh:
-                            tail = fh.readlines()[-300:]
-                        z.writestr("logs/error.log", "".join(tail))
+                            tail = "".join(fh.readlines()[-300:])
+                        z.writestr("logs/error.log",
+                                   redact_secrets(tail, secret_values))
                     except Exception:
                         pass
                 push = os.path.join(log_dir, "push.log")
                 if os.path.exists(push):
                     try:
                         with open(push, encoding="utf-8", errors="replace") as fh:
-                            z.writestr("logs/push.log", "".join(fh.readlines()[-200:]))
+                            tail = "".join(fh.readlines()[-200:])
+                        z.writestr("logs/push.log",
+                                   redact_secrets(tail, secret_values))
                     except Exception:
                         pass
                 try:

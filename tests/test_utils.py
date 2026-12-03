@@ -599,3 +599,15 @@ def test_parse_resolution_rules():
     assert parse_resolution("100x100") is None
     assert parse_resolution("abc") is None
     assert parse_resolution("") is None
+
+
+def test_redact_secrets():
+    from utils import redact_secrets
+
+    text = "cmd --token Txj2sKJY3hnzExtP0HTcpei9npd failed; key=sk-secret-value"
+    out = redact_secrets(text, ["Txj2sKJY3hnzExtP0HTcpei9npd", "sk-secret-value", "", "short"])
+    assert "Txj2sKJY3hnzExtP0HTcpei9npd" not in out
+    assert "sk-secret-value" not in out
+    assert "Txj2***" in out and "sk-s***" in out
+    # 空值/短值不参与替换，避免把普通文本打成星号
+    assert redact_secrets("hint: short", ["short"]) == "hint: short"

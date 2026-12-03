@@ -3199,3 +3199,33 @@ def test_gallery_loads_only_when_shot_page_shown(monkeypatch):
         time.sleep(0.02)
     assert calls == [1], calls
     root.destroy()
+
+
+def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypatch):
+    """诊断包里的日志尾部若碰巧带着 token，也要被打码。"""
+    import zipfile
+    import lqa_studio as L
+
+    studio, root = studio_app
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "push.log").write_text(
+        "I7 图.png -> failed: token Txj2sKJY3hnzExtP0HTcpei9npd rejected", encoding="utf-8")
+    (logs / "error.log").write_text("boom sk-secret-12345678", encoding="utf-8")
+    studio.st["feishu_token"] = "Txj2sKJY3hnzExtP0HTcpei9npd"
+    studio.st["llm_api_key"] = "sk-secret-12345678"
+
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+    out = tmp_path / "diag.zip"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out))
+    monkeypatch.setattr(L, "self_check_report", lambda st: ["ok"])
+    monkeypatch.setattr(studio, "_deps", lambda: [])
+    studio._export_diagnostics()
+    assert out.exists()
+    with zipfile.ZipFile(str(out)) as z:
+        push = z.read("logs/push.log").decode("utf-8")
+        err = z.read("logs/error.log").decode("utf-8")
+    assert "Txj2sKJY3hnzExtP0HTcpei9npd" not in push
+    assert "Txj2***" in push
+    assert "sk-secret-12345678" not in err
+    root.update()
