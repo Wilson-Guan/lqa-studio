@@ -6019,8 +6019,16 @@ def _install_crash_log(root):
 
 
 def main():
+    # 支持问答/脚本用的小开关：不进界面、不抢单实例锁
+    if "--version" in sys.argv or "-V" in sys.argv:
+        print("%s v%s" % (APP_NAME, APP_VER))
+        return
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
+    if "--self-check" in sys.argv or "--print-check" in sys.argv:
+        # 无界面自检：同事机器上「把这几行发我」比截图快
+        print(chr(10).join(self_check_report(_st)))
+        return
     if "--lite" in sys.argv:
         # 只影响本次运行，不写设置（否则跑一次 --lite 就永久变 Lite）
         _st["mode"] = "lite"

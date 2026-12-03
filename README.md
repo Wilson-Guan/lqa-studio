@@ -42,6 +42,8 @@ python lqa_studio.py
 命令行开关：
 
 - `--shot-once` —— 截一张全屏图、把路径打到 stdout 后退出（脚本/快捷键外部调用）
+- `--version` —— 打印版本号后退出（不开窗口、不抢单实例锁）
+- `--self-check` —— 无界面跑一遍环境自检并打印（缺依赖排查时直接复制发给同事）
 - `--smoke-shot` / `--smoke-win-shot` / `--smoke-video` —— 自检用：跑一次对应动作并打印结果后退出
 
 ## 快捷键

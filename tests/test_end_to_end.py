@@ -194,3 +194,22 @@ def test_format_check_batches_db_writes(monkeypatch, tmp_path):
     # 但必须是一次批量写入（原来逐条 10ms/项）
     assert calls == [("batch", 3)], calls
     root.destroy()
+
+
+def test_cli_version_and_self_check():
+    """`--version` / `--self-check` 不进界面就能用（排查环境时靠它们）。"""
+    import subprocess
+    import sys
+    import os
+    import utils
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"), "--version"],
+                         cwd=root, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0
+    assert ("v" + utils.APP_VER) in out.stdout
+
+    chk = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"), "--self-check"],
+                         cwd=root, capture_output=True, text=True, timeout=180)
+    assert chk.returncode == 0
+    assert "LQA Studio" in chk.stdout and "ffmpeg" in chk.stdout
