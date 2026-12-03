@@ -1116,6 +1116,18 @@ class Studio:
         self.lb_lang_info = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim2,
                                      font=(T.f_ui, 8))
         self.lb_lang_info.pack(anchor="w", pady=(8, 0))
+        # 没有语言包库时这一页完全不能用：把路径和选择入口放在这里，
+        # 不用再去设置页找（设置页那份仍然保留）
+        dbrow = tk.Frame(c1.inner, bg=T.surface)
+        dbrow.pack(fill="x", pady=(6, 0))
+        tk.Label(dbrow, text=t("label_langpack"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 8)).pack(side="left")
+        self.lb_langdb_lang = tk.Label(dbrow, text="", bg=T.surface, fg=T.dim2,
+                                       font=(T.f_ui, 8), anchor="w", width=1)
+        self.lb_langdb_lang.pack(side="left", fill="x", expand=True, padx=8)
+        Button(dbrow, t("btn_pick_langdb"), "ghost", self.pick_langdb,
+               width=76, height=24).pack(side="right")
+        self._refresh_langdb_labels()
 
         c1b = Card(p, t("card_quotes_check"), t("hint_quotes_check"))
         c1b.pack(fill="x", pady=(10, 0))
@@ -5295,12 +5307,26 @@ class Studio:
         except Exception:
             pass
 
+    def _refresh_langdb_labels(self):
+        path = self.st.get("langpack_db", "")
+        for attr, n in (("lb_langdb", 50), ("lb_langdb_lang", 60)):
+            lb = getattr(self, attr, None)
+            if lb is None:
+                continue
+            try:
+                lb.configure(text=shorten(path, n) if path else t("none_selected"),
+                             fg=T.text if path else T.dim2)
+            except Exception:
+                pass
+
     def pick_langdb(self):
-        f = filedialog.askopenfilename(title="选择语言包数据库",
+        f = filedialog.askopenfilename(title=t("btn_pick_langdb"),
                                        filetypes=[("SQLite", "*.db *.sqlite"), ("全部", "*.*")])
         if f:
             self.st["langpack_db"] = f
-            self.lb_langdb.configure(text=shorten(f, 50))
+            # 以前只改内存和设置页标签，没写盘：重启后又要重新选
+            save_settings(self.st)
+            self._refresh_langdb_labels()
 
     def pick_watch(self):
         d = filedialog.askdirectory(title=tr("选择监听目录（拖文件进去自动处理）"))

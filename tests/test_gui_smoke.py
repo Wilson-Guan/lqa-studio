@@ -2714,3 +2714,23 @@ def test_gallery_arrow_keys_step_images(studio_app, monkeypatch):
     assert studio._gal_key(-1) is None
     studio.select("shot")
     root.update()
+
+
+def test_pick_langdb_saves_and_updates_both_labels(studio_app, monkeypatch, tmp_path):
+    """选中语言包库要立刻落盘，并同时刷新设置页与语言包页两处路径。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "langpack.db"
+    db.write_bytes(b"")
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)))
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(db))
+
+    studio.pick_langdb()
+    assert studio.st["langpack_db"] == str(db)
+    assert saved and saved[-1]["langpack_db"] == str(db), "选中后必须写盘，否则重启丢失"
+    assert "langpack.db" in studio.lb_langdb.cget("text")
+    if hasattr(studio, "lb_langdb_lang"):
+        assert "langpack.db" in studio.lb_langdb_lang.cget("text")
+    root.update()
