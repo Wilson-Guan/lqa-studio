@@ -101,6 +101,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-04 05:50）
+- 主题：修 v1.8.158 的 CI 失败（去掉硬编码 token 后，两个旧用例还指望模块里有常量）。`test_fetch_failure_...` 与 `test_terms_skip_header_...` 原本依赖「模块里的常量」，现在 token 从设置/环境读，CI 上为空直接抛「未配置 token」，导致断言「超时」失败。
+- 改法：两个用例显式桩掉 `terminology.feishu_token()` 返回假 token，再测超时与 CSV 解析；行为逻辑未变。
+- 验证：本地全量 **210 passed**；v1.8.159 重新触发 CI（158 无 release）。
+
 ## 最近一次升级（2026-12-04 05:35）
 - 主题：源码里的硬编码表格 token（安全）。`terminology.py` 的 `FEISHU_TOKEN` 与 `批量插图.py` 的 `TOKEN` 都写死了内部飞书表格 id，仓库已转为**公开**，这两个值随 HEAD（以及历史提交）对外可见。测试里也直接用了同一个真实值。
 - 改法：`terminology.feishu_token()` 优先 `LQA_TERMS_TOKEN` 环境变量、其次 `settings.json` 的 `feishu_token`，都没有时 `fetch_terms()` 抛「未配置 token」让界面提示；`批量插图.py` 的 token/页签同样从设置读；测试改用假值 `FAKEsheetToken0001`；README 补一句「token 从设置/环境变量读，源码不写死」。
