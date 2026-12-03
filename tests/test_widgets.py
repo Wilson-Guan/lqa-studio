@@ -165,3 +165,24 @@ def test_button_set_text_refits_from_base_size():
     b.set_text(long_label)
     assert b._fs == shrunk, "再换回长文案，字号应与初次一致"
     root.destroy()
+
+
+def test_thin_scroll_does_not_request_tall_height():
+    """细滚动条不能请求 265px 高。
+
+    Canvas 默认要 7cm（约 265px）。它跟文本框并排放进一个 Frame 时，
+    父容器的请求高度被一起顶上去：语言包结果卡凭空多出 160px 空白，
+    整页顶出 1000×700 的窗口，底部按钮被裁。滚动条自己只该占一条边。
+    """
+    import tkinter as tk
+    import pytest
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    txt = tk.Text(root, height=1)
+    bar = widgets.ThinScroll(root, txt)
+    assert bar.winfo_reqheight() <= 8, bar.winfo_reqheight()
+    root.destroy()

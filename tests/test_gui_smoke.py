@@ -3498,3 +3498,37 @@ def test_shot_empty_state_centred_and_follows_resize(studio_app):
     for _ in range(4):
         root.update_idletasks()
         root.update()
+
+
+def test_lang_page_fits_min_window_without_squeeze(studio_app):
+    """语言包页在 1000×700 下不能把控件压扁、也不该一进页面就出现滚动条。
+
+    起因：四张卡加起来比内容区高 190px，最后一张卡与底部按钮被裁到窗口外；
+    而真正的元凶是细滚动条 Canvas 默认请求 265px 高，把结果卡顶胖了 160px。
+    """
+    studio, root = studio_app
+    root.deiconify()
+    root.geometry("1000x700")
+    root.update_idletasks()
+    root.update()
+    studio.select("lang")
+    for _ in range(12):
+        root.update_idletasks()
+        root.update()
+
+    squashed = []
+
+    def walk(w):
+        for c in w.winfo_children():
+            if c.winfo_ismapped() and c.winfo_height() > 1:
+                if (isinstance(c, (tk.Label, tk.Button, tk.Entry, tk.Text))
+                        and c.winfo_reqheight() > c.winfo_height() + 2):
+                    squashed.append((c.winfo_class(), c.winfo_reqheight(), c.winfo_height()))
+            walk(c)
+
+    walk(studio.pages["lang"])
+    assert not squashed, squashed[:5]
+    sc = studio.sc_lang
+    assert not sc.scrollable(), (
+        "语言包页在最小窗口就出现滚动条：内容 %.0f > 视口 %.0f" % (
+            sc.inner.winfo_reqheight(), sc.canvas.winfo_height()))

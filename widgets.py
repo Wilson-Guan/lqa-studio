@@ -288,7 +288,10 @@ class ThinScroll(tk.Canvas):
 
     def __init__(self, master, widget, width=8, bg=T.surface):
         width = max(4, int(round(width * T.scale)))
-        super().__init__(master, width=width, bg=bg, highlightthickness=0, bd=0)
+        # height=1：Canvas 默认要 7cm（约 265px）高，跟文字框并排时会把父容器
+        # 的请求高度一起顶上去（语言包结果卡因此多出 160px 空白、整页顶出窗口）
+        super().__init__(master, width=width, height=1, bg=bg,
+                         highlightthickness=0, bd=0)
         self.cw, self.ch = width, 1
         self.first, self.last = 0.0, 1.0
         self._drag = False
@@ -449,8 +452,9 @@ class ScrollArea(tk.Frame):
     就这样被挤没了），所以内容比窗口高的页面必须放进这里。
     """
 
-    def __init__(self, master, bg=None):
+    def __init__(self, master, bg=None, fill_viewport=False):
         bg = bg or T.bg
+        self._fill_viewport = fill_viewport
         super().__init__(master, bg=bg)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
         self.bar = ThinScroll(self, self.canvas, bg=bg)
@@ -478,6 +482,15 @@ class ScrollArea(tk.Frame):
             self.canvas.itemconfigure(self._win, width=max(1, e.width))
         except Exception:
             pass
+        if self._fill_viewport:
+            # 视口比内容高时把内容拉到视口高度：里面 fill="both"/expand 的卡片
+            # 才能吃掉多余空间；内容更高时保持自然高度，改成滚动而不是裁掉。
+            try:
+                want = max(self.inner.winfo_reqheight(), e.height)
+                if abs(int(self.inner.winfo_height()) - want) > 1:
+                    self.canvas.itemconfigure(self._win, height=want)
+            except Exception:
+                pass
         self._sync_region()
 
     def scrollable(self):

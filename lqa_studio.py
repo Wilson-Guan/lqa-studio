@@ -1164,6 +1164,13 @@ class Studio:
     def _page_lang(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["lang"] = p
+        # 四张卡在最小窗口里比内容区还高（实测要 806px，可用 614px），
+        # 最后一张与底部按钮就被裁在窗口外。放进滚动区：装得下时把内容拉到
+        # 视口高度（结果卡照样 expand），装不下就滚动而不是裁掉。
+        sc = ScrollArea(p, bg=T.bg, fill_viewport=True)
+        sc.pack(fill="both", expand=True)
+        self.sc_lang = sc
+        p = sc.inner
 
         c1 = Card(p, t("card_search_lang"), t("hint_search_lang"),
                   padding=6, header_gap=6)
@@ -1271,7 +1278,7 @@ class Studio:
 
         c2 = Card(p, t("card_result"), t("hint_dbl_click"),
                   padding=6, header_gap=6)
-        c2.pack(fill="both", expand=True, pady=4)
+        c2.pack(fill="x", pady=4)
         # 底部按钮行先钉住，结果框再吃剩下的高度：最小窗口里结果卡只有
         # 一百多像素，反过来 pack 会让按钮行被裁到窗口外。
         foot = tk.Frame(c2.inner, bg=T.surface)
@@ -1293,7 +1300,7 @@ class Studio:
                                          highlightbackground=T.border, highlightthickness=1)
         self.lang_result_host.pack(fill="both", expand=True)
         self.txt_lang = tk.Text(self.lang_result_host, bg=T.surface2, fg=T.text, bd=0,
-                                relief="flat", height=1,
+                                relief="flat", height=2,
                                 font=(T.f_num, T.fs_label), padx=12, pady=10, wrap="word",
                                 spacing1=max(2, int(round(2 * T.scale))),
                                 spacing3=max(2, int(round(2 * T.scale))),
@@ -1393,19 +1400,26 @@ class Studio:
     def _create_list_empty_state(self, parent, icon, message):
         overlay = tk.Frame(parent, bg=T.surface2)
         content = tk.Frame(overlay, bg=T.surface2)
-        content.pack(expand=True, padx=int(24 * T.scale), pady=int(16 * T.scale))
-        tk.Label(content, text=icon, bg=T.surface3, fg=T.accent,
-                 font=(T.f_icon, T.fs_heading), padx=int(10 * T.scale),
-                 pady=int(7 * T.scale)).pack(pady=(0, int(8 * T.scale)))
+        content.pack(expand=True, padx=int(24 * T.scale), pady=int(10 * T.scale))
+        badge = tk.Label(content, text=icon, bg=T.surface3, fg=T.accent,
+                         font=(T.f_icon, T.fs_heading), padx=int(10 * T.scale),
+                         pady=int(7 * T.scale))
+        badge.pack(pady=(0, int(8 * T.scale)))
         label = tk.Label(content, text=message, bg=T.surface2, fg=T.dim2,
                          font=(T.f_ui, T.fs_body), justify="center", wraplength=0)
         label.pack(fill="x")
-        overlay.bind(
-            "<Configure>",
-            lambda e: label.configure(
-                wraplength=max(int(120 * T.scale), e.width - int(48 * T.scale))),
-            add="+",
-        )
+
+        def _fit(e):
+            # 列表区很矮时（最小窗口的语言包结果区只有 3 行）图标会挤掉文字：
+            # 高度不够就先不要徽章，保证提示语完整显示
+            label.configure(wraplength=max(int(120 * T.scale),
+                                           e.width - int(48 * T.scale)))
+            if e.height < int(88 * T.scale):
+                if badge.winfo_manager():
+                    badge.pack_forget()
+            elif not badge.winfo_manager():
+                badge.pack(pady=(0, int(8 * T.scale)), before=label)
+        overlay.bind("<Configure>", _fit, add="+")
         return overlay, label
 
     def _set_lang_empty_state(self, message=None):
