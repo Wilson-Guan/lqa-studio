@@ -56,3 +56,6 @@ __pycache__/
 
 # Cindy: version core MEMORY.md in project Git
 !.cindy/memory/MEMORY.md
+
+# 应用图标（快捷方式用）
+!lqa_studio.ico

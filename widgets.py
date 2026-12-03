@@ -345,6 +345,8 @@ class Card(tk.Canvas):
         self._r = radius
         self.inner = tk.Frame(self, bg=T.surface)
         self._win = self.create_window(padding, padding, anchor="nw", window=self.inner)
+        self._avail_h = None      # 上一次 pack 实际给的高度
+        self._in_sync = False     # 防 Configure 互相触发成死循环
         self.inner.bind("<Configure>", self._sync_inner)
         self.bind("<Configure>", self._sync_outer)
         if title:
@@ -361,15 +363,29 @@ class Card(tk.Canvas):
 
     def _sync_inner(self, e=None):
         # 跟着内容定高：Canvas 默认尺寸是 7cm（约 265px），不跟着收起会让每张卡
-        # 都白撑一块空白，设置页因此白胖一倍
+        # 都白撑一块空白，设置页因此白胖一倍。
+        #
+        # 但被 pack 压矮时不能再按内容定高：那会和 _sync_outer 把内层改矮形成
+        # 「改高 → 被压矮 → 内层变矮 → 再改高」的 Configure 死循环（macOS 上
+        # 表现为界面卡死）。判断依据：内容比当前可用高度还大，就是被压着，让 pack 赢。
+        if self._in_sync:
+            return
         req = self.inner.winfo_reqheight() + 2 * self._pad
-        if int(self.cget("height")) != req:
-            self.configure(height=req)
+        squeezed = self._avail_h is not None and req > self._avail_h + 1
+        if not squeezed and int(self.cget("height")) != req:
+            self._in_sync = True
+            try:
+                self.configure(height=req)
+            finally:
+                self._in_sync = False
         self._redraw()
 
     def _sync_outer(self, e=None):
         w = self.winfo_width()
         h = self.winfo_height()
+        self._avail_h = h if h > 1 else self._avail_h
+        if self._in_sync:
+            return
         if w > 1:
             self.itemconfigure(self._win, width=max(w - 2 * self._pad, 0))
             ih = max(h - 2 * self._pad, 1)
@@ -378,7 +394,11 @@ class Card(tk.Canvas):
             # 高度，底部按钮就掉到卡片外，被窗口裁掉——列表倒是拿走了
             # 全部高度。跟随之后，pack 先钉住底部的按钮行，可伸缩的列表
             # 自动让出空间。
-            self.itemconfigure(self._win, height=ih)
+            self._in_sync = True
+            try:
+                self.itemconfigure(self._win, height=ih)
+            finally:
+                self._in_sync = False
         self._redraw()
 
     def _redraw(self):

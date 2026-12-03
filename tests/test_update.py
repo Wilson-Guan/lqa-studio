@@ -3,6 +3,8 @@
 import os
 import subprocess
 import sys
+
+import pytest
 import zipfile
 
 import utils
@@ -27,6 +29,8 @@ def _make_app(tmp_path):
 
 
 def test_apply_update_generates_bat(tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("update.bat 只在 Windows 生成；macOS 走 update.sh")
     app_dir = _make_app(tmp_path)
     ok, bat = utils.apply_update(_make_zip(tmp_path), app_dir)
     assert ok
