@@ -75,7 +75,15 @@ class Button(tk.Canvas):
         self._draw()
 
     def _colors(self):
-        base, fg = self.KINDS[self._kind]
+        # Resolve theme tokens at draw time so a live light/dark switch never
+        # leaves these custom-painted controls in the palette from import time.
+        base, fg = {
+            "primary": (T.accent, "#F2F7FF"),
+            "secondary": (T.surface2, T.text),
+            "ghost": (T.surface, T.dim),
+            "danger": (T.red, "#FFFFFF"),
+            "success": (T.green, "#FFFFFF"),
+        }[self._kind]
         hov = _blend(base, T.text, 0.08)
         press = _blend(base, T.text, 0.18)
         if self._state == "disabled":
@@ -87,13 +95,27 @@ class Button(tk.Canvas):
     def _draw(self):
         self.delete("all")
         bg = self._colors()[0]
-        outline = T.border if self._kind in ("secondary", "ghost") else bg
+        if self._kind == "secondary":
+            outline = _blend(T.border, T.text, 0.12)
+        elif self._kind == "ghost":
+            outline = T.border
+        else:
+            outline = bg
         if self.chover and self._state == "normal" and self._kind != "primary":
             outline = T.accent
-        round_rect(self, 1, 1, self.cw - 1, self.ch - 1, self.cr, fill=bg, outline=outline)
+        lift = max(1, int(round(2 * self._S))) if (
+            self._kind == "primary" and self._state == "normal") else 0
+        if lift:
+            round_rect(self, 1, 1 + lift, self.cw - 1, self.ch - 1,
+                       self.cr, fill=T.shadow, outline=T.shadow)
+        round_rect(self, 1, 1, self.cw - 1, self.ch - 1 - lift,
+                   self.cr, fill=bg, outline=outline)
+        if self._kind == "primary" and self._state != "disabled":
+            self.create_line(int(7 * self._S), 1, self.cw - int(7 * self._S), 1,
+                             fill=_blend(bg, T.text, 0.18), width=max(1, int(self._S)))
         fg = self._colors()[3]
         txt = self._text
-        cy = self.ch / 2
+        cy = (self.ch - lift) / 2
         if self._icon:
             self.create_text(int(16 * self._S), cy, text=self._icon, fill=fg, anchor="w",
                              font=(T.f_icon, self._fs + 1))
@@ -341,6 +363,7 @@ class Card(tk.Canvas):
         padding = int(round(padding * S))
         radius = max(2, int(round(radius * S)))
         super().__init__(master, bg=T.bg, highlightthickness=0, bd=0)
+        self._S = S
         self._pad = padding
         self._r = radius
         self.inner = tk.Frame(self, bg=T.surface)
@@ -406,8 +429,13 @@ class Card(tk.Canvas):
         w = self.winfo_width()
         h = self.winfo_height()
         if w > 2 and h > 2:
-            round_rect(self, 1, 1, w - 1, h - 1, self._r,
-                       fill=T.surface, outline=T.border, tags="cardbg")
+            lift = max(1, int(round(2 * self._S)))
+            round_rect(self, 1, 1 + lift, w - 1, h - 1,
+                       self._r, fill=T.shadow, outline=T.shadow, tags="cardbg")
+            round_rect(self, 1, 1, w - 2, h - 1 - lift, self._r,
+                       fill=T.surface, outline=_blend(T.border, T.text, 0.14), tags="cardbg")
+            self.create_line(self._r, 1, w - self._r, 1,
+                             fill=_blend(T.surface, T.text, 0.08), tags="cardbg")
             self.tag_lower("cardbg")
 
 
