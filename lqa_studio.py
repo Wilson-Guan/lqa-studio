@@ -1110,6 +1110,8 @@ class Studio:
         self.txt_lang.pack(fill="both", expand=True)
         self.txt_lang.configure(state="disabled")
         self._placeholder(self.txt_lang, t("ph_lang"))
+        # 最小窗口里结果框只有 4 行：双击放大到独立窗口读全文
+        self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
@@ -1384,12 +1386,16 @@ class Studio:
         lines = [t("msg_judgments_summary") % total]
         for issue_type, detail, count in rows:
             lines.append("%-6s · %-24s · %d" % (issue_type, detail, count))
-        self._stats_window("\n".join(lines))
+        self._text_window(t("btn_stats"), "\n".join(lines), self._export_judgment_csv)
 
-    def _stats_window(self, body):
-        """判读台账单独开窗：以前把统计塞进结果框，会把刚搜出来的译文顶掉。"""
+    def _text_window(self, title, body, export_cmd=None):
+        """长文本单独开窗（判读台账、语言包结果放大）。
+
+        判读台账以前塞进结果框会把刚搜出来的译文顶掉；语言包结果框在
+        最小窗口只有 4 行，也需要一个能读全的地方。
+        """
         top = tk.Toplevel(self.root)
-        top.title(t("btn_stats"))
+        top.title(title)
         top.configure(bg=T.bg)
         top.transient(self.root)
         top.geometry("640x420+%d+%d" % (
@@ -1400,8 +1406,13 @@ class Studio:
         bar = tk.Frame(wrap, bg=T.bg)
         bar.pack(side="bottom", fill="x", pady=(10, 0))
         Button(bar, t("btn_close"), "ghost", top.destroy, width=88, height=30).pack(side="right")
-        Button(bar, t("btn_export_csv"), "primary", self._export_judgment_csv,
-               width=96, height=30).pack(side="right", padx=(0, 8))
+        Button(bar, t("btn_copy_result"), "ghost",
+               lambda: self.toast.show(t("msg_copied") % len(body),
+                                       "ok" if copy_text(body) else "err"),
+               width=104, height=30).pack(side="right", padx=(0, 8))
+        if export_cmd:
+            Button(bar, t("btn_export_csv"), "primary", export_cmd,
+                   width=96, height=30).pack(side="right", padx=(0, 8))
         txt = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
                       font=(T.f_num, 9), padx=10, pady=8, wrap="none")
         txt.pack(fill="both", expand=True)
@@ -1413,6 +1424,13 @@ class Studio:
             dark_titlebar(top, dark=self.st.get("theme", "dark") != "light")
         except Exception:
             pass
+
+    def _enlarge_lang(self, e=None):
+        """双击结果框：把搜索结果放进大窗读（最小窗口里只有 4 行）。"""
+        text = self.txt_lang.get("1.0", "end").strip()
+        if not text or getattr(self.txt_lang, "_ph", True):
+            return
+        self._text_window(t("card_result"), text, self._export_lang_csv)
 
     def _judgment_csv(self, path):
         rows = history.judgment_rows()

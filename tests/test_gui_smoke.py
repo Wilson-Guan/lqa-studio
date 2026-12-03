@@ -2141,3 +2141,35 @@ def test_batch_summary_reads_gbk_transcript(studio_app, tmp_path):
     body = summaries[0].read_text(encoding="utf-8")
     assert "中文逐句" in body and "第二行" in body
     root.update()
+
+
+def test_lang_result_double_click_opens_big_window(studio_app, monkeypatch):
+    """语言包结果框双击要大窗可读（最小窗口里只有 4 行）。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    studio, root = studio_app
+    # 没有结果时双击什么也不做
+    studio.txt_lang.configure(state="normal")
+    studio.txt_lang.delete("1.0", "end")
+    studio._placeholder(studio.txt_lang, "PH")
+    before = len([w for w in root.winfo_children() if w.winfo_class() == "Toplevel"])
+    studio._enlarge_lang()
+    after = len([w for w in root.winfo_children() if w.winfo_class() == "Toplevel"])
+    assert after == before, "占位符状态不该开窗"
+
+    # 有结果时开窗并带上全文
+    body = "1234567 | key_a | 中文甲 | English A"
+    studio.txt_lang.configure(state="normal")
+    studio.txt_lang.delete("1.0", "end")
+    studio.txt_lang.insert("1.0", body)
+    studio.txt_lang._ph = False
+    studio._enlarge_lang()
+    root.update()
+    tops = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert len(tops) == before + 1
+    texts = [w for w in tops[-1].winfo_children()[0].winfo_children()
+             if w.winfo_class() == "Text"]
+    assert texts and body in texts[0].get("1.0", "end")
+    tops[-1].destroy()
+    root.update()
