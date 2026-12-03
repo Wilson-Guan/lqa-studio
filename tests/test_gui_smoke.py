@@ -2563,3 +2563,28 @@ def test_layout_checker_detects_overflow():
     bad = _layout_offenders(frame, "probe")
     assert bad, "检查器没发现溢出"
     root.destroy()
+
+
+def test_selfcheck_output_scrolls_and_enlarges(studio_app):
+    """自检输出可能二十几行：要有滚动条，双击/Ctrl+Enter 能看全。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    assert studio.txt_check.cget("yscrollcommand"), "自检框应有滚动条"
+    assert studio.txt_check.bind("<Control-Return>"), "自检框应支持 Ctrl+Enter 放大"
+
+    studio.txt_check.configure(state="normal")
+    studio.txt_check.delete("1.0", "end")
+    studio.txt_check.insert("1.0", "CHECK_LINE_A" + chr(10) + "CHECK_LINE_B")
+    studio.txt_check._ph = False
+    studio.txt_check.configure(state="disabled")
+    before = len([w for w in root.winfo_children() if w.winfo_class() == "Toplevel"])
+    studio._enlarge_check()
+    root.update()
+    tops = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert len(tops) == before + 1
+    texts = [w for w in tops[-1].winfo_children()[0].winfo_children()
+             if w.winfo_class() == "Text"]
+    assert texts and "CHECK_LINE_B" in texts[0].get("1.0", "end")
+    tops[-1].destroy()
+    root.update()

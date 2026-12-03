@@ -1594,6 +1594,13 @@ class Studio:
         except Exception:
             pass
 
+    def _enlarge_check(self, e=None):
+        """双击/Ctrl+Enter 自检结果：输出常常二十几行，小框看不全。"""
+        text = self.txt_check.get("1.0", "end").strip()
+        if not text or getattr(self.txt_check, "_ph", True):
+            return
+        self._text_window(t("card_selfcheck"), text)
+
     def _enlarge_ocr(self, e=None):
         """双击 OCR 结果：弹出大窗读全文（结果框只有 3 行）。"""
         text = self.txt_ocr.get("1.0", "end").strip()
@@ -2600,11 +2607,18 @@ class Studio:
                height=30).pack(side="left", padx=8)
         Button(crow, t("btn_open_logs"), "ghost", self._open_log_dir, width=120,
                height=30).pack(side="left")
-        self.txt_check = tk.Text(ck.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                                 font=(T.f_num, 8), padx=10, pady=8, wrap="none", height=14)
-        self.txt_check.pack(fill="x", pady=(10, 0))
+        # 自检输出可能二十几行：以前既没有滚动条、也没有别的入口看全，
+        # 后面的「功能」卡还被这块空白顶到屏幕外
+        check_wrap = tk.Frame(ck.inner, bg=T.surface)
+        check_wrap.pack(fill="x", pady=(10, 0))
+        self.txt_check = tk.Text(check_wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                                 font=(T.f_num, 8), padx=10, pady=8, wrap="none", height=8)
+        ThinScroll(check_wrap, self.txt_check).pack(side="right", fill="y", padx=(6, 0))
+        self.txt_check.pack(side="left", fill="x", expand=True)
         self.txt_check.configure(state="disabled")
         self._placeholder(self.txt_check, t("ph_selfcheck"))
+        self.txt_check.bind("<Double-Button-1>", self._enlarge_check)
+        self.txt_check.bind("<Control-Return>", self._enlarge_check)
 
         c0 = Card(p, t("card_features"))
         c0.pack(fill="x", pady=(10, 0))
