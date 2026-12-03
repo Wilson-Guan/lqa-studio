@@ -2298,3 +2298,27 @@ def test_hist_write_failure_reaches_ui(studio_app, monkeypatch, tmp_path):
     assert msgs and msgs[-1][0] == "toast"
     assert "database is locked" in msgs[-1][1][0]
     root.update()
+
+
+def test_ledger_window_has_clear_and_clears(studio_app, monkeypatch):
+    """判读台账窗口带「清空台账」，确认后清空统计且不动历史。"""
+    import lqa_studio as L
+    from widgets import Button
+    from tkinter import messagebox
+
+    studio, root = studio_app
+    L.history.add("shot", str(studio.out_shot) + "/keep_me.png", "x")
+    for i in range(3):
+        L.history.add_judgment("idx_%d" % i, "占位符", "x")
+    studio._show_judgment_stats()
+    root.update()
+    tops = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert tops
+    labels = [b._text for b in _all_desc(tops[-1]) if isinstance(b, Button)]
+    assert L.t("btn_clear_ledger") in labels
+
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    assert studio._clear_ledger(tops[-1]) == 3
+    assert L.history.judgment_stats()[1] == 0
+    assert L.history.count() >= 1, "历史条目不能被动"
+    root.update()

@@ -351,6 +351,20 @@ def judgment_stats(limit=20):
         return [], 0
 
 
+def clear_judgments():
+    """清空判读台账（只删统计记录，不动 items 与任何文件）。返回删除条数。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        n = con.execute("SELECT COUNT(*) FROM judgments").fetchone()[0]
+        con.execute("DELETE FROM judgments")
+        con.commit()
+        con.close()
+        return n
+    except Exception:
+        return -1
+
+
 def judgment_rows(limit=100000):
     """判读台账明细（最新在前），供导出 CSV。"""
     try:

@@ -1477,9 +1477,10 @@ class Studio:
         lines = [t("msg_judgments_summary") % total]
         for issue_type, detail, count in rows:
             lines.append("%-6s · %-24s · %d" % (issue_type, detail, count))
-        self._text_window(t("btn_stats"), "\n".join(lines), self._export_judgment_csv)
+        self._text_window(t("btn_stats"), "\n".join(lines), self._export_judgment_csv,
+                          extra=[(t("btn_clear_ledger"), lambda top: lambda: self._clear_ledger(top))])
 
-    def _text_window(self, title, body, export_cmd=None):
+    def _text_window(self, title, body, export_cmd=None, extra=None):
         """长文本单独开窗（判读台账、语言包结果放大）。
 
         判读台账以前塞进结果框会把刚搜出来的译文顶掉；语言包结果框在
@@ -1504,6 +1505,12 @@ class Studio:
         if export_cmd:
             Button(bar, t("btn_export_csv"), "primary", export_cmd,
                    width=96, height=30).pack(side="right", padx=(0, 8))
+        for label, factory in (extra or []):
+            try:
+                Button(bar, label, "ghost", factory(top), width=104,
+                       height=30).pack(side="right", padx=(0, 8))
+            except Exception:
+                pass
         txt = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
                       font=(T.f_num, 9), padx=10, pady=8, wrap="none")
         txt.pack(fill="both", expand=True)
@@ -1529,6 +1536,22 @@ class Studio:
         if not text or getattr(self.txt_lang, "_ph", True):
             return
         self._text_window(t("card_result"), text, self._export_lang_csv)
+
+    def _clear_ledger(self, top=None):
+        """清空判读台账：只删统计，不动截图/转写与历史索引。"""
+        if not messagebox.askyesno(APP_NAME, t("msg_clear_ledger_confirm")):
+            return 0
+        n = history.clear_judgments()
+        if n < 0:
+            self.toast.show(t("msg_export_fail") % "clear judgments failed", "err")
+            return -1
+        self.toast.show(t("msg_ledger_cleared") % n, "ok")
+        if top is not None:
+            try:
+                top.destroy()
+            except Exception:
+                pass
+        return n
 
     def _judgment_csv(self, path):
         rows = history.judgment_rows()

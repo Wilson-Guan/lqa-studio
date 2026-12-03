@@ -207,3 +207,14 @@ def test_write_error_is_reported_not_swallowed(tmp_path, monkeypatch):
     monkeypatch.setattr(index, "LAST_WRITE_ERROR", "")
     assert index.add("shot", str(tmp_path / "b.png")) is True
     assert index.take_write_error() == ""
+
+
+def test_clear_judgments_keeps_items(db, tmp_path):
+    """清台账只清统计，历史条目和文件都不动。"""
+    _mk(tmp_path, "keep.png")
+    for i in range(4):
+        index.add_judgment("idx_%d" % i, "占位符", "x")
+    assert index.judgment_stats()[1] == 4
+    assert index.clear_judgments() == 4
+    assert index.judgment_stats()[1] == 0
+    assert index.count() == 1, "历史条目不能被台账清空带走"
