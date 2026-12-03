@@ -1310,10 +1310,61 @@ class Studio:
         if not rows:
             self.toast.show(tr("还没有判读记录，先跑一次校验/扫描"), "warn")
             return
-        lines = ["判读台账：共 %d 条问题" % total]
+        lines = [t("msg_judgments_summary") % total]
         for issue_type, detail, count in rows:
-            lines.append("%-6s · %-24s · %d 次" % (issue_type, detail, count))
-        self.q.put(("log_lang", "\n".join(lines)))
+            lines.append("%-6s · %-24s · %d" % (issue_type, detail, count))
+        self._stats_window("\n".join(lines))
+
+    def _stats_window(self, body):
+        """判读台账单独开窗：以前把统计塞进结果框，会把刚搜出来的译文顶掉。"""
+        top = tk.Toplevel(self.root)
+        top.title(t("btn_stats"))
+        top.configure(bg=T.bg)
+        top.transient(self.root)
+        top.geometry("640x420+%d+%d" % (
+            max(0, self.root.winfo_rootx() + 120), max(0, self.root.winfo_rooty() + 90)))
+        wrap = tk.Frame(top, bg=T.bg)
+        wrap.pack(fill="both", expand=True, padx=16, pady=16)
+        # 按钮行先钉底部：Text 默认请求 24 行，反过来 pack 会把按钮挤出窗口
+        bar = tk.Frame(wrap, bg=T.bg)
+        bar.pack(side="bottom", fill="x", pady=(10, 0))
+        Button(bar, t("btn_close"), "ghost", top.destroy, width=88, height=30).pack(side="right")
+        Button(bar, t("btn_export_csv"), "primary", self._export_judgment_csv,
+               width=96, height=30).pack(side="right", padx=(0, 8))
+        txt = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
+                      font=(T.f_num, 9), padx=10, pady=8, wrap="none")
+        txt.pack(fill="both", expand=True)
+        txt.insert("1.0", body)
+        txt.configure(state="disabled")
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.focus_set()
+        try:
+            dark_titlebar(top, dark=self.st.get("theme", "dark") != "light")
+        except Exception:
+            pass
+
+    def _judgment_csv(self, path):
+        rows = history.judgment_rows()
+        import csv as _csv
+        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+            w = _csv.writer(fh)
+            w.writerow(["idx", "问题类型", "细节", "时间"])
+            for idx, issue_type, detail, created in rows:
+                w.writerow([idx, issue_type, detail or "",
+                            time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created or 0))])
+        return len(rows)
+
+    def _export_judgment_csv(self):
+        path = os.path.join(HERE, "judgments_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            n = self._judgment_csv(path)
+        except Exception as e:
+            self.toast.show(t("msg_export_fail") % e, "err")
+            return
+        if not n:
+            self.toast.show(tr("还没有判读记录，先跑一次校验/扫描"), "warn")
+            return
+        self.toast.show(t("msg_exported_n_path") % (n, path), "ok")
 
     def _export_lang_csv(self):
         rows = getattr(self, "_lang_rows", None)

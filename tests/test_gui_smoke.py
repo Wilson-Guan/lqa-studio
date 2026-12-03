@@ -1981,3 +1981,33 @@ def test_history_load_more_pages_through_all_matches(studio_app, monkeypatch, tm
     assert len(set(studio._hist_paths)) == 250, "翻页不能出现重复条目"
     assert studio.btn_hist_more.winfo_manager() == "", "翻到底后按钮应收起"
     root.update()
+
+
+def test_judgment_ledger_export_and_no_clobber(studio_app, monkeypatch, tmp_path):
+    """统计台账不该覆盖刚搜出来的译文；台账要能导出 CSV。"""
+    import csv
+    import lqa_studio as L
+    from i18n import t
+
+    studio, root = studio_app
+    for i in range(3):
+        L.history.add_judgment("idx_%d" % i, "占位符", "{0} 不一致")
+
+    # 结果框里放一段「搜索结果」，点统计台账后不能被顶掉
+    studio.txt_lang.configure(state="normal")
+    studio.txt_lang.delete("1.0", "end")
+    studio.txt_lang.insert("1.0", "SEARCH_RESULT_KEEP")
+    studio.txt_lang.configure(state="disabled")
+
+    studio._show_judgment_stats()
+    root.update()
+    assert "SEARCH_RESULT_KEEP" in studio.txt_lang.get("1.0", "end")
+
+    out = tmp_path / "judgments.csv"
+    n = studio._judgment_csv(str(out))
+    assert n == 3
+    with open(out, encoding="utf-8-sig") as fh:
+        rows = list(csv.reader(fh))
+    assert rows[0][0] == "idx"
+    assert len(rows) == 4, "表头 + 3 行明细"
+    root.update()

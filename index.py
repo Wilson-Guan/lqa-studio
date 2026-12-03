@@ -321,3 +321,17 @@ def judgment_stats(limit=20):
         return rows, total
     except Exception:
         return [], 0
+
+
+def judgment_rows(limit=100000):
+    """判读台账明细（最新在前），供导出 CSV。"""
+    try:
+        init()
+        con = sqlite3.connect(DB_PATH)
+        rows = con.execute(
+            "SELECT idx, issue_type, detail, created FROM judgments "
+            "ORDER BY created DESC, id DESC LIMIT ?", (max(int(limit), 0),)).fetchall()
+        con.close()
+        return rows
+    except Exception:
+        return []

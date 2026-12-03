@@ -174,3 +174,19 @@ def test_search_offset_pages_without_gaps_or_dupes(db, tmp_path):
     assert len(set(flat)) == 7, "翻页出现重复：%r" % flat
     assert flat == [r[2] for r in index.search("", limit=10)]
     assert index.search("", limit=3, offset=100) == []
+
+
+def test_judgment_rows_newest_first_and_limited(db):
+    import sqlite3
+    import time
+    for i in range(5):
+        index.add_judgment("idx_%d" % i, "占位符", "detail %d" % i)
+    # 手动错开时间，验证「最新在前」
+    con = sqlite3.connect(index.DB_PATH)
+    for i in range(5):
+        con.execute("UPDATE judgments SET created=? WHERE idx=?", (time.time() - i, "idx_%d" % i))
+    con.commit()
+    con.close()
+    rows = index.judgment_rows()
+    assert [r[0] for r in rows] == ["idx_0", "idx_1", "idx_2", "idx_3", "idx_4"]
+    assert len(index.judgment_rows(limit=2)) == 2
