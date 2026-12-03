@@ -522,3 +522,22 @@ def test_parse_date_range():
     assert parse_date_range("2026-12-05", "2026-12-03")[2] == "reversed"
     # 时间戳确实是当天零点（本地时区）
     assert t0 == time.mktime(time.strptime("2026-12-03", "%Y-%m-%d"))
+
+
+def test_clamp_scale_to_screen():
+    """缩放档位不能大到窗口跑出桌面：按桌面尺寸反推上限。"""
+    from utils import clamp_scale_to_screen
+
+    # 1440p 桌面：250% 需要 2950x2050，必须压下来
+    f, capped = clamp_scale_to_screen(2.5, 5120, 1440)
+    assert capped and abs(f - 1.68) < 0.011, (f, capped)
+    # 1080p：150% 也放不下（高 1230 > 1020），压到约 124%
+    f2, capped2 = clamp_scale_to_screen(1.5, 1920, 1080)
+    assert capped2 and 1.2 < f2 < 1.3, f2
+    # 100% 在 1080p 上是够的，不动
+    assert clamp_scale_to_screen(1.0, 1920, 1080) == (1.0, False)
+    # 桌面尺寸未知时不压
+    assert clamp_scale_to_screen(2.5, None, None) == (2.5, False)
+    # 4K 桌面（2160 高）能容下 250%
+    f3, capped3 = clamp_scale_to_screen(2.5, 3840, 2160)
+    assert not capped3 and f3 == 2.5

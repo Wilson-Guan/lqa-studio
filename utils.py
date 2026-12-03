@@ -23,7 +23,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.108"
+APP_VER = "1.8.109"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -527,6 +527,36 @@ def ui_scale_factor(choice):
         return max(0.75, min(2.5, float(choice)))
     except Exception:
         return 1.0
+
+
+# 100% 缩放下窗口的设计尺寸（Pro）；缩放档位要按它和桌面大小算上限
+DESIGN_W, DESIGN_H = 1180, 820
+
+
+def clamp_scale_to_screen(factor, screen_w=None, screen_h=None,
+                          design=(DESIGN_W, DESIGN_H), margin=(20, 60)):
+    """把缩放倍数压到桌面装得下的最大值。
+
+    250% 时窗口需要 2950x2050，而笔记本/1440p 桌面只有 1920x1080 ——
+    窗口下半截会在屏幕外，底部按钮点不到。这里按桌面尺寸反推上限
+    （留出标题栏与任务栏的余量），并返回是否被压过。
+    """
+    try:
+        f = float(factor)
+    except Exception:
+        return 1.0, False
+    f = max(0.75, min(3.0, f))
+    if not screen_w or not screen_h:
+        return f, False
+    try:
+        max_w = (float(screen_w) - margin[0]) / max(float(design[0]), 1.0)
+        max_h = (float(screen_h) - margin[1]) / max(float(design[1]), 1.0)
+        cap = max(0.75, min(max_w, max_h))
+    except Exception:
+        return f, False
+    if f > cap:
+        return round(cap, 2), True
+    return f, False
 
 
 def sibling_with_suffix(path, suffix):

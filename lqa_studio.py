@@ -24,7 +24,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
-                   TK_SCALING_BASE, ui_scale_factor,
+                   TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
@@ -64,6 +64,26 @@ SCALE_LABELS = {"auto": "自动（跟随系统）", "1.0": "100%",
                 "1.25": "125%", "1.5": "150%", "1.75": "175%", "2.0": "200%", "2.5": "250%"}
 SCALE_VALUES = dict((v, k) for k, v in SCALE_LABELS.items())
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
+GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
+
+
+def gal_page_size(avail, scale=1.0, thumb=GAL_THUMB[0], gap=6, more=40):
+    """一页放几张缩略图：按卡片实际宽度算，并给「更多」按钮留位。
+
+    以前固定按 72+6 与 46 预留，界面缩放后缩略图与按钮都变宽，预算偏大，
+    行尾的「更多」会被挤出卡片右边缘（实测 168% 时只剩半个字）。
+    """
+    try:
+        avail = float(avail)
+        scale = max(0.75, min(3.0, float(scale)))
+    except Exception:
+        return 12
+    if avail < 300:
+        return 12
+    per = max(24, int(thumb * scale) + gap)
+    reserve = int((more + 6) * scale)
+    n = max(3, int((avail - reserve) // per))
+    return min(n, 24)
 
 
 # --------------------------------------------------------------------------- 主应用
@@ -160,6 +180,11 @@ class Studio:
             self.root.after(600, self._warn_repaired_settings)
         if getattr(self, "_out_root_error", ""):
             self.root.after(900, self._warn_out_root)
+        capped = getattr(self.root, "_ui_scale_capped", None)
+        if capped:
+            eff = int(round(capped[1] * 100))
+            self.root.after(1200, lambda: self.toast.show(
+                t("msg_scale_capped") % eff, "warn"))
 
     # ---------- 目录 ----------
     def _dirs(self):
@@ -214,7 +239,17 @@ class Studio:
         S = T.scale
         self.root.geometry("%dx%d" % (int(1180 * S), int(820 * S)) if not self.is_lite
                            else "%dx%d" % (int(1000 * S), int(700 * S)))
-        self.root.minsize(int(1000 * S), int((700 if not self.is_lite else 660) * S))
+        # 最小尺寸也要夹到桌面内：250% 时 1000*2.5=2500 宽、700*2.5=1750 高，
+        # 在 1440p 屏上这个最小值比屏幕还高，WM 会无视后面的 geometry 限制，
+        # 窗口下半截永远在屏幕外。
+        min_w, min_h = int(1000 * S), int((700 if not self.is_lite else 660) * S)
+        try:
+            _vx, _vy, vw, vh = virtual_screen()
+            if vw > 100 and vh > 100:
+                min_w, min_h = min(min_w, vw - 20), min(min_h, vh - 60)
+        except Exception:
+            pass
+        self.root.minsize(max(min_w, 320), max(min_h, 240))
         self.root.configure(bg=T.bg)
 
         body = tk.Frame(self.root, bg=T.bg)
@@ -3193,13 +3228,15 @@ class Studio:
         for p in self._gal_paths:
             # 缩略图缓存：2K 截图解码一次约 0.13s，12 张就是 1.6s；
             # 每次截图都重解一遍会让连拍明显卡顿
-            key = (p, mt.get(p, 0))     # 时间取上面扫到的那份，别再 stat 一次
+            # 时间取上面扫到的那份，别再 stat 一次；尺寸进 key，换缩放要重解
+            key = (p, mt.get(p, 0), int(72 * T.scale))
             tkimg = cache.get(key)
             new_cache[key] = tkimg
             try:
                 if tkimg is None:
                     im = Image.open(p)
-                    im.thumbnail((72, 40))
+                    S = T.scale
+                    im.thumbnail((max(48, int(72 * S)), max(27, int(40 * S))))
                     tkimg = ImageTk.PhotoImage(im)
                     new_cache[key] = tkimg
                 self._gal_thumbs.append(tkimg)
@@ -3213,21 +3250,16 @@ class Studio:
                 continue
         if len(self._gal_all) > limit:
             Button(self.gal_frame, t("btn_more"), "ghost", self._more_gallery,
-                   width=40, height=40).pack(side="left", padx=3)
+                   width=40, height=int(40 * T.scale)).pack(side="left", padx=3)
         self._thumb_cache = new_cache
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
 
     def _gal_page_size(self):
-        """每页缩略图数：按卡片实际宽度算，留出「更多」按钮的位置。"""
+        """每页缩略图数：按卡片实际宽度与当前界面缩放算，留出「更多」按钮的位置。"""
         try:
-            avail = self.gal_frame.winfo_width()
-            if not avail or avail < 300:
-                # 窗口还没布局完（首次加载常见）：先用默认值，布局完成后的刷新会修正
-                return 12
-            per = 72 + 6  # 缩略图 + padding
-            n = max(3, int((avail - 46) // per))
-            return min(n, 24)
+            # 窗口还没布局完（首次加载常见）：先用默认值，布局完成后的刷新会修正
+            return gal_page_size(self.gal_frame.winfo_width(), T.scale)
         except Exception:
             return 12
 
@@ -5279,11 +5311,25 @@ def apply_ui_scale(root, choice):
     同时把倍数交给 T.scale：控件尺寸（按钮/卡片/开关/导航）是写死的像素，
     跟着一起缩才能保证字大了不会顶出背景；窗口尺寸在 _build / __init__ 里
     也按它放大。
+
+    缩放档位超过桌面能容纳的上限时按上限生效（记在 root._ui_scale_capped，
+    界面起来后提示一次）：250% 需要 2950x2050 的窗口，1440p 桌面放不下，
+    硬用会让窗口下半截跑到屏幕外、底部按钮点不到。
     """
     factor = ui_scale_factor(choice)
+    capped = False
+    try:
+        _vx, _vy, vw, vh = virtual_screen()
+        factor, capped = clamp_scale_to_screen(factor, vw, vh)
+    except Exception:
+        pass
     T.set_scale(factor)
     try:
         root.tk.call("tk", "scaling", TK_SCALING_BASE * factor)
+    except Exception:
+        pass
+    try:
+        root._ui_scale_capped = (choice, factor) if capped else None
     except Exception:
         pass
     return factor

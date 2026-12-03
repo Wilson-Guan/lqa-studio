@@ -2057,3 +2057,40 @@ def test_audio_page_switches_and_history_combo_visible(monkeypatch):
         assert w.winfo_rootx() + w.winfo_width() <= rx + rw + 1, "%s 伸出窗口右侧" % name
         assert w.winfo_rooty() + w.winfo_height() <= ry + rh + 1, "%s 伸出窗口底部" % name
     root.destroy()
+
+
+def test_ui_scale_capped_to_screen(monkeypatch):
+    """缩放档位大于桌面容量时按上限生效，并记下来给界面提示。"""
+    import tkinter as tk
+    import lqa_studio as L
+    from theme import T
+
+    monkeypatch.setattr(L, "virtual_screen", lambda: (0, 0, 1920, 1080))
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    try:
+        L.apply_ui_scale(root, "2.5")
+        assert T.scale < 2.5, "1080p 放不下 250%%（需要 2950x2050），必须压下来"
+        assert root._ui_scale_capped, "压过之后要记下来，启动时提示用户"
+        assert abs(T.scale - 1.24) < 0.03, T.scale
+    finally:
+        T.set_scale(1.0)
+        root.destroy()
+
+
+def test_gal_page_size_accounts_for_ui_scale():
+    """画廊每页张数要按缩放算，否则行尾「更多」被挤出卡片。"""
+    import lqa_studio as L
+
+    # 100%：1200px 能放 (1200-46)//78 = 14 张
+    assert L.gal_page_size(1200, 1.0) == 14
+    # 168%：缩略图 121px、按钮 77px，只能放 (1200-77)//127 = 8 张
+    assert L.gal_page_size(1200, 1.68) == 8
+    # 太小/未知宽度时给默认值，不要算出 0 张
+    assert L.gal_page_size(100, 2.0) == 12
+    assert L.gal_page_size(0, 1.0) == 12
+    # 上限 24
+    assert L.gal_page_size(100000, 1.0) == 24
