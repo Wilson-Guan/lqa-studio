@@ -6,6 +6,7 @@ DARK = {
     "surface3": "#232D3A", "border": "#1F2836", "text": "#E7ECF4",
     "dim": "#8C97A9", "dim2": "#5D6878", "accent": "#5B9BFF",
     "accent_soft": "#17233A", "green": "#3BD599", "red": "#FF6B75", "amber": "#F7B32B",
+    "shadow": "#05070B",
 }
 
 LIGHT = {
@@ -13,6 +14,7 @@ LIGHT = {
     "surface3": "#E2E7EF", "border": "#D8DEE8", "text": "#1A2230",
     "dim": "#5A6578", "dim2": "#8A94A6", "accent": "#3B82F6",
     "accent_soft": "#E3EDFC", "green": "#16A36A", "red": "#E5484D", "amber": "#D97706",
+    "shadow": "#CCD3DE",
 }
 
 
@@ -39,6 +41,7 @@ class T:
     green = DARK["green"]
     red = DARK["red"]
     amber = DARK["amber"]
+    shadow = DARK["shadow"]
 
     @classmethod
     def set_scale(cls, factor):
