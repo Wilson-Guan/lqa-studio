@@ -355,7 +355,8 @@ class Progress(tk.Canvas):
 class Card(tk.Canvas):
     """圆角卡片：Canvas 自绘圆角背景，内容 Frame 叠在上面。"""
 
-    def __init__(self, master, title=None, hint=None, padding=16, radius=12):
+    def __init__(self, master, title=None, hint=None, padding=16, radius=12,
+                 header_gap=12):
         S = T.scale
         padding = int(round(padding * S))
         radius = max(2, int(round(radius * S)))
@@ -371,7 +372,7 @@ class Card(tk.Canvas):
         self.bind("<Configure>", self._sync_outer)
         if title:
             head = tk.Frame(self.inner, bg=T.surface)
-            head.pack(fill="x", pady=(0, 12))
+            head.pack(fill="x", pady=(0, int(round(header_gap * S))))
             bar = tk.Canvas(head, width=4, height=16, bg=T.surface, highlightthickness=0)
             bar.pack(side="left", padx=(0, 8))
             bar.create_rectangle(0, 2, 3, 14, fill=T.accent, outline="")

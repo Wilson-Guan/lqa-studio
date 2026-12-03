@@ -1165,7 +1165,8 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["lang"] = p
 
-        c1 = Card(p, t("card_search_lang"), t("hint_search_lang"))
+        c1 = Card(p, t("card_search_lang"), t("hint_search_lang"),
+                  padding=6, header_gap=6)
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -1182,7 +1183,7 @@ class Studio:
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88,
                icon=I_SEARCH).pack(side="left")
         info_row = tk.Frame(c1.inner, bg=T.surface)
-        info_row.pack(fill="x", pady=(8, 0))
+        info_row.pack(fill="x", pady=(3, 0))
         # width=1：提示文字再长也不能把「加载更多」挤出卡片
         self.lb_lang_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
                                      font=(T.f_ui, T.fs_caption), anchor="w", width=1)
@@ -1194,7 +1195,7 @@ class Studio:
         # 没有语言包库时这一页完全不能用：把路径和选择入口放在这里，
         # 不用再去设置页找（设置页那份仍然保留）
         dbrow = tk.Frame(c1.inner, bg=T.surface)
-        dbrow.pack(fill="x", pady=(6, 0))
+        dbrow.pack(fill="x", pady=(1, 0))
         tk.Label(dbrow, text=t("label_langpack"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.lb_langdb_lang = tk.Label(dbrow, text="", bg=T.surface, fg=T.dim2,
@@ -1204,8 +1205,9 @@ class Studio:
                width=76, height=24).pack(side="right")
         self._refresh_langdb_labels()
 
-        c1b = Card(p, t("card_quotes_check"), t("hint_quotes_check"))
-        c1b.pack(fill="x", pady=(10, 0))
+        c1b = Card(p, t("card_quotes_check"), t("hint_quotes_check"),
+                   padding=6, header_gap=6)
+        c1b.pack(fill="x", pady=(4, 0))
         r = tk.Frame(c1b.inner, bg=T.surface)
         r.pack(fill="x")
         self.var_qpath = tk.StringVar()
@@ -1227,13 +1229,14 @@ class Studio:
                icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(r, t("btn_export_scan"), "ghost", self._export_quotes_csv, width=76).pack(side="left", padx=(8, 0))
 
-        c1c = Card(p, t("card_term_check"), t("hint_term_check"))
-        c1c.pack(fill="x", pady=(10, 0))
+        c1c = Card(p, t("card_term_check"), t("hint_term_check"),
+                   padding=6, header_gap=6)
+        c1c.pack(fill="x", pady=(4, 0))
         r2 = tk.Frame(c1c.inner, bg=T.surface)
         r2.pack(fill="x")
         # width=1：Text 默认请求 80 字符宽（约 570px），会把按钮挤到卡片外
         self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat", width=1,
-                                font=(T.f_ui, T.fs_label), height=3, padx=6, pady=4)
+                                font=(T.f_ui, T.fs_label), height=2, padx=6, pady=4)
         self.txt_term.pack(side="left", fill="x", expand=True)
         Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=108,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
@@ -1241,13 +1244,17 @@ class Studio:
 
         # 批量动作单独一行：和粘贴框挤一行时，最小窗口下「刷新术语」「导出 CSV」会被裁掉
         r2b = tk.Frame(c1c.inner, bg=T.surface)
-        r2b.pack(fill="x", pady=(8, 0))
+        r2b.pack(fill="x", pady=(3, 0))
         Button(r2b, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="right")
         Button(r2b, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="right", padx=(8, 0))
         Button(r2b, t("btn_export_scan"), "ghost", self._export_term_csv, width=70).pack(side="right", padx=(8, 0))
+        self.lb_local_terms = tk.Label(r2b, text="", bg=T.surface, fg=T.dim2,
+                                       font=(T.f_ui, T.fs_caption), cursor="hand2")
+        self.lb_local_terms.pack(side="left", padx=6)
+        self.lb_local_terms.bind("<Button-1>", lambda e: self._manage_local_terms())
 
         r3 = tk.Frame(c1c.inner, bg=T.surface)
-        r3.pack(fill="x", pady=(8, 0))
+        r3.pack(fill="x", pady=(3, 0))
         tk.Label(r3, text=t("label_local_term"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.var_lt_zh = tk.StringVar()
         tk.Entry(r3, textvariable=self.var_lt_zh, width=16, bg=T.surface2, fg=T.text,
@@ -1260,16 +1267,11 @@ class Studio:
         Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=96, height=28).pack(side="left", padx=6)
-        # 计数本身就是入口：点开可查看/删除单条（「清空」是唯一的管理手段时，
-        # 一条加错的术语只能把整表清掉）
-        self.lb_local_terms = tk.Label(r3, text="", bg=T.surface, fg=T.dim2,
-                                       font=(T.f_ui, T.fs_caption), cursor="hand2")
-        self.lb_local_terms.pack(side="left", padx=6)
-        self.lb_local_terms.bind("<Button-1>", lambda e: self._manage_local_terms())
         self._refresh_local_terms()
 
-        c2 = Card(p, t("card_result"), t("hint_dbl_click"))
-        c2.pack(fill="both", expand=True, pady=10)
+        c2 = Card(p, t("card_result"), t("hint_dbl_click"),
+                  padding=6, header_gap=6)
+        c2.pack(fill="both", expand=True, pady=4)
         # 底部按钮行先钉住，结果框再吃剩下的高度：最小窗口里结果卡只有
         # 一百多像素，反过来 pack 会让按钮行被裁到窗口外。
         foot = tk.Frame(c2.inner, bg=T.surface)
@@ -1287,11 +1289,34 @@ class Studio:
 
         # height=1：Text 默认请求 24 行，最小窗口下结果卡会被顶出窗口底部；
         # 让它只请求一行、由 fill/expand 吃满剩余空间
-        self.txt_lang = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
-                                font=(T.f_num, 9), padx=12, pady=10, wrap="word")
-        self.txt_lang.pack(fill="both", expand=True)
+        self.lang_result_host = tk.Frame(c2.inner, bg=T.surface2,
+                                         highlightbackground=T.border, highlightthickness=1)
+        self.lang_result_host.pack(fill="both", expand=True)
+        self.txt_lang = tk.Text(self.lang_result_host, bg=T.surface2, fg=T.text, bd=0,
+                                relief="flat", height=1,
+                                font=(T.f_num, T.fs_label), padx=12, pady=10, wrap="word",
+                                spacing1=max(2, int(round(2 * T.scale))),
+                                spacing3=max(2, int(round(2 * T.scale))),
+                                selectbackground=T.accent_soft, selectforeground=T.text,
+                                inactiveselectbackground=T.accent_soft, highlightthickness=0)
+        self.txt_lang.pack(side="left", fill="both", expand=True)
+        self.lang_scroll = ThinScroll(self.lang_result_host, self.txt_lang, bg=T.surface2)
+        self.lang_scroll.pack(side="right", fill="y", padx=(0, 4), pady=4)
+        self.txt_lang.tag_configure("result_row_even", background=T.surface3)
+        self.txt_lang.tag_configure("result_row_odd", background=T.surface2)
+        self.txt_lang.tag_configure("result_row_hover", background=T.accent_soft)
+        self.txt_lang.tag_raise("sel")
+        self._lang_hover_line = None
         self.txt_lang.configure(state="disabled")
         self._placeholder(self.txt_lang, t("ph_lang"))
+        self.lang_empty_overlay, self.lb_lang_empty = self._create_list_empty_state(
+            self.lang_result_host, I_SEARCH, t("ph_lang"))
+        # 以相对尺寸覆盖结果区，窗口缩放时空状态仍在内容区正中。
+        self.lang_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.txt_lang.bind("<Motion>", self._lang_row_hover, add="+")
+        self.txt_lang.bind("<Leave>", self._lang_row_leave, add="+")
+        self._lang_empty_message = t("ph_lang")
+        self.lang_result_host.bind("<Configure>", self._lang_empty_resize, add="+")
         # 最小窗口里结果框只有 4 行：双击放大到独立窗口读全文
         self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
         self.txt_lang.bind("<Control-Return>", self._enlarge_lang)
@@ -1345,9 +1370,12 @@ class Studio:
         self.txt_lang._ph = False
         if not rows:
             self.txt_lang.insert("end", t("msg_lang_no_hit") % q)
+            self._set_lang_empty_state(t("msg_lang_no_hit") % q)
         else:
             self.txt_lang.insert("end", self._lang_lines(rows))
+            self._set_lang_empty_state()
         self.txt_lang.configure(state="disabled", fg=T.text)
+        self._style_lang_result_rows()
         self._lang_info()
 
     def _lang_page(self, offset, limit=200):
@@ -1361,6 +1389,130 @@ class Studio:
             return con.execute(sql, list(args) + [limit, offset]).fetchall()
         finally:
             con.close()
+
+    def _create_list_empty_state(self, parent, icon, message):
+        overlay = tk.Frame(parent, bg=T.surface2)
+        content = tk.Frame(overlay, bg=T.surface2)
+        content.pack(expand=True, padx=int(24 * T.scale), pady=int(16 * T.scale))
+        tk.Label(content, text=icon, bg=T.surface3, fg=T.accent,
+                 font=(T.f_icon, T.fs_heading), padx=int(10 * T.scale),
+                 pady=int(7 * T.scale)).pack(pady=(0, int(8 * T.scale)))
+        label = tk.Label(content, text=message, bg=T.surface2, fg=T.dim2,
+                         font=(T.f_ui, T.fs_body), justify="center", wraplength=0)
+        label.pack(fill="x")
+        overlay.bind(
+            "<Configure>",
+            lambda e: label.configure(
+                wraplength=max(int(120 * T.scale), e.width - int(48 * T.scale))),
+            add="+",
+        )
+        return overlay, label
+
+    def _set_lang_empty_state(self, message=None):
+        if not hasattr(self, "lang_empty_overlay"):
+            return
+        if message:
+            self._lang_empty_message = message
+            self.lb_lang_empty.configure(text=message)
+            self.lang_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        else:
+            self._lang_empty_message = ""
+            self.lang_empty_overlay.place_forget()
+
+    def _lang_empty_resize(self, event):
+        if not getattr(self, "_lang_empty_message", ""):
+            return
+        self.lb_lang_empty.configure(
+            wraplength=max(int(120 * T.scale), event.width - int(48 * T.scale)))
+
+    def _style_lang_result_rows(self, start_line=1):
+        if not hasattr(self, "txt_lang"):
+            return
+        start_line = max(1, int(start_line))
+        if self._lang_hover_line is not None:
+            old_line = self._lang_hover_line
+            self.txt_lang.tag_remove("result_row_hover", "%d.0" % old_line,
+                                     "%d.end+1c" % old_line)
+            self._lang_hover_line = None
+        for tag in ("result_row_even", "result_row_odd", "result_row_hover"):
+            self.txt_lang.tag_remove(tag, "%d.0" % start_line, "end")
+        if self._lang_empty_message:
+            return
+        try:
+            line_count = int(self.txt_lang.index("end-1c").split(".")[0])
+        except Exception:
+            return
+        for line in range(start_line, line_count + 1):
+            if not self.txt_lang.get("%d.0" % line, "%d.end" % line).strip():
+                continue
+            tag = "result_row_even" if line % 2 else "result_row_odd"
+            self.txt_lang.tag_add(tag, "%d.0" % line, "%d.end+1c" % line)
+        self.txt_lang.tag_raise("sel")
+
+    def _lang_row_hover(self, event):
+        if self._lang_empty_message:
+            return
+        try:
+            line = int(self.txt_lang.index("@%d,%d" % (event.x, event.y)).split(".")[0])
+            if not self.txt_lang.get("%d.0" % line, "%d.end" % line).strip():
+                line = None
+        except Exception:
+            line = None
+        if line == self._lang_hover_line:
+            return
+        if self._lang_hover_line is not None:
+            old_line = self._lang_hover_line
+            self.txt_lang.tag_remove("result_row_hover", "%d.0" % old_line,
+                                     "%d.end+1c" % old_line)
+        self._lang_hover_line = line
+        if line is not None:
+            self.txt_lang.tag_add("result_row_hover", "%d.0" % line, "%d.end+1c" % line)
+        self.txt_lang.tag_raise("sel")
+
+    def _lang_row_leave(self, _event=None):
+        if not hasattr(self, "txt_lang"):
+            return
+        old_line = self._lang_hover_line
+        self._lang_hover_line = None
+        if old_line is not None:
+            self.txt_lang.tag_remove("result_row_hover", "%d.0" % old_line,
+                                     "%d.end+1c" % old_line)
+
+    def _style_hist_rows(self):
+        selected = set(self.lb_hist.curselection())
+        for index in range(self.lb_hist.size()):
+            if index in selected:
+                background = T.accent_soft
+            elif index == self._hist_hover_row:
+                background = T.surface3
+            else:
+                background = T.surface2 if index % 2 == 0 else T.surface3
+            self.lb_hist.itemconfigure(index, background=background, foreground=T.text)
+
+    def _hist_row_hover(self, event):
+        index = self.lb_hist.nearest(event.y)
+        box = self.lb_hist.bbox(index) if 0 <= index < self.lb_hist.size() else None
+        if not box or not box[1] <= event.y < box[1] + box[3]:
+            index = None
+        if index == self._hist_hover_row:
+            return
+        self._hist_hover_row = index
+        self._style_hist_rows()
+
+    def _hist_row_leave(self, _event=None):
+        if self._hist_hover_row is None:
+            return
+        self._hist_hover_row = None
+        self._style_hist_rows()
+
+    def _update_hist_empty_state(self):
+        if not hasattr(self, "hist_empty_overlay"):
+            return
+        if self.lb_hist.size():
+            self.hist_empty_overlay.place_forget()
+        else:
+            self.lb_hist_empty.configure(text=t("hist_match_count") % 0)
+            self.hist_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
 
     def _lang_lines(self, rows):
         words = getattr(self, "_lang_words", [])
@@ -1393,9 +1545,12 @@ class Studio:
             return
         self._lang_rows = list(getattr(self, "_lang_rows", [])) + rows
         self._lang_off = len(self._lang_rows)
+        start_line = int(self.txt_lang.index("end-1c").split(".")[0])
         self.txt_lang.configure(state="normal")
-        self.txt_lang.insert("end", "\n" + self._lang_lines(rows))
+        self.txt_lang.insert("end", self._lang_lines(rows))
         self.txt_lang.configure(state="disabled", fg=T.text)
+        self._set_lang_empty_state()
+        self._style_lang_result_rows(start_line)
         self._lang_info()
 
     def _do_term_check(self):
@@ -2150,16 +2305,26 @@ class Studio:
         Button(arow, t("btn_preview"), "ghost", self._preview_hist, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
-        self.lb_hist = tk.Listbox(c2.inner, bg=T.surface2, fg=T.text, bd=0,
-                                  relief="flat", font=(T.f_num, 9),
-                                  selectbackground=T.accent, selectforeground="#08101E",
-                                  activestyle="none", highlightthickness=0)
+        self.hist_list_host = tk.Frame(c2.inner, bg=T.surface2,
+                                       highlightbackground=T.border, highlightthickness=1)
+        self.hist_list_host.pack(side="left", fill="both", expand=True)
+        self.lb_hist = tk.Listbox(self.hist_list_host, bg=T.surface2, fg=T.text, bd=0,
+                                  relief="flat", font=(T.f_ui, T.fs_body),
+                                  selectbackground=T.accent_soft, selectforeground=T.text,
+                                  activestyle="none", selectborderwidth=0,
+                                  exportselection=False, highlightthickness=0)
         self.lb_hist.pack(side="left", fill="both", expand=True)
-        ThinScroll(c2.inner, self.lb_hist).pack(side="right", fill="y", padx=(6, 0))
+        self.hist_scroll = ThinScroll(self.hist_list_host, self.lb_hist, bg=T.surface2)
+        self.hist_scroll.pack(side="right", fill="y", padx=(2, 4), pady=4)
+        self.hist_empty_overlay, self.lb_hist_empty = self._create_list_empty_state(
+            self.hist_list_host, I_HISTORY, t("hist_match_count") % 0)
+        self._hist_hover_row = None
         self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
         self.lb_hist.bind("<Return>", self._open_hist_selected)
         self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
         self.lb_hist.bind("<Button-3>", self._hist_menu)
+        self.lb_hist.bind("<Motion>", self._hist_row_hover, add="+")
+        self.lb_hist.bind("<Leave>", self._hist_row_leave, add="+")
 
         self._hist_paths = []
         self._hist_texts = []
@@ -2252,6 +2417,7 @@ class Studio:
         return self._hist_paths[idx]
 
     def _hist_sel_changed(self, _=None):
+        self._style_hist_rows()
         path = self._hist_selected_path(quiet=True)
         if not path:
             self.lb_hist_sel.configure(text="")
@@ -2312,10 +2478,11 @@ class Studio:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
             klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(rkind, rkind)
             gone = "" if os.path.exists(path) else "  " + t("hist_missing")
-            self.lb_hist.insert("end", "%s  %s  %s  %s%s" %
+            self.lb_hist.insert("end", "%s  %s   ·   %s   ·   %s%s" %
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
             self._hist_texts.append(text or "")
+        self._style_hist_rows()
 
     def _hist_info(self, total):
         shown = len(self._hist_paths)
@@ -2367,7 +2534,10 @@ class Studio:
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         self._hist_texts = []
+        self._hist_hover_row = None
         self._hist_append(rows)
+        self._style_hist_rows()
+        self._update_hist_empty_state()
         self._hist_info(self._hist_total)
         if missing_only:
             self.btn_hist_more.pack_forget()
@@ -2384,6 +2554,8 @@ class Studio:
         rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order,
                               len(self._hist_paths))
         self._hist_append(rows)
+        self._style_hist_rows()
+        self._update_hist_empty_state()
         self._hist_info(getattr(self, "_hist_total", len(self._hist_paths)))
 
     def _hist_menu_items(self, path, has_text=False):
@@ -3571,15 +3743,24 @@ class Studio:
                 self._shot_empty_hint, width=max(1, event.width - int(48 * s)))
 
     def _append(self, w, text):
+        start_line = 1
         if getattr(w, "_ph", False):
             w.configure(state="normal")
             w.delete("1.0", "end")
             w.configure(fg=T.text)
             w._ph = False
+        elif w is getattr(self, "txt_lang", None):
+            try:
+                start_line = int(w.index("end-1c").split(".")[0])
+            except Exception:
+                start_line = 1
         w.configure(state="normal")
         w.insert("end", text + "\n")
         w.see("end")
         w.configure(state="disabled")
+        if w is getattr(self, "txt_lang", None):
+            self._set_lang_empty_state()
+            self._style_lang_result_rows(start_line)
 
     def _copy_widget(self, w):
         text = w.get("1.0", "end").strip()
