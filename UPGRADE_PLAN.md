@@ -145,6 +145,11 @@
 - 效果：浅色主题下「区域截图 / 延时截图 / 截取窗口 / 刷新」这类次级按钮从近黑实底变为浅色描边，与卡片不再抢层次；深色主题同时修好了切主题后自绘按钮颜色不更新的老问题。
 - 验证：分线自测 1000×700 客户区、Pro/Lite、明暗、中英日韩各一张对比图（`visual-evidence/card-button-hierarchy/`）；本地全量 **209 passed, 1 skipped**；本次合入仅 2 文件 37 行。
 
+## 最近一次升级（2026-12-04 10:10）
+- 主题：诊断包 meta 补排查要点。同事报「插不进飞书/语言包搜不到/监听没反应」时，之前要先来回问配置；meta.txt 只有 app/模式/平台。
+- 改法：meta 增加 `repo=`（更新源）、`langpack=yes/no`（库是否存在）、`watch=on/off`、`out_root=ok/missing`；不含路径与凭证（路径在已打码的 settings.json 里）。
+- 验证：新增 1 个用例——造 zip 后读 meta.txt，含 repo/`langpack=yes`/`out_root=ok`/`watch=off`；全量 **221 passed / 1 skipped**（614.2s，机器仍在跑并发构建）。
+
 ## 最近一次升级（2026-12-04 09:00）
 - 主题：定位并处理历史分页那条偶发用例的真因。加上诊断输出后终于抓到一次：第 193 条 `index.add()` 返回 `OperationalError: attempt to write a readonly database`——不是丢逻辑，而是 Windows 上杀软/同步盘瞬时刻把库文件标成只读（或替换了下层文件）。
 - 改法：`_write_with_retry` 把 `readonly`/`busy` 也当 transient（与 `locked` 一起退避重试），并且重试前把 `_READY_PATH` 清掉，让 `init()` 重新确认库文件/表还在（文件被换掉时能自愈重建）；彻底失败仍返回 False 并带原因。

@@ -3416,3 +3416,32 @@ def test_settings_labels_fit_all_languages(studio_app):
     i18n.set_lang("zh")
     assert not bad, bad[:6]
     root.update()
+
+
+def test_diagnostics_meta_has_support_facts(studio_app, tmp_path, monkeypatch):
+    """诊断包 meta 要带上更新源与关键配置状态，省得来回问。"""
+    import zipfile
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    db.write_bytes(b"")
+    out = tmp_path / "caps"
+    out.mkdir()
+    studio.st["langpack_db"] = str(db)
+    studio.st["out_root"] = str(out)
+    studio.st["watch_enabled"] = False
+
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+    zip_path = tmp_path / "d.zip"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(zip_path))
+    monkeypatch.setattr(L, "self_check_report", lambda st: ["ok"])
+    monkeypatch.setattr(studio, "_deps", lambda: [])
+    studio._export_diagnostics()
+    with zipfile.ZipFile(str(zip_path)) as z:
+        meta = z.read("meta.txt").decode("utf-8")
+    assert "repo=" in meta and "lqa-studio" in meta
+    assert "langpack=yes" in meta
+    assert "out_root=ok" in meta
+    assert "watch=off" in meta
+    root.update()

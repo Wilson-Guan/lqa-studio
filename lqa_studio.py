@@ -3005,11 +3005,16 @@ class Studio:
                     z.writestr("history_recent.txt", "\n".join(lines))
                 except Exception:
                     pass
+                lang_db = self.st.get("langpack_db", "")
                 z.writestr("meta.txt", "\n".join([
                     "app=%s v%s" % (APP_NAME, APP_VER),
+                    "repo=%s" % utils_mod.DEFAULT_UPDATE_REPO,
                     "mode=%s" % ("lite" if self.is_lite else "pro"),
                     "python=%s" % sys.version.split()[0],
                     "platform=%s" % sys.platform,
+                    "langpack=%s" % ("yes" if lang_db and os.path.exists(lang_db) else "no"),
+                    "watch=%s" % ("on" if self.st.get("watch_enabled") else "off"),
+                    "out_root=%s" % ("ok" if os.path.isdir(self.st.get("out_root", "")) else "missing"),
                     "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
                 ]))
             self.toast.show(t("msg_diag_done") % os.path.basename(path), "ok")
