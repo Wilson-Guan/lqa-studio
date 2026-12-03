@@ -538,6 +538,7 @@ class Studio:
             self._placeholder(self.txt_ocr, t("ph_ocr"))
             # 3 行高的结果框读整屏 OCR 不现实：双击放大到独立窗口
             self.txt_ocr.bind("<Double-Button-1>", self._enlarge_ocr)
+            self.txt_ocr.bind("<Control-Return>", self._enlarge_ocr)
 
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(fill="x", pady=(10, 0))
@@ -1196,6 +1197,7 @@ class Studio:
         self._placeholder(self.txt_lang, t("ph_lang"))
         # 最小窗口里结果框只有 4 行：双击放大到独立窗口读全文
         self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
+        self.txt_lang.bind("<Control-Return>", self._enlarge_lang)
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()

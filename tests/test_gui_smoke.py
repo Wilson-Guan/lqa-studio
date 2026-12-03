@@ -2452,3 +2452,14 @@ def test_no_untranslated_chinese_in_english_ui(studio_app):
     assert not offenders, "英文界面残留中文：%r" % offenders[:5]
     set_lang("zh")
     root.update()
+
+
+def test_ctrl_enter_opens_big_text_windows(studio_app):
+    """Ctrl+Enter 与双击等效：结果框都能打开大窗（键盘用户没有鼠标）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    if not studio.is_lite:
+        assert studio.txt_ocr.bind("<Control-Return>"), "OCR 结果框应有 Ctrl+Enter"
+    assert studio.txt_lang.bind("<Control-Return>"), "语言包结果框应有 Ctrl+Enter"
+    root.update()
