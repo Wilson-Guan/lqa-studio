@@ -153,3 +153,25 @@ def test_no_unused_i18n_keys():
             continue
         dead.append(key)
     assert not dead, "这些 i18n 键已无人使用：%r" % dead[:8]
+
+
+def test_no_unused_tr_translations():
+    """`EN_BY_ZH`（tr 的历史中文文案表）也不许留死条目。"""
+    root = os.path.dirname(ROOT)
+    src = []
+    for base, dirs, files in os.walk(root):
+        if any(part in base for part in (".git", "dist", "build", "__pycache__",
+                                         ".pytest_cache", "captures")):
+            continue
+        for fn in files:
+            if fn.endswith(".py") and fn != "i18n.py":
+                try:
+                    with io.open(os.path.join(base, fn), encoding="utf-8",
+                                 errors="ignore") as fh:
+                        src.append(fh.read())
+                except Exception:
+                    pass
+    blob = "".join(src)
+    dead = [zh for zh in i18n.EN_BY_ZH
+            if ('"%s"' % zh) not in blob and ("'%s'" % zh) not in blob]
+    assert not dead, "这些 tr 译文已无人使用：%r" % dead[:5]
