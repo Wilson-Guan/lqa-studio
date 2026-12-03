@@ -6027,7 +6027,14 @@ def main():
     _st = load_settings()
     if "--self-check" in sys.argv or "--print-check" in sys.argv:
         # 无界面自检：同事机器上「把这几行发我」比截图快
-        print(chr(10).join(self_check_report(_st)))
+        rep = chr(10).join(self_check_report(_st))
+        try:
+            print(rep)
+        except UnicodeEncodeError:
+            # 英文/其他区域的控制台编码（cp1252 等）打不出中文：降级替换，
+            # 不能因为「打印不出来」让自检命令直接以退出码 1 结束
+            enc = sys.stdout.encoding or "utf-8"
+            print(rep.encode(enc, "replace").decode(enc, "replace"))
         return
     if "--lite" in sys.argv:
         # 只影响本次运行，不写设置（否则跑一次 --lite 就永久变 Lite）

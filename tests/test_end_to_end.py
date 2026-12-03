@@ -213,3 +213,10 @@ def test_cli_version_and_self_check():
                          cwd=root, capture_output=True, text=True, timeout=180)
     assert chk.returncode == 0
     assert "LQA Studio" in chk.stdout and "ffmpeg" in chk.stdout
+
+    # 控制台编码打不出中文（CI 的 cp1252）时也要正常退出，不能被编码问题绊倒
+    env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    chk2 = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"), "--self-check"],
+                          cwd=root, capture_output=True, text=True, timeout=180, env=env)
+    assert chk2.returncode == 0, chk2.stderr
+    assert "LQA Studio" in chk2.stdout
