@@ -2463,3 +2463,103 @@ def test_ctrl_enter_opens_big_text_windows(studio_app):
         assert studio.txt_ocr.bind("<Control-Return>"), "OCR 结果框应有 Ctrl+Enter"
     assert studio.txt_lang.bind("<Control-Return>"), "语言包结果框应有 Ctrl+Enter"
     root.update()
+
+
+def _layout_offenders(page_frame, page):
+    """收集「子控件超出父 Frame」与「被压成 1px」的控件。"""
+    bad = []
+    for parent in [page_frame] + list(_all_desc(page_frame)):
+        if parent.winfo_class() != "Frame" or not parent.winfo_ismapped():
+            continue
+        kids = [k for k in parent.winfo_children()
+                if k.winfo_manager() in ("pack", "grid", "place")]
+        if not kids:
+            continue
+        px, pw = parent.winfo_rootx(), parent.winfo_width()
+        py, ph = parent.winfo_rooty(), parent.winfo_height()
+        for k in kids:
+            if not k.winfo_ismapped():
+                # 页面刚重建/还没 raise 时会有一瞬间未布局，跳过
+                continue
+            # 被挤成一条缝的控件（历史/录音/转写页都出过）：宽 1px 但还有高度
+            if k.winfo_width() <= 1 and k.winfo_height() > 8:
+                bad.append((page, "squeezed", k.winfo_class(), 0))
+                continue
+            if k.winfo_width() <= 1:
+                continue
+            left = px - k.winfo_rootx()
+            right = (k.winfo_rootx() + k.winfo_width()) - (px + pw)
+            bottom = (k.winfo_rooty() + k.winfo_height()) - (py + ph)
+            if left > 2 or right > 2 or bottom > 2:
+                bad.append((page, k.winfo_class(), left, right, bottom))
+    return bad
+
+
+def test_no_control_escapes_its_container(monkeypatch):
+    """八个页面 × 中英文 × 最小窗口：不许有控件被挤出所在行/卡片。
+
+    这类问题已经出现过四次（历史页按钮掉出卡片、录音页开关被挤成 1px、
+    转写页整行操作按钮不可见、录屏页颜色下拉被推出），每次都是靠手工
+    截图发现。这里把检查固化下来。
+    """
+    import tkinter as tk
+    import lqa_studio as L
+    from i18n import set_lang
+
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    root.geometry("1000x700")
+
+    offenders = []
+    try:
+        for lang in ("zh", "en"):
+            set_lang(lang)
+            app._rebuild_ui()
+            root.geometry("1000x700")
+            for page in PAGES:
+                app.select(page)
+                root.update()
+                for _ in range(12):
+                    root.update()
+                    root.after(12)
+                offenders.extend(_layout_offenders(app.pages[page], "%s/%s" % (lang, page)))
+    finally:
+        set_lang("zh")
+    assert not offenders, "有控件被挤出容器：%r" % offenders[:6]
+    root.destroy()
+
+
+def test_layout_checker_detects_overflow():
+    """证明上面的布局检查器真的能看到溢出（避免它永远「通过」）。"""
+    import tkinter as tk
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("200x100+50+50")
+    frame = tk.Frame(root, width=100, height=40, bg="#000000")
+    frame.pack_propagate(False)
+    frame.pack()
+    # place 不会裁剪：放在 150px 处、宽 60px 的子控件一定会伸出 100px 的父容器
+    child = tk.Frame(frame, width=60, height=20, bg="#111111")
+    child.place(x=150, y=0, width=60, height=20)
+    root.update()
+    bad = _layout_offenders(frame, "probe")
+    assert bad, "检查器没发现溢出"
+    root.destroy()
