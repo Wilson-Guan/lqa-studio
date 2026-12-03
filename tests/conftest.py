@@ -27,4 +27,14 @@ def isolate_state_files(tmp_path, monkeypatch):
         monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(tmp_path / "local_terms.json"))
         monkeypatch.setattr(terminology, "LAST_LOAD_ERROR", "")
         monkeypatch.setattr(terminology, "LAST_FETCH_ERROR", "")
+
+    # 界面缩放是全局状态（T.scale），一个用例改完不能漏给下一个
+    try:
+        theme = importlib.import_module("theme")
+    except ImportError:
+        theme = None
+    if theme is not None:
+        theme.T.set_scale(1.0)
     yield
+    if theme is not None:
+        theme.T.set_scale(1.0)

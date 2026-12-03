@@ -17,6 +17,11 @@ LIGHT = {
 
 
 class T:
+    # 界面缩放倍数：tk scaling 只管字号，而按钮/卡片/开关这些尺寸是写死的
+    # 像素。150% 时字放大了、按钮没放大，文字就会顶出圆角背景、导航图标与
+    # 文字叠在一起。窗口自身按这个倍数放大，控件尺寸也乘上它。
+    scale = 1.0
+
     f_ui = "Microsoft YaHei UI"
     f_num = "Cascadia Code"
     f_icon = "Segoe MDL2 Assets"
@@ -34,6 +39,15 @@ class T:
     green = DARK["green"]
     red = DARK["red"]
     amber = DARK["amber"]
+
+    @classmethod
+    def set_scale(cls, factor):
+        try:
+            f = float(factor)
+        except Exception:
+            f = 1.0
+        cls.scale = max(0.75, min(3.0, f))
+        return cls.scale
 
     @classmethod
     def apply(cls, theme):

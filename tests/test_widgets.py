@@ -99,3 +99,29 @@ def test_button_shrinks_long_labels_instead_of_clipping():
     short = widgets.Button(root, "OK", width=106)
     assert short._fs == 10, "短标签不需要缩"
     root.destroy()
+
+
+def test_widgets_scale_with_ui_factor():
+    """界面缩放时控件尺寸跟着放大：字大了、按钮不变大，文字就会顶出背景。"""
+    import tkinter as tk
+
+    import pytest
+
+    from theme import T
+    T.apply("dark")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    try:
+        T.set_scale(1.5)
+        b = widgets.Button(root, "OK", width=100, height=36)
+        assert (b.cw, b.ch) == (150, 54), (b.cw, b.ch)
+        nav = widgets.NavItem(root, "x", "y", lambda: None)
+        assert (nav.cw, nav.ch) == (270, 60)
+        sw = widgets.Switch(root)
+        assert (sw.cw, sw.ch) == (60, 33)
+    finally:
+        T.set_scale(1.0)
+        root.destroy()

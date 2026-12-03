@@ -99,12 +99,20 @@ class Studio:
         self._dirs()
         self._build()
         try:
-            w = int(self.st.get("win_w", 1180 if not self.is_lite else 1000))
-            h = int(self.st.get("win_h", 820 if not self.is_lite else 700))
-            if not self.is_lite and h < 720:
-                h = 820   # 旧设置存了偏矮的窗口，Pro 会压没底部按钮
-            if w < 1000:
-                w = 1000
+            S = T.scale
+            w = int(int(self.st.get("win_w", 1180 if not self.is_lite else 1000)) * S)
+            h = int(int(self.st.get("win_h", 820 if not self.is_lite else 700)) * S)
+            if not self.is_lite and h < int(720 * S):
+                h = int(820 * S)   # 旧设置存了偏矮的窗口，Pro 会压没底部按钮
+            if w < int(1000 * S):
+                w = int(1000 * S)
+            # 缩放后的窗口不能超过桌面，否则会有一半在屏幕外、点不到
+            try:
+                _vx, _vy, vw, vh = virtual_screen()
+                if vw > 100 and vh > 100:
+                    w, h = min(w, vw - 20), min(h, vh - 60)
+            except Exception:
+                pass
             placed = False
             x, y = self.st.get("win_x"), self.st.get("win_y")
             if isinstance(x, int) and isinstance(y, int):
@@ -203,26 +211,29 @@ class Studio:
             self._shot_once = "--shot-once" in sys.argv
         self.root.title("%s · v%s" % (APP_NAME, APP_VER))
         # Pro 卡片多（判读按钮两行 + OCR 框 + 底部栏），680 高装不下会把底部按钮压没
-        self.root.geometry("1180x820" if not self.is_lite else "1000x700")
-        self.root.minsize(1000, 700 if not self.is_lite else 660)
+        S = T.scale
+        self.root.geometry("%dx%d" % (int(1180 * S), int(820 * S)) if not self.is_lite
+                           else "%dx%d" % (int(1000 * S), int(700 * S)))
+        self.root.minsize(int(1000 * S), int((700 if not self.is_lite else 660) * S))
         self.root.configure(bg=T.bg)
 
         body = tk.Frame(self.root, bg=T.bg)
         body.pack(fill="both", expand=True)
 
         # 左侧导航
-        rail = tk.Frame(body, bg=T.bg, width=212)
+        rail = tk.Frame(body, bg=T.bg, width=int(212 * S))
         rail.pack(side="left", fill="y")
         rail.pack_propagate(False)
 
         logo = tk.Frame(rail, bg=T.bg)
-        logo.pack(fill="x", padx=18, pady=(20, 22))
-        badge = tk.Canvas(logo, width=34, height=34, bg=T.bg, highlightthickness=0)
+        logo.pack(fill="x", padx=int(18 * S), pady=(int(20 * S), int(22 * S)))
+        badge = tk.Canvas(logo, width=int(34 * S), height=int(34 * S), bg=T.bg, highlightthickness=0)
         badge.pack(side="left")
-        round_rect(badge, 1, 1, 33, 33, 9, fill=T.accent, outline="")
-        badge.create_text(17, 17, text="L", fill="#08101E", font=(T.f_num, 14, "bold"))
+        round_rect(badge, 1, 1, int(34 * S) - 1, int(34 * S) - 1, int(9 * S), fill=T.accent, outline="")
+        badge.create_text(int(17 * S), int(17 * S), text="L", fill="#08101E",
+                          font=(T.f_num, 14, "bold"))
         box = tk.Frame(logo, bg=T.bg)
-        box.pack(side="left", padx=10)
+        box.pack(side="left", padx=int(10 * S))
         tk.Label(box, text=APP_NAME, bg=T.bg, fg=T.text,
                  font=(T.f_ui, 11, "bold")).pack(anchor="w")
         tk.Label(box, text="Capture · Record · Transcribe", bg=T.bg, fg=T.dim2,
@@ -252,8 +263,8 @@ class Studio:
         right = tk.Frame(body, bg=T.bg)
         right.pack(side="left", fill="both", expand=True)
 
-        head = tk.Frame(right, bg=T.bg, height=64)
-        head.pack(fill="x", padx=(0, 22), pady=(16, 0))
+        head = tk.Frame(right, bg=T.bg, height=int(64 * S))
+        head.pack(fill="x", padx=(0, int(22 * S)), pady=(int(16 * S), 0))
         head.pack_propagate(False)
         self.lb_title = tk.Label(head, text="", bg=T.bg, fg=T.text,
                                  font=(T.f_ui, 16, "bold"))
@@ -263,10 +274,10 @@ class Studio:
         self.lb_sub.pack(side="left", padx=12, pady=(8, 0))
 
         self.host = tk.Frame(right, bg=T.bg)
-        self.host.pack(fill="both", expand=True, padx=(0, 22), pady=(6, 0))
+        self.host.pack(fill="both", expand=True, padx=(0, int(22 * S)), pady=(int(6 * S), 0))
 
-        bar = tk.Frame(right, bg=T.bg, height=34)
-        bar.pack(fill="x", padx=(0, 22), pady=(0, 10))
+        bar = tk.Frame(right, bg=T.bg, height=int(34 * S))
+        bar.pack(fill="x", padx=(0, int(22 * S)), pady=(0, int(10 * S)))
         bar.pack_propagate(False)
         self.lb_status = tk.Label(bar, text=t("label_ready"), bg=T.bg, fg=T.dim2, font=(T.f_ui, 8))
         self.lb_status.pack(side="left", padx=4)
@@ -478,7 +489,8 @@ class Studio:
         tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
 
         mid = tk.Frame(left.inner, bg=T.surface)
-        self.btn_rec = tk.Canvas(mid, width=104, height=104, bg=T.surface,
+        S = T.scale
+        self.btn_rec = tk.Canvas(mid, width=int(104 * S), height=int(104 * S), bg=T.surface,
                                  highlightthickness=0, cursor="hand2")
         self.btn_rec.pack(pady=(6, 8))
         self.btn_rec.bind("<Button-1>", lambda e: self.toggle_audio())
@@ -491,16 +503,16 @@ class Studio:
         self.lb_atimer.pack()
         tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(pady=(2, 10))
-        self.meter = LevelMeter(mid, width=170, height=8, bg=T.surface)
+        self.meter = LevelMeter(mid, width=int(170 * S), height=8, bg=T.surface)
         self.meter.pack(side="left", pady=(0, 6))
         self.lb_level = tk.Label(mid, text="0%", bg=T.surface, fg=T.dim,
                                  font=(T.f_num, 8))
         self.lb_level.pack(side="left", padx=(8, 0), pady=(0, 6))
-        self.wave = tk.Canvas(mid, width=210, height=40, bg=T.surface, highlightthickness=0)
+        self.wave = tk.Canvas(mid, width=int(210 * S), height=int(40 * S), bg=T.surface, highlightthickness=0)
         self.wave.pack(pady=(0, 12))
         self._wave = [0.0] * 105
         self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
-                                font=(T.f_ui, 8), wraplength=210, justify="center")
+                                font=(T.f_ui, 8), wraplength=int(210 * S), justify="center")
         self.lb_adev.pack()
 
         # 底部固定区先 pack(side="bottom")，录音区（mid）再吃剩下的高度。
@@ -5034,6 +5046,7 @@ class Studio:
             w, h = self.root.winfo_width(), self.root.winfo_height()
         except Exception:
             w, h = 0, 0
+        old_factor = T.scale
         keep_path = self.var_path.get()
         keep_row = self.var_feishu_row.get()
         try:                      # 旧 toast 的定时器要撤，不然 destroy 后回调报错
@@ -5054,7 +5067,16 @@ class Studio:
         apply_ttk_style(self.root)
         self._build()
         if w > 1 and h > 1:
-            self.root.geometry("%dx%d" % (w, h))
+            # 换了缩放档位就把窗口按比例放大，否则字变大、窗口不变又挤成一团
+            ratio = T.scale / max(old_factor, 0.01)
+            nw, nh = int(w * ratio), int(h * ratio)
+            try:
+                _vx, _vy, vw, vh = virtual_screen()
+                if vw > 100 and vh > 100:
+                    nw, nh = min(nw, vw - 20), min(nh, vh - 60)
+            except Exception:
+                pass
+            self.root.geometry("%dx%d" % (nw, nh))
         self.cur = None
         self.select(cur)
         if keep_path:
@@ -5252,8 +5274,14 @@ def apply_ttk_style(root):
 
 
 def apply_ui_scale(root, choice):
-    """按设置调 tk 的字号缩放（tk scaling = 每 pt 的像素数）。改变后需重建界面才生效。"""
+    """按设置调 tk 的字号缩放（tk scaling = 每 pt 的像素数）。改变后需重建界面才生效。
+
+    同时把倍数交给 T.scale：控件尺寸（按钮/卡片/开关/导航）是写死的像素，
+    跟着一起缩才能保证字大了不会顶出背景；窗口尺寸在 _build / __init__ 里
+    也按它放大。
+    """
     factor = ui_scale_factor(choice)
+    T.set_scale(factor)
     try:
         root.tk.call("tk", "scaling", TK_SCALING_BASE * factor)
     except Exception:
@@ -5380,8 +5408,10 @@ def main():
         except Exception:
             pass
         try:
-            app.st["win_w"] = root.winfo_width()
-            app.st["win_h"] = root.winfo_height()
+            # 存设计像素：下次换缩放档位时再乘回去，不会反复放大
+            _S = max(T.scale, 0.01)
+            app.st["win_w"] = int(root.winfo_width() / _S)
+            app.st["win_h"] = int(root.winfo_height() / _S)
             app.st["win_x"] = root.winfo_x()
             app.st["win_y"] = root.winfo_y()
             app.st["last_page"] = app.cur

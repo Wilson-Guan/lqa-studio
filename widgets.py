@@ -30,6 +30,10 @@ class Button(tk.Canvas):
 
     def __init__(self, master, text="", kind="primary", command=None,
                  width=120, height=36, radius=9, icon=None, font_size=10):
+        S = T.scale
+        self._S = S
+        width, height = int(round(width * S)), int(round(height * S))
+        radius = max(2, int(round(radius * S)))
         super().__init__(master, width=width, height=height, bg=T.surface,
                          highlightthickness=0, bd=0, cursor="hand2")
         self._text, self._kind, self._cmd = text, kind, command
@@ -54,7 +58,7 @@ class Button(tk.Canvas):
         """
         if not self._text:
             return
-        avail = self.cw - (42 if self._icon else 10)
+        avail = self.cw - (int(42 * self._S) if self._icon else int(10 * self._S))
         fs = self._fs
         try:
             while fs > 7:
@@ -91,9 +95,9 @@ class Button(tk.Canvas):
         txt = self._text
         cy = self.ch / 2
         if self._icon:
-            self.create_text(16, cy, text=self._icon, fill=fg, anchor="w",
+            self.create_text(int(16 * self._S), cy, text=self._icon, fill=fg, anchor="w",
                              font=(T.f_icon, self._fs + 1))
-            self.create_text(38, cy, text=txt, fill=fg, anchor="w",
+            self.create_text(int(38 * self._S), cy, text=txt, fill=fg, anchor="w",
                              font=(T.f_ui, self._fs))
         else:
             self.create_text(self.cw / 2, cy, text=txt, fill=fg,
@@ -146,6 +150,9 @@ class Button(tk.Canvas):
 
 class NavItem(tk.Canvas):
     def __init__(self, master, icon, text, command, width=180, height=40):
+        S = T.scale
+        self._S = S
+        width, height = int(round(width * S)), int(round(height * S))
         super().__init__(master, width=width, height=height, bg=T.bg,
                          highlightthickness=0, bd=0, cursor="hand2")
         self._icon, self._text, self._cmd = icon, text, command
@@ -167,23 +174,35 @@ class NavItem(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
+        S = self._S
+        r = max(2, int(round(9 * S)))
         if self._active:
-            round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.accent_soft, outline=T.accent_soft)
-            round_rect(self, 2, 10, 6, self.ch - 10, 2, fill=T.accent, outline="")
+            round_rect(self, 0, 0, self.cw, self.ch, r, fill=T.accent_soft, outline=T.accent_soft)
+            round_rect(self, int(2 * S), int(10 * S), int(6 * S), self.ch - int(10 * S),
+                       max(1, int(2 * S)), fill=T.accent, outline="")
             fg = T.text
         elif self.chover:
-            round_rect(self, 0, 0, self.cw, self.ch, 9, fill=T.surface, outline=T.surface)
+            round_rect(self, 0, 0, self.cw, self.ch, r, fill=T.surface, outline=T.surface)
             fg = T.text
         else:
             fg = T.dim
-        self.create_text(20, self.ch / 2, text=self._icon, fill=T.accent if self._active else T.dim,
+        ix = int(20 * S)
+        self.create_text(ix, self.ch / 2, text=self._icon,
+                         fill=T.accent if self._active else T.dim,
                          anchor="w", font=(T.f_icon, 13))
-        self.create_text(46, self.ch / 2, text=self._text, fill=fg, anchor="w",
-                         font=(T.f_ui, 10))
+        # 文字起点按图标实际宽度算：固定 46px 在放大字号时会让图标压到字上
+        try:
+            iw = int(self.tk.call("font", "measure", (T.f_icon, 13), self._icon))
+        except Exception:
+            iw = int(13 * S)
+        self.create_text(ix + iw + int(10 * S), self.ch / 2, text=self._text, fill=fg,
+                         anchor="w", font=(T.f_ui, 10))
 
 
 class LevelMeter(tk.Canvas):
     def __init__(self, master, width=360, height=8, bg=T.surface):
+        S = T.scale
+        width, height = int(round(width * S)), max(2, int(round(height * S)))
         super().__init__(master, width=width, height=height, bg=bg,
                          highlightthickness=0, bd=0)
         self.cw, self.ch = width, height
@@ -215,6 +234,8 @@ class LevelMeter(tk.Canvas):
 
 class Switch(tk.Canvas):
     def __init__(self, master, value=True, command=None, bg=T.surface, width=40, height=22):
+        S = T.scale
+        width, height = int(round(width * S)), int(round(height * S))
         super().__init__(master, width=width, height=height, bg=bg,
                          highlightthickness=0, bd=0, cursor="hand2")
         self._val, self._cmd, self.cw, self.ch = value, command, width, height
@@ -247,6 +268,7 @@ class ThinScroll(tk.Canvas):
     """8px 细滚动条，比 ttk 默认那条亮杠好看得多。"""
 
     def __init__(self, master, widget, width=8, bg=T.surface):
+        width = max(4, int(round(width * T.scale)))
         super().__init__(master, width=width, bg=bg, highlightthickness=0, bd=0)
         self.cw, self.ch = width, 1
         self.first, self.last = 0.0, 1.0
@@ -292,6 +314,8 @@ class ThinScroll(tk.Canvas):
 
 class Progress(tk.Canvas):
     def __init__(self, master, width=240, height=6, bg=T.surface):
+        S = T.scale
+        width, height = int(round(width * S)), max(2, int(round(height * S)))
         super().__init__(master, width=width, height=height, bg=bg, highlightthickness=0)
         self.cw, self.ch = width, height
         self._v = 0
@@ -313,6 +337,9 @@ class Card(tk.Canvas):
     """圆角卡片：Canvas 自绘圆角背景，内容 Frame 叠在上面。"""
 
     def __init__(self, master, title=None, hint=None, padding=16, radius=12):
+        S = T.scale
+        padding = int(round(padding * S))
+        radius = max(2, int(round(radius * S)))
         super().__init__(master, bg=T.bg, highlightthickness=0, bd=0)
         self._pad = padding
         self._r = radius
