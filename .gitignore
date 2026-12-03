@@ -59,3 +59,5 @@ __pycache__/
 
 # 应用图标（快捷方式用）
 !lqa_studio.ico
+# PI 自动生成的会话摘要（digest）不进仓库，只保留人工维护的 memory 笔记
+.cindy/memory/digest_*.md
