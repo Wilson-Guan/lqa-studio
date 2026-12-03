@@ -2870,3 +2870,17 @@ def test_lang_search_can_filter_hit_column(studio_app, tmp_path, monkeypatch):
     studio._do_lang_search()
     assert sorted(r[0] for r in studio._lang_rows) == ["1", "2"]
     root.update()
+
+
+def test_crash_log_rotates_when_large(tmp_path):
+    """崩溃日志超过 1MB 要轮转，不能无限增长。"""
+    import lqa_studio as L
+
+    log = tmp_path / "error.log"
+    log.write_text("x" * (L.CRASH_LOG_MAX + 100), encoding="utf-8")
+    path = L._crash_log_write(str(tmp_path), ValueError, ValueError("boom"), None)
+    assert path
+    assert (tmp_path / "error.log.1").exists(), "旧日志应轮转为 .1"
+    body = (tmp_path / "error.log").read_text(encoding="utf-8")
+    assert "ValueError" in body and "boom" in body
+    assert len(body) < L.CRASH_LOG_MAX

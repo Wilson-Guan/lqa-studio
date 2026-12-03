@@ -55,6 +55,7 @@ import index as history
 
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
 GB = 1024 ** 3
+CRASH_LOG_MAX = 1024 * 1024   # 崩溃日志超过 1MB 轮转一份 .1
 VID_MIN_FREE = 3 * GB
 VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
@@ -5811,6 +5812,13 @@ def _crash_log_write(log_dir, exc_type, exc, tb, thread_name=""):
     try:
         os.makedirs(log_dir, exist_ok=True)   # 目录被删/没建过时也要能落盘
         path = os.path.join(log_dir, "error.log")
+        # 长期运行的机器上这个文件只增不减：超过 1MB 就轮转一份 .1，
+        # 否则打开日志目录要等半天，也容易被人随手删掉（连带丢掉最近证据）
+        try:
+            if os.path.getsize(path) > CRASH_LOG_MAX:
+                os.replace(path, path + ".1")
+        except Exception:
+            pass
         with io.open(path, "a", encoding="utf-8") as fh:
             fh.write("\n==== %s ====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
             if thread_name:
