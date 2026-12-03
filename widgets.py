@@ -324,9 +324,13 @@ class Card(tk.Canvas):
         h = self.winfo_height()
         if w > 1:
             self.itemconfigure(self._win, width=max(w - 2 * self._pad, 0))
-            ih = h - 2 * self._pad
-            if ih > self.inner.winfo_reqheight():
-                self.itemconfigure(self._win, height=ih)
+            ih = max(h - 2 * self._pad, 1)
+            # 内层高度始终跟随卡片。以前只在「卡片比内容高」时才拉高，
+            # 卡片被 pack 压矮（历史页在最小窗口里）时内层仍保持上一次的
+            # 高度，底部按钮就掉到卡片外，被窗口裁掉——列表倒是拿走了
+            # 全部高度。跟随之后，pack 先钉住底部的按钮行，可伸缩的列表
+            # 自动让出空间。
+            self.itemconfigure(self._win, height=ih)
         self._redraw()
 
     def _redraw(self):

@@ -41,3 +41,37 @@ def test_toast_wraps_long_text():
     toast.hide()
     assert toast._job is None, "隐藏后不该还留着定时器"
     root.destroy()
+
+
+def test_card_inner_follows_when_squeezed():
+    """卡片被 pack 压矮时，内层也要跟着变矮。
+
+    历史页在最小窗口里就是这种情形：内层保持上一次的高度，列表拿走上一次
+    的全部高度，底部按钮行掉到卡片外被裁掉。内层跟随卡片后，pack 先钉住
+    底部的行，可伸缩的列表自己让出空间。
+    """
+    import tkinter as tk
+
+    import pytest
+
+    from theme import T
+    T.apply("dark")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("400x200+50+50")
+    card = widgets.Card(root, "t")
+    card.pack(fill="both", expand=True)
+    card.inner.pack_propagate(True)
+    tk.Frame(card.inner, height=600).pack(fill="both", expand=True)
+    root.update()
+    for _ in range(10):
+        root.update()
+        root.after(15)
+
+    assert card.winfo_height() <= 210
+    pad = 2 * 16
+    assert abs(card.inner.winfo_height() - (card.winfo_height() - pad)) <= 2, (
+        "内层高度应跟随卡片，实测 %d / 卡片 %d" % (card.inner.winfo_height(), card.winfo_height()))
+    root.destroy()

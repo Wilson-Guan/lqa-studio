@@ -1870,3 +1870,41 @@ def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, 
     assert studio.var_hist_from.get() == ""
     assert t("hist_filtered") not in studio.lb_hist_info.cget("text")
     root.update()
+
+
+def test_history_page_fits_min_window(monkeypatch):
+    """最小窗口（1000x700）下历史页不能把列表压成一条缝、把按钮挤出卡片。"""
+    import tkinter as tk
+    import lqa_studio as L
+
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    app = L.Studio(root)
+    root.geometry("1000x700")
+    app.select("history")
+    root.update()
+    for _ in range(20):
+        root.update()
+        root.after(15)
+
+    inner = app.lb_hist.master
+    card_bottom = inner.winfo_rooty() + inner.winfo_height()
+    assert app.lb_hist.winfo_width() > 600, "列表被压窄了：%d" % app.lb_hist.winfo_width()
+    for child in inner.winfo_children():
+        bottom = child.winfo_rooty() + child.winfo_height()
+        assert bottom <= card_bottom + 2, (
+            "%s 超出卡片 %d px" % (child.winfo_class(), bottom - card_bottom))
+    root.destroy()

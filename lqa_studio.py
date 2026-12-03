@@ -1559,20 +1559,27 @@ class Studio:
         self.cb_hist_order.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
                icon=I_SEARCH).pack(side="left")
+        # 日期单独一行：和搜索框、两个下拉、按钮挤在一行时，窗口宽度 1000 会把
+        # 结束日期挤出卡片外（实测只能看到起始日期的输入框）
+        row2 = tk.Frame(c1.inner, bg=T.surface)
+        row2.pack(fill="x", pady=(8, 0))
         self.var_hist_from = tk.StringVar()
-        ent_from = tk.Entry(row, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
+        ent_from = tk.Entry(row2, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
                             insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                             highlightthickness=1, highlightbackground=T.border)
-        ent_from.pack(side="left", padx=(8, 2), ipady=3)
+        ent_from.pack(side="left", padx=(0, 2), ipady=3)
         ent_from.bind("<Return>", lambda e: self._do_history_search())
-        tk.Label(row, text="~", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
+        tk.Label(row2, text="~", bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
         self.var_hist_to = tk.StringVar()
-        ent_to = tk.Entry(row, textvariable=self.var_hist_to, width=10, bg=T.surface2, fg=T.text,
+        ent_to = tk.Entry(row2, textvariable=self.var_hist_to, width=10, bg=T.surface2, fg=T.text,
                           insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, 9),
                           highlightthickness=1, highlightbackground=T.border)
         ent_to.pack(side="left", padx=(2, 0), ipady=3)
         ent_to.bind("<Return>", lambda e: self._do_history_search())
-        tk.Label(row, text=t("label_date_fmt"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left", padx=4)
+        tk.Label(row2, text=t("label_date_fmt"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left", padx=6)
+        tk.Label(row2, text=t("hist_date_hint"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8)).pack(side="left")
         info_row = tk.Frame(c1.inner, bg=T.surface)
         info_row.pack(fill="x", pady=(8, 0))
         self.lb_hist_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
@@ -1589,20 +1596,25 @@ class Studio:
 
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
-        self.lb_hist = tk.Listbox(c2.inner, bg=T.surface2, fg=T.text, bd=0,
-                                  relief="flat", font=(T.f_num, 9),
-                                  selectbackground=T.accent, selectforeground="#08101E",
-                                  activestyle="none", highlightthickness=0)
-        self.lb_hist.pack(side="left", fill="both", expand=True)
-        ThinScroll(c2.inner, self.lb_hist).pack(side="right", fill="y", padx=(6, 0))
-        self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
-        self.lb_hist.bind("<Return>", self._open_hist_selected)
-        self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
+        # 先把按钮行钉在底部，列表再吃中间的空间。
+        # 反过来（先 pack 列表、再 pack 顶部的行）会让列表只拿到自己的请求宽度
+        # 140px，下面的行反而占走剩下的宽度——实测列表被压成一条缝。
+        brow = tk.Frame(c2.inner, bg=T.surface)
+        brow.pack(side="bottom", fill="x", pady=(6, 0))
+        tk.Label(brow, text=t("hist_hint_open"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, 8), anchor="w", width=1).pack(side="left", fill="x", expand=True)
+        Button(brow, t("btn_clear_all"), "ghost", self._clear_all_hist, width=96,
+               height=30).pack(side="right")
+        Button(brow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
+               height=30).pack(side="right", padx=(8, 0))
+        Button(brow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
+               height=30).pack(side="right", padx=(8, 0))
 
         arow = tk.Frame(c2.inner, bg=T.surface)
-        arow.pack(fill="x", pady=(10, 0))
+        arow.pack(side="bottom", fill="x", pady=(10, 0))
+        # width=1：选中条目的路径可能会很长，不能让 Label 的请求宽度挤窄列表
         self.lb_hist_sel = tk.Label(arow, text="", bg=T.surface, fg=T.dim2,
-                                    font=(T.f_num, 8), anchor="w")
+                                    font=(T.f_num, 8), anchor="w", width=1)
         self.lb_hist_sel.pack(side="left", fill="x", expand=True)
         Button(arow, t("btn_open_dir"), "ghost", self._open_hist_dir, width=118,
                height=30, icon=I_FOLDER).pack(side="right")
@@ -1612,14 +1624,18 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_copy_content"), "ghost", self._copy_hist_text, width=96,
                height=30).pack(side="right", padx=(8, 0))
-        Button(arow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
-               height=30).pack(side="right", padx=(8, 0))
         Button(arow, t("btn_preview"), "ghost", self._preview_hist, width=96,
                height=30).pack(side="right", padx=(8, 0))
-        Button(arow, t("btn_clean_missing"), "ghost", self._clean_missing, width=96,
-               height=30).pack(side="right", padx=(8, 0))
-        Button(arow, t("btn_clear_all"), "ghost", self._clear_all_hist, width=96,
-               height=30).pack(side="right", padx=(8, 0))
+
+        self.lb_hist = tk.Listbox(c2.inner, bg=T.surface2, fg=T.text, bd=0,
+                                  relief="flat", font=(T.f_num, 9),
+                                  selectbackground=T.accent, selectforeground="#08101E",
+                                  activestyle="none", highlightthickness=0)
+        self.lb_hist.pack(side="left", fill="both", expand=True)
+        ThinScroll(c2.inner, self.lb_hist).pack(side="right", fill="y", padx=(6, 0))
+        self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
+        self.lb_hist.bind("<Return>", self._open_hist_selected)
+        self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
 
         self._hist_paths = []
         self._refresh_hist_stats()
