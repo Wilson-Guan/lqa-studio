@@ -154,3 +154,20 @@ def test_feishu_token_comes_from_env_or_settings(monkeypatch):
     with pytest.raises(RuntimeError) as ei:
         t.fetch_terms()
     assert "LQA_TERMS_TOKEN" in str(ei.value) or "token" in str(ei.value)
+
+
+def test_feishu_sheet_precedence(monkeypatch):
+    """术语表页签：环境变量 > 设置 > 内置默认（不再只能改源码）。"""
+    import importlib
+    import utils
+
+    tm = importlib.import_module("terminology")
+    monkeypatch.setenv("LQA_TERMS_SHEET", "env-tab")
+    assert tm.feishu_sheet() == "env-tab"
+
+    monkeypatch.delenv("LQA_TERMS_SHEET", raising=False)
+    monkeypatch.setattr(utils, "load_settings", lambda: {"terms_sheet": "set-tab"})
+    assert tm.feishu_sheet() == "set-tab"
+
+    monkeypatch.setattr(utils, "load_settings", lambda: {})
+    assert tm.feishu_sheet() == tm.FEISHU_SHEET_DEFAULT

@@ -118,4 +118,4 @@ python -m py_compile lqa_studio.py  # 快速语法校验
 飞书回填定位「工具供测试员调用」：填行号 + 点插图，不自动抢写表格行。
 
 表格 token / 页签一律从 `settings.json`（或 gitignored 的 `secrets.json`）读取，源码里不写死；
-术语表拉取也可用环境变量 `LQA_TERMS_TOKEN` 临时覆盖。
+术语表拉取也可用环境变量 `LQA_TERMS_TOKEN` / `LQA_TERMS_SHEET`（页签）临时覆盖。

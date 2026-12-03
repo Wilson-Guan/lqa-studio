@@ -11,7 +11,7 @@ from utils import HERE
 
 CACHE_PATH = os.path.join(HERE, "terminology_cache.json")
 LOCAL_TERMS_PATH = os.path.join(HERE, "local_terms.json")
-FEISHU_SHEET = "ew8iRO"
+FEISHU_SHEET_DEFAULT = "ew8iRO"   # 公司术语表 TB 页签；可用环境变量/设置覆盖
 
 
 def feishu_token():
@@ -33,6 +33,19 @@ TERMS_RANGE = "D:E"
 LAST_FETCH_ERROR = ""     # 上次拉取术语表失败的原因
 
 
+def feishu_sheet():
+    """术语表页签：环境变量 LQA_TERMS_SHEET > 设置 terms_sheet > 内置默认。"""
+    sheet = os.environ.get("LQA_TERMS_SHEET", "").strip()
+    if sheet:
+        return sheet
+    try:
+        from utils import load_settings
+        sheet = str(load_settings().get("terms_sheet") or "").strip()
+    except Exception:
+        sheet = ""
+    return sheet or FEISHU_SHEET_DEFAULT
+
+
 def fetch_terms():
     """从飞书术语表 TB 拉全量中文→英文，返回 dict。"""
     import csv as _csv
@@ -40,7 +53,7 @@ def fetch_terms():
     if not token:
         raise RuntimeError("未配置飞书表格 token（设置页填写，或设置环境变量 LQA_TERMS_TOKEN）")
     cmd = ('lark-cli sheets +csv-get --as user --spreadsheet-token %s '
-           '--sheet-id %s --range %s' % (token, FEISHU_SHEET, TERMS_RANGE))
+           '--sheet-id %s --range %s' % (token, feishu_sheet(), TERMS_RANGE))
     r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
                        timeout=120, shell=True)
     d = json.loads(r.stdout)

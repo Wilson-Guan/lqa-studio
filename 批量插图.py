@@ -36,7 +36,7 @@ def _settings():
 
 # 表格 token / 页签从设置读，不写死在源码里（仓库是公开的）
 TOKEN = str(_settings().get("feishu_token") or "")
-SHEET = str(_settings().get("feishu_sheet") or "dRvwfm")
+SHEET = str(_settings().get("feishu_sheet") or "")
 COL = "I"
 
 

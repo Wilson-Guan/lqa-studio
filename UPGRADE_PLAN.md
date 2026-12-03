@@ -123,6 +123,12 @@
 - 效果：浅色主题下「区域截图 / 延时截图 / 截取窗口 / 刷新」这类次级按钮从近黑实底变为浅色描边，与卡片不再抢层次；深色主题同时修好了切主题后自绘按钮颜色不更新的老问题。
 - 验证：分线自测 1000×700 客户区、Pro/Lite、明暗、中英日韩各一张对比图（`visual-evidence/card-button-hierarchy/`）；本地全量 **209 passed, 1 skipped**；本次合入仅 2 文件 37 行。
 
+## 最近一次升级（2026-12-04 07:35）
+- 背景：另一条 run 在做「美学分线 3」（导航轨道、页头排版），主树 `lqa_studio.py/widgets.py/theme.py` 一直在动；本轮只改它没碰的文件（`terminology.py`、`批量插图.py`、`README`）并立刻提交，避免互相卷走。
+- 主题：术语表页签与批量插图页签不再写死内部 id。`terminology.FEISHU_SHEET = "ew8iRO"`、`批量插图.py` 的 `or "dRvwfm"` 都是内部文档标识，公开仓库里不该留（上一轮已把 token 移出源码）。
+- 改法：`terminology.feishu_sheet()` 按「环境变量 `LQA_TERMS_SHEET` > 设置 `terms_sheet` > 内置默认」解析；`批量插图.py` 去掉默认页签，缺配置时走已有的「未配置」提示；README 补一句环境变量说明。
+- 验证：新增 1 个用例（三级优先级）；全量 **214 passed / 1 skipped**（246.9s）。版本号仍由另一条 run 提升，本改动会随下一次版本发布。
+
 ## 最近一次升级（2026-12-04 07:00）
 - 背景：03:25–03:40 有另一条 run 在同一工作区落了三笔提交（`mark_matches` 之后的 `Polish card and button hierarchy`、`合入美学分线… 1.8.161`、记忆落档），期间本 run 等它停下后才继续提交，未与其文件重叠。
 - 主题：两个独立 CLI 的可用性收尾。`批量插图.py` / `语录体检.py` 都不支持 `--version`，且批量插图在没配表格 token 时会一路跑到 lark-cli 才报错。
