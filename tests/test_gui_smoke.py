@@ -2945,3 +2945,32 @@ def test_watch_enabled_without_dir_warns(studio_app, monkeypatch, tmp_path):
     studio._apply_watch_setting()
     assert len(shown) == 2 and "gone" in shown[-1][0]
     root.update()
+
+
+def test_custom_resolution_validated(studio_app, monkeypatch):
+    """自定义分辨率：奇数取偶、超范围/乱写给提示并回退原设置。"""
+    import tkinter.simpledialog as sd
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("screen")
+    root.update()
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda msg, kind="info": shown.append((msg, kind)))
+
+    def pick(text):
+        monkeypatch.setattr(sd, "askstring", lambda *a, **k: text)
+        studio.cb_res.set(L.t("label_custom"))
+        studio._pick_custom_res()
+
+    pick("1281x721")
+    assert studio.cb_res.get() == "1280x720", studio.cb_res.get()
+
+    studio.st["video_w"], studio.st["video_h"] = 1920, 1080
+    pick("99999x99999")
+    assert shown and shown[-1][1] == "warn"
+    assert studio.cb_res.get() == "1920x1080", "超范围应回退到已保存分辨率"
+
+    pick("hello")
+    assert shown[-1][1] == "warn" and "1280x720" in shown[-1][0]
+    root.update()

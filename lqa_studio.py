@@ -25,6 +25,7 @@ from tkinter import ttk, filedialog, messagebox
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen, read_text,
+                   parse_resolution,
                    default_settings, load_settings, save_settings,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
@@ -4995,10 +4996,15 @@ class Studio:
         for lb, geo in getattr(self, "_res_opts", []):
             if lb == label:
                 return geo
-        m = re.match(r"(\d{2,5})x(\d{2,5})", label or "")
-        if m:
-            return (int(m.group(1)), int(m.group(2)), 0, 0)
-        return (2560, 1440, 0, 0)
+        geo = parse_resolution(label)
+        if geo:
+            return (geo[0], geo[1], 0, 0)
+        # 标签认不出来时回落到已保存的设置，而不是写死 2560x1440
+        try:
+            return (int(self.st.get("video_w") or 2560),
+                    int(self.st.get("video_h") or 1440), 0, 0)
+        except Exception:
+            return (2560, 1440, 0, 0)
 
     def _set_res(self, w=None, h=None, label=None):
         opts = getattr(self, "_res_opts", [])
@@ -5019,20 +5025,28 @@ class Studio:
             return
         try:
             from tkinter import simpledialog
-            s = simpledialog.askstring("自定义分辨率", "输入宽x高，如 1280x720")
+            s = simpledialog.askstring(t("dlg_custom_res_title"),
+                                       t("dlg_custom_res_prompt"))
         except Exception:
             s = None
         if not s:
             self._set_res(self.st.get("video_w"), self.st.get("video_h"),
                           self.st.get("video_res"))
             return
-        m = re.match(r"(\d{2,5})\s*[xX×]\s*(\d{2,5})", s)
-        if not m:
-            self.toast.show(tr("格式不对，如 1280x720"), "warn")
+        geo = parse_resolution(s)
+        if not geo:
+            # 区分「写法不对」与「超出范围」：用户下一步要做的事不一样
+            looks_like = bool(re.match(r"\s*\d{2,5}\s*[xX×]\s*\d{2,5}\s*$", s))
+            if looks_like:
+                lo = "%dx%d" % utils_mod.RES_MIN
+                hi = "%dx%d" % utils_mod.RES_MAX
+                self.toast.show(t("msg_res_range") % (lo, hi), "warn")
+            else:
+                self.toast.show(tr("格式不对，如 1280x720"), "warn")
             self._set_res(self.st.get("video_w"), self.st.get("video_h"),
                           self.st.get("video_res"))
             return
-        w, h = int(m.group(1)), int(m.group(2))
+        w, h = geo
         label = "%dx%d" % (w, h)
         if label not in [lb for lb, _ in self._res_opts]:
             self._res_opts.append((label, (w, h, 0, 0)))

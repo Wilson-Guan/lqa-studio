@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.139"
+APP_VER = "1.8.140"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -549,6 +549,26 @@ def ui_scale_factor(choice):
 
 # 100% 缩放下窗口的设计尺寸（Pro）；缩放档位要按它和桌面大小算上限
 DESIGN_W, DESIGN_H = 1180, 820
+
+
+RES_MIN = (320, 200)
+RES_MAX = (7680, 4320)
+
+
+def parse_resolution(text, min_wh=RES_MIN, max_wh=RES_MAX):
+    """解析 "1280x720"（x / X / × 都认），返回偶数宽高；格式或范围不对返回 None。
+
+    libx264 的 yuv420p 要求宽高为偶数，奇数会直接编码失败，所以向下取偶；
+    超出范围（<320x200 或 >7680x4320）也不接受，否则 ffmpeg 要到开录后才报错。
+    """
+    m = re.match(r"\s*(\d{2,5})\s*[xX×]\s*(\d{2,5})\s*$", text or "")
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    w, h = max(2, w - (w % 2)), max(2, h - (h % 2))
+    if not (min_wh[0] <= w <= max_wh[0] and min_wh[1] <= h <= max_wh[1]):
+        return None
+    return (w, h)
 
 
 def clamp_scale_to_screen(factor, screen_w=None, screen_h=None,

@@ -584,3 +584,18 @@ def test_save_settings_is_atomic(tmp_path, monkeypatch):
     assert U.save_settings({"a": 2}) is False
     assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
     assert not (tmp_path / "settings.json.tmp").exists()
+
+
+def test_parse_resolution_rules():
+    """自定义分辨率：格式、偶数化、范围三条规则。"""
+    from utils import parse_resolution
+
+    assert parse_resolution("1280x720") == (1280, 720)
+    assert parse_resolution(" 1920 × 1080 ") == (1920, 1080)
+    # libx264 要求偶数：奇数向下取偶，而不是开录后失败
+    assert parse_resolution("1281x721") == (1280, 720)
+    # 范围外 / 看不懂
+    assert parse_resolution("99999x99999") is None
+    assert parse_resolution("100x100") is None
+    assert parse_resolution("abc") is None
+    assert parse_resolution("") is None
