@@ -3229,3 +3229,30 @@ def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypat
     assert "Txj2***" in push
     assert "sk-secret-12345678" not in err
     root.update()
+
+
+def test_open_txt_prefers_current_media(studio_app, tmp_path, monkeypatch):
+    """换文件后点「打开 txt」应打开当前媒体同名 txt，而不是上一个结果。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media = tmp_path / "clip_b.wav"
+    media.write_bytes(b"wav")
+    sibling = tmp_path / "clip_b.txt"
+    sibling.write_text("current transcript", encoding="utf-8")
+    old_txt = tmp_path / "clip_a.txt"
+    old_txt.write_text("old transcript", encoding="utf-8")
+
+    studio._cur_media = str(media)
+    studio._last_txt = str(old_txt)
+    opened = []
+    monkeypatch.setattr(L, "open_path", lambda p: opened.append(p))
+    studio._open_last_txt()
+    assert opened == [str(sibling)], opened
+
+    # 没有同名 txt 时回落到上一次结果
+    os.remove(str(sibling))
+    opened.clear()
+    studio._open_last_txt()
+    assert opened == [str(old_txt)], opened
+    root.update()

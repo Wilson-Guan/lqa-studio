@@ -3498,9 +3498,32 @@ class Studio:
     def copy_transcript(self):
         self._copy_widget(self.txt_a)
 
-    def _open_last_txt(self):
+    def _current_txt(self, require_exists=True):
+        """当前媒体对应的 txt（优先），否则回落到「上一次转写结果」。
+
+        只认 `_last_txt` 时，用户换了一个文件还没转写就点「打开 txt」，会打开
+        上一个文件的结果，看起来像串了。`require_exists=False` 用于「打开所在
+        目录」：文件已经被删也要能定位到它原来的目录。
+        """
+        media = getattr(self, "_cur_media", None)
+        if not media:
+            try:
+                media = clean_path(self.var_path.get())
+            except Exception:
+                media = ""
+        # 输入框里可能是占位文案（没有扩展名），别当成路径
+        if media and os.path.splitext(media)[1]:
+            cand = os.path.splitext(media)[0] + ".txt"
+            if os.path.exists(cand) or not require_exists:
+                return cand
         p = getattr(self, "_last_txt", None)
-        if p and os.path.exists(p):
+        if p and (os.path.exists(p) or not require_exists):
+            return p
+        return None
+
+    def _open_last_txt(self):
+        p = self._current_txt()
+        if p:
             open_path(p)
         else:
             self.toast.show(tr("还没有转写结果 txt"), "warn")
@@ -3529,7 +3552,7 @@ class Studio:
             self.toast.show(t("msg_txt_save_fail") % (shorten(path, 30), e), "err")
 
     def _open_txt_dir(self):
-        p = getattr(self, "_last_txt", None)
+        p = self._current_txt(require_exists=False)
         if p and os.path.exists(p):
             reveal_in_folder(p)
         elif p:
