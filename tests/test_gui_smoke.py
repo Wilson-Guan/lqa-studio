@@ -3113,3 +3113,23 @@ def test_shot_report_labels_judgment_not_ocr(studio_app, monkeypatch, tmp_path):
     studio._copy_shot_report()
     assert L.t("rep_ocr") in got[-1] and L.t("rep_match") not in got[-1]
     root.update()
+
+
+def test_hist_missing_filter_shows_missing_count(studio_app, tmp_path):
+    """「只看失效」时信息行要写「N 条失效」，而不是「N 条匹配」。"""
+    import os
+    import lqa_studio as L
+
+    studio, root = studio_app
+    p = tmp_path / "gone2.png"
+    p.write_bytes(b"x")
+    L.history.add("shot", str(p))
+    os.remove(str(p))
+    studio.sw_hist_missing.set(True)
+    studio._do_history_search()
+    text = studio.lb_hist_info.cget("text")
+    assert L.t("hist_missing_count") % 1 in text, text
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+    assert L.t("hist_match_count") % 1 in studio.lb_hist_info.cget("text")
+    root.update()

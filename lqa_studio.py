@@ -2262,8 +2262,17 @@ class Studio:
 
     def _hist_info(self, total):
         shown = len(self._hist_paths)
-        msg = (t("hist_match_total") % (total, shown)) if total > shown \
-            else (t("hist_match_count") % shown)
+        try:
+            missing_only = bool(self.sw_hist_missing.get())
+        except Exception:
+            missing_only = False
+        if missing_only:
+            # 「只看失效」时条数就是失效数，写「N 条匹配」会让人误以为是全库
+            msg = t("hist_missing_count") % shown
+        elif total > shown:
+            msg = t("hist_match_total") % (total, shown)
+        else:
+            msg = t("hist_match_count") % shown
         q, kind, date_from, date_to, order = self._hist_flt or ("", None, None, None, "")
         if q or kind or date_from or date_to:
             msg += "  ·  " + t("hist_filtered")
