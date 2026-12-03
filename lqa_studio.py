@@ -1397,8 +1397,9 @@ class Studio:
             os.makedirs(base, exist_ok=True)
         except Exception:
             base = HERE
-        return os.path.join(base, "%s_%s.%s" % (
-            prefix, time.strftime("%Y%m%d_%H%M%S"), ext))
+        # 同一秒连点两次导出会撞名互相覆盖，交给 unique_path 加 -1/-2
+        return unique_path(os.path.join(base, "%s_%s.%s" % (
+            prefix, time.strftime("%Y%m%d_%H%M%S"), ext)))
 
     def _export_term_csv(self):
         results = getattr(self, "_term_results", None)
@@ -4831,8 +4832,9 @@ class Studio:
                     parts.append("==== %s ====" % os.path.basename(f) + chr(10) + content.strip())
             if not parts:
                 return
-            summary = os.path.join(os.path.dirname(files[0]),
-                                   "batch_summary_%s.txt" % time.strftime("%Y%m%d_%H%M%S"))
+            summary = unique_path(os.path.join(
+                os.path.dirname(files[0]),
+                "batch_summary_%s.txt" % time.strftime("%Y%m%d_%H%M%S")))
             with open(summary, "w", encoding="utf-8") as fh:
                 fh.write("\n\n".join(parts) + "\n")
             self.q.put(("log_t", tr("汇总已保存：%s") % summary))

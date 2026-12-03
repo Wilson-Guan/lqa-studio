@@ -3056,3 +3056,13 @@ def test_clean_missing_respects_missing_filter(studio_app, tmp_path):
     studio.sw_hist_missing.set(False)
     studio._do_history_search()
     root.update()
+
+
+def test_export_paths_do_not_overwrite(studio_app, tmp_path):
+    """同一秒连点两次导出不能互相覆盖（unique_path 加后缀）。"""
+    studio, root = studio_app
+    studio.out_root = str(tmp_path)
+    a = studio._export_path("history")
+    open(a, "w", encoding="utf-8").write("x")
+    b = studio._export_path("history")
+    assert a != b and b.endswith("-1.csv"), (a, b)
