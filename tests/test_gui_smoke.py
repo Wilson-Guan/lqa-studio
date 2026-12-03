@@ -3280,3 +3280,41 @@ def test_history_preview_highlights_search_term(studio_app, tmp_path):
     studio.var_hist.set("")
     studio._do_history_search()
     root.update()
+
+
+def test_card_in_scroll_area_keeps_full_height(studio_app):
+    """滚动区里的卡片要按内容长高，不能锁在首帧那个矮高度。
+
+    起因：`Card` 用「内容比可用高度大就是被 pack 压着」来判断要不要按内容定高，
+    而滚动区里高度本来就不受限。首帧到手的高度被记成可用高度后，卡片从此锁死，
+    内层行被压扁——设置页「话者分离 / LLM 判读」两行的开关就这样叠在一起。
+    """
+    from widgets import ScrollArea, Card
+
+    studio, root = studio_app
+    host = tk.Frame(root, width=520, height=200)
+    host.pack_propagate(False)
+    host.pack()
+    sc = ScrollArea(host)
+    sc.pack(fill="both", expand=True)
+
+    card = Card(sc.inner)
+    card.pack(fill="x")
+    rows = []
+    for _ in range(14):
+        row = tk.Frame(card.inner, bg=utils.T.bg if hasattr(utils, "T") else None)
+        row.pack(fill="x", pady=3)
+        tk.Label(row, text="x" * 20).pack(side="left")
+        rows.append(row)
+    for _ in range(20):
+        root.update_idletasks()
+        root.update()
+
+    need = card.inner.winfo_reqheight()
+    assert card.inner.winfo_height() >= need, (card.inner.winfo_height(), need)
+    assert card.winfo_height() >= need + 2 * card._pad
+    # 相邻两行不能叠在一起
+    tops = [(r.winfo_rooty(), r.winfo_height()) for r in rows]
+    for (y1, h1), (y2, _) in zip(tops, tops[1:]):
+        assert y2 >= y1 + h1, (tops,)
+    host.destroy()

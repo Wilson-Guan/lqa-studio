@@ -394,7 +394,12 @@ class Card(tk.Canvas):
         if self._in_sync:
             return
         req = self.inner.winfo_reqheight() + 2 * self._pad
-        squeezed = self._avail_h is not None and req > self._avail_h + 1
+        # 滚动区里高度不受限，永远按内容长；否则首帧拿到的矮高度会被记成
+        # 「可用高度」，卡片从此锁死在矮尺寸，内层行被压出重叠（设置页
+        # 「话者分离 / LLM 判读」两行就是这样叠在一起的）。
+        in_scroll = bool(getattr(self.master, "_scroll_host", False))
+        squeezed = (not in_scroll and self._avail_h is not None
+                    and req > self._avail_h + 1)
         if not squeezed and int(self.cget("height")) != req:
             self._in_sync = True
             try:
@@ -454,6 +459,8 @@ class ScrollArea(tk.Frame):
         self.bar.pack(side="right", fill="y", padx=(4, 0))
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner = tk.Frame(self.canvas, bg=bg)
+        # 滚动区里的内容不受高度约束：标记出来让 Card 别按「被 pack 压矮」处理
+        self.inner._scroll_host = True
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", self._sync_region)
         self.canvas.bind("<Configure>", self._sync_width)
