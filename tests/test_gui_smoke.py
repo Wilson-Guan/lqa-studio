@@ -2226,3 +2226,57 @@ def test_manage_local_terms_deletes_single(studio_app, tmp_path, monkeypatch):
     assert "1" in studio.lb_local_terms.cget("text")
     tops[-1].destroy()
     root.update()
+
+
+def _all_desc(w):
+    for c in w.winfo_children():
+        yield c
+        for d in _all_desc(c):
+            yield d
+
+
+def test_text_page_result_actions_visible_at_min_window(monkeypatch):
+    """转写页结果卡的操作按钮不能掉到卡片外。
+
+    原来 9 个按钮挤一行（请求 972px > 卡片 734px），且 Text 先 pack 抢光高度，
+    1000x700 下整行「复制全文 / 导出 CSV / 播放」都不可见。
+    """
+    import tkinter as tk
+    import lqa_studio as L
+    from widgets import Button
+
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    root.geometry("1000x700")
+    app.select("text")
+    root.update()
+    for _ in range(20):
+        root.update()
+        root.after(15)
+
+    c2 = app.txt_t.master
+    bottom = c2.winfo_rooty() + c2.winfo_height()
+    for ch in c2.winfo_children():
+        assert ch.winfo_rooty() + ch.winfo_height() <= bottom + 2, \
+            "%s 掉出结果卡" % ch.winfo_class()
+    assert app.txt_t.winfo_height() > 120, "结果框被压得太小"
+
+    labels = [b._text for b in _all_desc(c2) if isinstance(b, Button)]
+    for key in ("btn_copy_all", "btn_export_csv", "btn_save_as", "btn_play"):
+        assert L.t(key) in labels, "%s 不在结果卡里" % key
+    root.destroy()

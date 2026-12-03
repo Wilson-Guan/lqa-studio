@@ -974,39 +974,48 @@ class Studio:
 
         c2 = Card(p, t("card_result"))
         c2.pack(fill="both", expand=True, pady=10)
-        self.txt_t = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                             font=(T.f_num, 9), padx=12, pady=10, wrap="word")
-        self.txt_t.pack(fill="both", expand=True)
-        self.txt_t.configure(state="disabled")
-        self._placeholder(self.txt_t, t("ph_text"))
-        self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
-                                    font=(T.f_num, 8), anchor="w")
-        self.lb_txt_saved.pack(fill="x", pady=(6, 0))
+        # 底部两行按钮先钉住，文本框最后吃剩余高度：反过来 Text 默认请求
+        # 24 行，最小窗口里整行操作按钮会被顶到卡片外（复制/导出/播放全都
+        # 点不到，实测 1000x700 下整行不可见）
+        foot2 = tk.Frame(c2.inner, bg=T.surface)
+        foot2.pack(side="bottom", fill="x", pady=(8, 0))
+        Button(foot2, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right")
+        if not self.is_lite:
+            Button(foot2, t("btn_export_match"), "ghost", self._export_match_csv,
+                   width=104, height=32).pack(side="right", padx=(0, 8))
+            Button(foot2, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
+                   width=104, height=32).pack(side="right", padx=(0, 8))
+        Button(foot2, t("btn_export_update"), "ghost", self._export_lang_update_csv,
+               width=104, height=32).pack(side="right", padx=(0, 8))
+        Button(foot2, t("btn_export_csv"), "ghost", self._export_csv,
+               width=96, height=32).pack(side="right", padx=(0, 8))
+        Button(foot2, t("btn_open_txt_dir"), "ghost", self._open_txt_dir, width=118,
+               height=32, icon=I_FOLDER).pack(side="right", padx=(0, 8))
+
+        foot = tk.Frame(c2.inner, bg=T.surface)
+        foot.pack(side="bottom", fill="x", pady=(10, 0))
+        Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
+               width=110, icon=I_COPY, height=32).pack(side="right")
+        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96,
+               height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
+               width=96, height=32).pack(side="right", padx=(0, 8))
+
         prow = tk.Frame(c2.inner, bg=T.surface)
-        prow.pack(fill="x", pady=(0, 6))
+        prow.pack(side="bottom", fill="x", pady=(0, 6))
         tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, 8)).pack(side="left")
         self.prog_t = Progress(prow, width=240)
         self.prog_t.pack(side="left", padx=8)
         self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
         self.lb_prog_t.pack(side="left")
-        foot = tk.Frame(c2.inner, bg=T.surface)
-        foot.pack(fill="x", pady=(10, 0))
-        Button(foot, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right", padx=(0, 8))
-        if not self.is_lite:
-            Button(foot, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
-                   width=104, height=32).pack(side="right", padx=(0, 8))
-            Button(foot, t("btn_export_match"), "ghost", self._export_match_csv,
-                   width=104, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_export_update"), "ghost", self._export_lang_update_csv,
-               width=104, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_export_csv"), "ghost", self._export_csv, width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
-               width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_open_txt_dir"), "ghost", self._open_txt_dir, width=118,
-               height=32, icon=I_FOLDER).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
-               width=110, icon=I_COPY, height=32).pack(side="right")
+        self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
+                                    font=(T.f_num, 8), anchor="w", width=1)
+        self.lb_txt_saved.pack(side="bottom", fill="x", pady=(6, 0))
+        self.txt_t = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                             font=(T.f_num, 9), padx=12, pady=10, wrap="word", height=1)
+        self.txt_t.pack(fill="both", expand=True)
+        self.txt_t.configure(state="disabled")
+        self._placeholder(self.txt_t, t("ph_text"))
 
     # ---------- 语言包页 ----------
     def _page_lang(self):
