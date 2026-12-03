@@ -66,6 +66,48 @@ SCALE_VALUES = dict((v, k) for k, v in SCALE_LABELS.items())
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
 
+# 录屏质量：下拉显示当前语言，存设置时再换回 high/medium/low
+QUALITY_KEYS = (("q_high", "high"), ("q_medium", "medium"), ("q_low", "low"))
+
+
+def quality_labels():
+    return [t(k) for k, _v in QUALITY_KEYS]
+
+
+def quality_value(label, default="medium"):
+    for key, val in QUALITY_KEYS:
+        if label == t(key):
+            return val
+    return default
+
+
+COLOR_KEYS = (("c_red", "red"), ("c_yellow", "yellow"), ("c_green", "green"))
+
+
+def color_labels():
+    return [t(k) for k, _v in COLOR_KEYS]
+
+
+def color_value(label, default="red"):
+    for key, val in COLOR_KEYS:
+        if label == t(key):
+            return val
+    return default
+
+
+def color_label(value):
+    for key, val in COLOR_KEYS:
+        if val == value:
+            return t(key)
+    return t("c_red")
+
+
+def quality_label(value):
+    for key, val in QUALITY_KEYS:
+        if val == value:
+            return t(key)
+    return t("q_medium")
+
 
 def gal_page_size(avail, scale=1.0, thumb=GAL_THUMB[0], gap=6, more=40):
     """一页放几张缩略图：按卡片实际宽度算，并给「更多」按钮留位。
@@ -844,26 +886,35 @@ class Studio:
         self.sw_hl.pack(side="left", padx=(16, 6))
         tk.Label(row, text=t("label_click_hl"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
-        self.cb_hl_dur = ttk.Combobox(row, values=["0.3", "0.5", "1.0"], state="readonly", width=5)
+        # 第二行：高亮时长/颜色 + 输出选项。和上一行挤在一起时请求宽度
+        # 1024px（卡片只有 734px），颜色下拉和两个输出开关会被推出卡片
+        rowB = tk.Frame(c1.inner, bg=T.surface)
+        rowB.pack(fill="x", pady=(8, 0))
+        tk.Label(rowB, text=t("label_hl_dur"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left")
+        self.cb_hl_dur = ttk.Combobox(rowB, values=["0.3", "0.5", "1.0"], state="readonly", width=5)
         self.cb_hl_dur.set(self.st.get("click_hl_duration", "0.5"))
         self.cb_hl_dur.pack(side="left", padx=6)
         self.cb_hl_dur.bind("<<ComboboxSelected>>",
                             lambda e: self.st.__setitem__("click_hl_duration", self.cb_hl_dur.get()))
-        tk.Label(row, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left")
-        self.cb_hl_color = ttk.Combobox(row, values=["red", "yellow", "green"], state="readonly", width=7)
-        self.cb_hl_color.set(self.st.get("click_hl_color", "red"))
+        tk.Label(rowB, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, 8)).pack(side="left")
+        tk.Label(rowB, text=t("label_hl_color"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, 9)).pack(side="left", padx=(16, 0))
+        self.cb_hl_color = ttk.Combobox(rowB, values=color_labels(), state="readonly", width=7)
+        self.cb_hl_color.set(color_label(self.st.get("click_hl_color", "red")))
         self.cb_hl_color.pack(side="left", padx=6)
         self.cb_hl_color.bind("<<ComboboxSelected>>",
-                              lambda e: self.st.__setitem__("click_hl_color", self.cb_hl_color.get()))
-        self.sw_open_dir = Switch(row, self.st.get("video_open_dir", False),
+                              lambda e: self.st.__setitem__(
+                                  "click_hl_color", color_value(self.cb_hl_color.get())))
+        self.sw_open_dir = Switch(rowB, self.st.get("video_open_dir", False),
                                   command=lambda v: self.st.__setitem__("video_open_dir", v), bg=T.surface)
-        self.sw_open_dir.pack(side="left", padx=(14, 6))
-        tk.Label(row, text=t("label_open_dir"), bg=T.surface, fg=T.dim,
+        self.sw_open_dir.pack(side="left", padx=(20, 6))
+        tk.Label(rowB, text=t("label_open_dir"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
-        self.sw_copy_path = Switch(row, self.st.get("video_copy_path", False),
+        self.sw_copy_path = Switch(rowB, self.st.get("video_copy_path", False),
                                    command=lambda v: self.st.__setitem__("video_copy_path", v), bg=T.surface)
         self.sw_copy_path.pack(side="left", padx=(14, 6))
-        tk.Label(row, text=t("label_copy_path"), bg=T.surface, fg=T.dim,
+        tk.Label(rowB, text=t("label_copy_path"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, 9)).pack(side="left")
 
         encrow = tk.Frame(c1.inner, bg=T.surface)
@@ -876,9 +927,8 @@ class Studio:
         qrow = tk.Frame(c1.inner, bg=T.surface)
         qrow.pack(fill="x", pady=(8, 0))
         tk.Label(qrow, text=t("label_quality"), bg=T.surface, fg=T.dim, font=(T.f_ui, 9)).pack(side="left")
-        self.cb_quality = ttk.Combobox(qrow, values=["高", "中", "低"], state="readonly", width=8)
-        self.cb_quality.set({"high": "高", "medium": "中", "low": "低"}.get(
-            self.st.get("video_quality", "medium"), "中"))
+        self.cb_quality = ttk.Combobox(qrow, values=quality_labels(), state="readonly", width=9)
+        self.cb_quality.set(quality_label(self.st.get("video_quality", "medium")))
         self.cb_quality.pack(side="left", padx=8)
         tk.Label(qrow, text=t("label_quality_hint"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, 8)).pack(side="left", padx=8)
@@ -5439,8 +5489,7 @@ class Studio:
                                    or "http://localhost:11434")
         self.st["llm_api_key"] = self.var_llm_key.get().strip()
         self.st["watch_enabled"] = self.sw_watch.get()
-        self.st["video_quality"] = {"高": "high", "中": "medium", "低": "low"}.get(
-            self.cb_quality.get(), "medium")
+        self.st["video_quality"] = quality_value(self.cb_quality.get())
         old_lang = self.st.get("ui_lang", "zh")
         old_theme = self.st.get("theme", "dark")
         old_scale = self.st.get("ui_scale", "auto")

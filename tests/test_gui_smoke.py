@@ -2322,3 +2322,56 @@ def test_ledger_window_has_clear_and_clears(studio_app, monkeypatch):
     assert L.history.judgment_stats()[1] == 0
     assert L.history.count() >= 1, "历史条目不能被动"
     root.update()
+
+
+def test_recorder_params_localized_and_fit(monkeypatch):
+    """录屏参数栏：质量/高亮颜色要跟界面语言，且第二行不能把开关挤出卡片。"""
+    import tkinter as tk
+    import lqa_studio as L
+    from i18n import set_lang
+
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    set_lang("en")
+    app._rebuild_ui()
+    root.geometry("1000x700")
+    app.select("screen")
+    root.update()
+    for _ in range(20):
+        root.update()
+        root.after(15)
+
+    assert list(app.cb_quality["values"]) == ["High", "Medium", "Low"]
+    assert app.cb_quality.get() == "Medium"
+    assert app.cb_hl_color.get() == "Red"
+    app.cb_quality.set("High")
+    app.cb_hl_color.set("Green")
+    assert L.quality_value(app.cb_quality.get()) == "high"
+    assert L.color_value(app.cb_hl_color.get()) == "green"
+
+    c1 = app.pages["screen"].winfo_children()[0]
+    for row in c1.inner.winfo_children():
+        if row.winfo_class() != "Frame":
+            continue
+        kids = [k for k in row.winfo_children() if k.winfo_ismapped()]
+        if not kids:
+            continue
+        right = max(k.winfo_rootx() + k.winfo_width() for k in kids)
+        assert right <= row.winfo_rootx() + row.winfo_width() + 2, \
+            "参数行有控件被挤出卡片（多了 %d px）" % (right - (row.winfo_rootx() + row.winfo_width()))
+    root.destroy()
