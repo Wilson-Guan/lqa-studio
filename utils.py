@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.217"
+APP_VER = "1.8.218"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -965,6 +965,21 @@ def quick_check():
         if not module_present(mod):
             issues.append(name)
     return (not issues, issues)
+
+
+def rotate_log(path, max_bytes=1024 * 1024):
+    """日志超过 max_bytes 就轮转一份 `.1`，返回是否轮转了。
+
+    只增不减的日志最后要么打开要等半天，要么被人顺手删掉（连带丢掉最近的证据）。
+    轮转而不是清空：最近一次故障往往就压在上一份里。
+    """
+    try:
+        if os.path.getsize(path) <= max_bytes:
+            return False
+        os.replace(path, path + ".1")
+        return True
+    except Exception:
+        return False
 
 
 def crash_log_summary(log_dir=None):

@@ -827,3 +827,20 @@ def test_self_check_warns_on_recent_crash(monkeypatch):
         "count": 1, "last": "2026-11-01 10:00:00", "size": 512, "age_hours": 800.0})
     items = {it["key"]: it for it in utils.self_check_items(dict(utils.default_settings()))}
     assert items["崩溃日志"]["level"] == "ok"
+
+
+def test_rotate_log_keeps_previous_copy(tmp_path):
+    """日志超限时轮转成 .1：不能直接清空（最近一次故障常在上一份里）。"""
+    log = tmp_path / "push.log"
+    log.write_text("x" * 2000, encoding="utf-8")
+    assert utils.rotate_log(str(log), max_bytes=1000) is True
+    assert not log.exists()
+    assert (tmp_path / "push.log.1").read_text(encoding="utf-8") == "x" * 2000
+
+    # 还没超限：不动它
+    log.write_text("small", encoding="utf-8")
+    assert utils.rotate_log(str(log), max_bytes=1000) is False
+    assert log.read_text(encoding="utf-8") == "small"
+
+    # 文件不存在也不能报错
+    assert utils.rotate_log(str(tmp_path / "nope.log")) is False

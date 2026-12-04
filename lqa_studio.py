@@ -34,7 +34,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
-                   crash_log_summary,
+                   crash_log_summary, rotate_log,
                    sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -4826,7 +4826,10 @@ class Studio:
         try:
             d = os.path.join(HERE, "logs")
             os.makedirs(d, exist_ok=True)
-            with io.open(os.path.join(d, "push.log"), "a", encoding="utf-8") as fh:
+            path = os.path.join(d, "push.log")
+            # 反复失败时这个文件会一直涨：跟崩溃日志一样按 1MB 轮转
+            rotate_log(path, CRASH_LOG_MAX)
+            with io.open(path, "a", encoding="utf-8") as fh:
                 fh.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), line))
         except Exception:
             pass
@@ -6871,13 +6874,8 @@ def _crash_log_write(log_dir, exc_type, exc, tb, thread_name=""):
     try:
         os.makedirs(log_dir, exist_ok=True)   # 目录被删/没建过时也要能落盘
         path = os.path.join(log_dir, "error.log")
-        # 长期运行的机器上这个文件只增不减：超过 1MB 就轮转一份 .1，
-        # 否则打开日志目录要等半天，也容易被人随手删掉（连带丢掉最近证据）
-        try:
-            if os.path.getsize(path) > CRASH_LOG_MAX:
-                os.replace(path, path + ".1")
-        except Exception:
-            pass
+        # 长期运行的机器上这个文件只增不减：超过 1MB 就轮转一份 .1
+        rotate_log(path, CRASH_LOG_MAX)
         with io.open(path, "a", encoding="utf-8") as fh:
             fh.write("\n==== %s ====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
             if thread_name:
