@@ -102,6 +102,83 @@ def test_about_env_filled_in_background(studio_app):
     assert len(studio.deps_box.winfo_children()) == 2
 
 
+def test_about_dependencies_fill_card_at_min_window(studio_app):
+    """关于页的依赖格子：不被卡片裁掉、不切版本号、右边不白留一条。
+
+    三个真问题（合入 About 页改版时量出来的）：
+    1. 体检结果晚到，格子长高了但卡片还是旧高度——整块依赖被压成 1px；
+    2. 三列在最小窗口只有 205px 一格，ffmpeg 长版本号被切掉半截；
+    3. “环境就绪”小牌挂在 info 上 pack(side="right")，把下面所有行的宽度
+       从 721px 砍到 633px，右边白出一大条。
+    """
+    studio, root = studio_app
+    root.deiconify()
+    root.geometry("1000x700")
+    studio.select("about")
+    deps = [
+        "faster-whisper 1.2.1", "soundcard installed", "Pillow 12.0.0",
+        "numpy 2.5.5", "ffmpeg 8.1.1-full_build-www.gyan.dev",
+        "tesseract 5.4.0.20240606",
+    ]
+    studio._apply_about_env({"ok": True, "issues": [], "deps": deps})
+
+    def settle(seconds=1.5):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            root.update_idletasks()
+            root.update()
+            time.sleep(0.02)
+
+    # 等页面自己的体检先落地，再用这批依赖重填（否则会被 120ms 后的异步回填覆盖）
+    settle(1.5)
+    studio._apply_about_env({"ok": True, "issues": [], "deps": deps})
+    settle(0.8)
+    card = studio.sc_about.inner.winfo_children()[0]
+    box = studio.deps_box
+    cells = box.winfo_children()
+    assert len(cells) == len(deps)
+    assert int(card.cget("height")) >= (card.inner.winfo_reqheight()
+                                        + 2 * card._pad - 1), \
+        "依赖格子被卡片裁掉了（卡片 %s / 内容 %s）" % (
+            card.cget("height"), card.inner.winfo_reqheight())
+    assert box.winfo_height() > 40, "依赖格子只有 %dpx 高" % box.winfo_height()
+    assert box.winfo_width() >= card.inner.winfo_width() - 2, \
+        "依赖格子没撑满卡片（%d / %d）" % (box.winfo_width(), card.inner.winfo_width())
+    cols = {c.grid_info()["column"] for c in cells}
+    assert cols == {0, 1}, "最小窗口应该排两列，实际 %r" % (cols,)
+    for cell in cells:
+        pad = int(cell.cget("padx"))
+        assert int(cell.cget("wraplength")) <= cell.winfo_width() - 2 * pad, \
+            "换行宽度超过格子可用宽度，长版本号会被切：%r" % (cell.cget("text"),)
+
+    # 窗口变宽要回到三列，否则右侧留出大片空白
+    root.geometry("1220x780")
+    settle(2.0)
+    cols_wide = {c.grid_info()["column"] for c in box.winfo_children()}
+    assert cols_wide == {0, 1, 2}, "窗口变宽后没回到三列：%r" % (cols_wide,)
+
+
+def test_tool_version_line_keeps_the_version(studio_app):
+    """依赖清单里的工具版本：砍掉 Copyright 尾巴，不能只取前 50 字符。
+
+    旧实现 [:50] 把 ffmpeg 那行截成
+    “8.1.1-full_build-www.gyan.dev Copyright (c) 2000-2”（看着像版本号），
+    tesseract 那行又会把名字重复写两遍。
+    """
+    import lqa_studio as L
+
+    summary = L.Studio._tool_summary
+    assert summary("ffmpeg", "ffmpeg version 8.1.1-full_build-www.gyan.dev "
+                             "Copyright (c) 2000-2026 the FFmpeg developers") \
+        == "ffmpeg 8.1.1-full_build-www.gyan.dev"
+    assert summary("tesseract", "tesseract v5.4.0.20240606") == "tesseract 5.4.0.20240606"
+    assert summary("ffmpeg", "ffmpeg version 6.0-static Copyright (c) 2000-2023") \
+        == "ffmpeg 6.0-static"
+    long_out = summary("ffmpeg", "ffmpeg version " + "9" * 90)
+    assert long_out.endswith("…"), "超长版本号要打省略号，不能静默截断：%r" % long_out
+    assert len(long_out) <= len("ffmpeg ") + 48
+
+
 def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
     """输出目录不可用（U 盘拔了 / 路径是文件）时回落到默认目录，不能起不来。"""
     import tkinter as tk

@@ -2998,8 +2998,12 @@ class Studio:
         tk.Label(brand, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_body)).pack(anchor="w", pady=(1, 0))
         # 体检要跑 ffmpeg/tesseract 子进程（本机 3.5s），不能在启动路径上等
-        self.lb_env = tk.Label(info, text=t("env_checking"), bg=T.accent_soft, fg=T.dim2,
-                               font=(T.f_ui, T.fs_label, "bold"),
+        #
+        # 挂在 identity 里而不是 info 里：pack 的 side="right" 会把右侧那一竖
+        # 从整个父框里切出去，下面的按钮行/依赖格子都只能拿到 633px（真宽
+        # 721px），右边白白空出一条。放在品牌行里，只占这一行。
+        self.lb_env = tk.Label(identity, text=t("env_checking"), bg=T.accent_soft,
+                               fg=T.dim2, font=(T.f_ui, T.fs_label, "bold"),
                                padx=10, pady=5)
         self.lb_env.pack(side="right", anchor="n", padx=(12, 0), pady=(2, 0))
         urow = tk.Frame(info, bg=T.surface)
@@ -3366,9 +3370,48 @@ class Studio:
         for child in box.winfo_children():
             child.destroy()
         deps = env.get("deps") or []
-        for col in range(3):
-            box.grid_columnconfigure(col, weight=1, uniform="dependency")
         dep_labels = []
+        grid_state = {"cols": 3}      # 首帧先按三列排，量到实际宽度再重排
+        card = box.master
+        while card is not None and not isinstance(card, Card):
+            card = getattr(card, "master", None)
+        sync_state = {"pending": False}
+
+        def sync_about_card(attempt=0, last_req=None):
+            """把卡片高度重算到能装下依赖格子。
+
+            依赖版本是在卡片第一帧布局之后才到的：网格一行行长出来，卡片
+            还是旧高度，整块依赖就被压在 1px 里（界面上就是「依赖环境」
+            下面一片空白）。控件从“已 grid”到“算出请求尺寸”之间隔着一趟
+            布局，after_idle 常常赶不上，因此等请求高度稳定下来才收手。
+            """
+            if card is None:
+                return
+            try:
+                if not card.winfo_exists():
+                    return
+                req = card.inner.winfo_reqheight()
+                card._sync_inner()
+                # 重排（三列换两列）要等下一趟布局才算出新的请求高度，
+                # 所以「高度够了」不能当停止条件：看着够了，下一拍还会长高。
+                # 只有请求高度不再变化才算稳定。
+                if attempt < 3 and req != last_req:
+                    self.root.after(80, lambda: sync_about_card(attempt + 1, req))
+            except tk.TclError:
+                pass
+
+        def request_card_sync():
+            # 重排（换列数/换行宽）也会让格子变高，不能只在体检回调里同步一次
+            if card is None or sync_state["pending"]:
+                return
+            sync_state["pending"] = True
+
+            def run():
+                sync_state["pending"] = False
+                sync_about_card(0)
+
+            self.root.after(30, run)
+
         for index, line in enumerate(deps):
             label = tk.Label(box, text=line, bg=T.surface2, fg=T.dim,
                              font=(T.f_num, T.fs_caption), anchor="w",
@@ -3377,31 +3420,42 @@ class Studio:
                        padx=(0, 6), pady=(0, 4))
             dep_labels.append(label)
 
-        def resize_dependencies(event):
-            width = max(140, (event.width - 18) // 3 - 8)
+        def layout_dependencies(box_width):
+            # 三列在最小窗口（内容区约 630px）只有 205px 一格，ffmpeg 那行
+            # “8.1.1-full_build-www.gyan.dev” 这种长版本号放不下，会被卡片
+            # 边缘切掉半截——依赖清单本来就是给人对版本的，切了就没用了。
+            # 窄的时候改排两列，字宽跟着格子重算（换行宽度要扣掉 label 的
+            # padx，否则文字仍会顶到右边被裁）。
+            if box_width <= 1:
+                return                  # 还没上屏，等真正的 Configure
+            cols = 3 if box_width >= 760 else 2
+            # 每格可用字宽 = 列宽 − 格间 6px − label 自己的左右 padx 16px
+            text_width = max(120, (box_width - (cols - 1) * 6) // cols - 6 - 2 * 8)
+            if cols != grid_state["cols"]:
+                grid_state["cols"] = cols
+                for col in range(3):
+                    if col < cols:
+                        box.grid_columnconfigure(col, weight=1, uniform="dependency")
+                    else:
+                        # 空列不能留在 uniform 组里：权重 0 的等宽列仍会
+                        # 占掉三分之一，两列的格子就只剩 172px 了
+                        box.grid_columnconfigure(col, weight=0, uniform="")
+                for index, label in enumerate(dep_labels):
+                    if label.winfo_exists():
+                        label.grid_configure(row=index // cols, column=index % cols)
             try:
                 for label in dep_labels:
-                    if label.winfo_exists():
-                        label.configure(wraplength=width)
+                    if label.winfo_exists() and int(label.cget("wraplength")) != text_width:
+                        label.configure(wraplength=text_width)
             except tk.TclError:
                 pass
+            request_card_sync()
 
-        box.bind("<Configure>", resize_dependencies, add="+")
-        # Dependency versions arrive after the About card's first layout pass.
-        # Re-measure its content once the grid has settled so the last row stays
-        # inside the card instead of being clipped at the old first-frame height.
-        card = box.master
-        while card is not None and not isinstance(card, Card):
-            card = getattr(card, "master", None)
-        if card is not None:
-            def sync_about_card():
-                try:
-                    if card.winfo_exists():
-                        card._sync_inner()
-                except tk.TclError:
-                    pass
-
-            self.root.after_idle(sync_about_card)
+        # 重新体检会再走一遍这里：先解绑上一次的处理函数，别让更新次数越攒越多
+        box.unbind("<Configure>")
+        box.bind("<Configure>", lambda e: layout_dependencies(e.width), add="+")
+        layout_dependencies(box.winfo_width())
+        request_card_sync()
 
     def _warn_out_root(self):
         err = getattr(self, "_out_root_error", "")
@@ -3439,6 +3493,32 @@ class Studio:
         except Exception as e:
             self.toast.show(t("msg_open_settings_fail") % e, "err")
 
+    @staticmethod
+    def _tool_summary(name, line, limit=48):
+        """把 `xxx -version` 首行缩成格子里能看的一句。
+
+        原来直接 [:50]：ffmpeg 那行会停在
+        “8.1.1-full_build-www.gyan.dev Copyright (c) 2000-2”，半个数字
+        看着像版本号；tesseract 那行又会被加上第二遍名字。
+        这里只留版本号本身，真超过宽度才用省略号。
+        """
+        text = (line or "").strip()
+        for prefix in ("ffmpeg version ", "ffmpeg ", "tesseract "):
+            if text.lower().startswith(prefix.lower()):
+                text = text[len(prefix):].strip()
+                break
+        if len(text) > 1 and text[0] in "vV" and text[1].isdigit():
+            text = text[1:]
+        for cut in (" Copyright", " copyright", " (c)", ","):
+            idx = text.find(cut)
+            if idx > 0:
+                text = text[:idx].strip()
+        if not text:
+            return name
+        if len(text) > limit:
+            text = text[:limit - 1].rstrip() + "…"
+        return "%s %s" % (name, text)
+
     def _deps(self):
         out = []
         for mod, name in (("faster_whisper", "faster-whisper"), ("soundcard", "soundcard"),
@@ -3450,10 +3530,11 @@ class Studio:
             except Exception:
                 out.append("%s %s" % (name, t("dep_missing")))
         ver = tool_version([FFMPEG, "-version"])
-        out.append("ffmpeg " + (ver.replace("ffmpeg version ", "")[:50] if ver
-                                else t("dep_missing")))
+        out.append(self._tool_summary("ffmpeg", ver) if ver else
+                   "ffmpeg " + t("dep_missing"))
         ver = tool_version(["tesseract", "--version"])
-        out.append("tesseract " + (ver[:50] if ver else t("dep_missing")))
+        out.append(self._tool_summary("tesseract", ver) if ver else
+                   "tesseract " + t("dep_missing"))
         return out
 
     # 关于页的快捷键表：与 _bind_keys / osutil.HOTKEY_BINDINGS 保持一致
