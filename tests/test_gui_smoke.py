@@ -4256,3 +4256,26 @@ def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path
     studio._apply_hist_missing(getattr(studio, "_hist_missing_seq", 0) - 1, [])
     assert studio.lb_hist.size() == 1
     root.update()
+
+
+def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, tmp_path):
+    """缺 tesseract 时不能只说「[WinError 2] 找不到指定的文件」，要点名缺什么。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    path = str(tmp_path / "shot.png")
+    Image.new("RGB", (8, 8), (0, 0, 0)).save(path)
+
+    def boom(*a, **kw):
+        raise FileNotFoundError(2, "系统找不到指定的文件。")
+
+    monkeypatch.setattr(L, "run_hidden", boom)
+    studio._ocr_worker(path)
+
+    msgs = []
+    while not studio.q.empty():
+        msgs.append(studio.q.get())
+    text = " ".join(str(m) for m in msgs)
+    assert "tesseract" in text and "[WinError 2]" not in text

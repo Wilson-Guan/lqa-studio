@@ -102,6 +102,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-05 19:10）
+- 主题：缺外部工具时的报错等于没说。没装 tesseract 时点 OCR，界面上是「OCR 失败：[WinError 2] 系统找不到指定的文件。」；没装 ffmpeg/faster-whisper 时转写也是同一句原文——用户根本看不出缺的是哪个工具、该做什么。
+- 改法：`_ocr_worker` 单独捕获 `FileNotFoundError`，改成「找不到 tesseract：OCR 判读需要它。装好并加入 PATH 后，在「关于」页跑一次环境自检确认」；转写侧捕获 `FileNotFoundError` 并区分 faster-whisper / ffmpeg，提示「找不到 X：这个功能需要它…」。新增两条四语文案（`msg_ocr_no_tool` / `msg_missing_tool`）。
+- 验证：新增界面用例——把 `run_hidden` 换成抛 `FileNotFoundError` 后跑 `_ocr_worker`，队列里出现 tesseract 字样且不再出现 `[WinError 2]`；OCR 相关 4 项、i18n 守卫 17 项全过。版本 1.8.235。
+
 ## 最近一次升级（2026-12-05 18:20）
 - 主题：查语言包只能开界面。脚本/排查时要确认「这句台词在不在、idx 是多少」，只能开窗口手输关键词再抄结果。
 - 改法：把界面里的查询构造抽成模块级 `langpack_filter()` / `langpack_page()`（`%`、`_` 仍按字面匹配），界面与命令行共用一份；新增 `--lang-search <关键词> [--col all|key|zh|en] [--limit N] [--db 语言包.sqlite]`，按 TSV 打印 `idx/key/zh/en`，无结果、参数错、库不存在各有明确结论与退出码。README 补用法。

@@ -5222,6 +5222,10 @@ class Studio:
                     if db and os.path.exists(db):
                         self.q.put(("status", tr("匹配语言包中…")))
                         self._ocr_match_worker(text, db)
+        except FileNotFoundError:
+            # 只报「[WinError 2] 系统找不到指定的文件」等于没说：点名缺的是 tesseract
+            self.q.put(("ocr", t("msg_ocr_no_tool")))
+            self.q.put(("toast", (t("msg_ocr_no_tool"), "err")))
         except Exception as e:
             self.q.put(("ocr", t("msg_ocr_fail") % e))
         finally:
@@ -5600,6 +5604,14 @@ class Studio:
                 else:
                     self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
             return True
+        except FileNotFoundError as e:
+            missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
+            msg = t("msg_missing_tool") % missing
+            self.q.put((sink, msg))
+            self.q.put(("progress", sink, 100))
+            if not quiet:
+                self.q.put(("toast", (msg, "err")))
+            return False
         except Exception as e:
             self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
