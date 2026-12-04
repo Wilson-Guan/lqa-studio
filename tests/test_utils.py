@@ -900,3 +900,32 @@ def test_settings_writes_stay_inside_tmp():
     if os.path.exists(real):      # CI 的干净检出里没有这个文件，那就已经说明没写进去
         with open(real, encoding="utf-8") as fh:
             assert "should-not-leak" not in fh.read(), "真实设置被用例写脏了"
+
+
+def test_failure_log_roundtrip_and_rotation(tmp_path):
+    """最近的失败要能读回来（诊断包靠它区分「没反应」是失败在哪一步）。"""
+    d = str(tmp_path / "logs")
+    assert utils.append_failure_log(d, "ocr", "tesseract 未找到\n第二行")
+    assert utils.append_failure_log(d, "transcribe", "ffmpeg 解码失败")
+
+    rows = utils.read_failure_log(d)
+    assert [r[1] for r in rows] == ["transcribe", "ocr"], "新的在前"
+    assert "\n" not in rows[1][2], "一条只占一行"
+    assert rows[1][2].startswith("tesseract")
+
+    # 超过上限只保留最近 limit 条
+    for i in range(30):
+        utils.append_failure_log(d, "ocr", "e%d" % i)
+    assert len(utils.read_failure_log(d, limit=5)) == 5
+
+    # 目录不存在 / 文件不存在都不抛
+    assert utils.read_failure_log(str(tmp_path / "none")) == []
+
+
+def test_failure_log_rotates_when_large(tmp_path):
+    d = str(tmp_path / "logs")
+    for i in range(200):
+        utils.append_failure_log(d, "ocr", "x" * 200, max_bytes=2000)
+    files = sorted(os.listdir(d))
+    assert "failures.log" in files
+    assert "failures.log.1" in files, "超过上限要轮转一份"

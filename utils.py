@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.235"
+APP_VER = "1.8.236"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1027,6 +1027,40 @@ def rotate_log(path, max_bytes=1024 * 1024):
         return True
     except Exception:
         return False
+
+
+def append_failure_log(log_dir, kind, message, max_bytes=512 * 1024):
+    """把一次「功能失败」记进 logs/failures.log（一行一条，带时间与类别）。
+
+    和崩溃日志分开：OCR/转写失败多半不是崩溃，但用户嘴里都是「它就是没反应」，
+    诊断包里能看到「最近失败了几次、失败在哪一步」才问得下去。
+    """
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        path = os.path.join(log_dir, "failures.log")
+        rotate_log(path, max_bytes)
+        line = "%s\t%s\t%s" % (time.strftime("%Y-%m-%d %H:%M:%S"), kind,
+                                str(message or "").replace("\n", " ")[:300])
+        with io.open(path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+        return True
+    except Exception:
+        return False
+
+
+def read_failure_log(log_dir, limit=20):
+    """读最近的失败记录，返回 [(时间, 类别, 说明)]（新的在前）。"""
+    path = os.path.join(log_dir or "", "failures.log")
+    out = []
+    try:
+        with io.open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                parts = line.rstrip("\n").split("\t", 2)
+                if len(parts) == 3:
+                    out.append(tuple(parts))
+    except Exception:
+        return []
+    return list(reversed(out[-limit:]))
 
 
 def crash_log_summary(log_dir=None):

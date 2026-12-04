@@ -102,6 +102,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-05 20:00）
+- 主题：OCR/转写失败只弹一次就没了。用户说「它就是没反应」，而真正的失败原因（缺工具、解码失败、模型加载失败）在对话里早被后面的日志刷掉，诊断包里也看不到。
+- 改法：新增 `utils.append_failure_log()` / `read_failure_log()`（一行一条：时间、类别、说明；按 512KB 轮转）。OCR 与转写的失败路径都记一条（缺工具也记）；诊断包带上 `logs/failures.log` 尾部，`meta.txt` 增加 `last_failures=N` 与 `last_failure=<类别:说明>`（取最近两条）。README 的 `--diag` 说明同步。
+- 验证：新增 2 个用例——写入/读回顺序与单行化、limit 生效、目录不存在不抛；写满 200 条后出现 `failures.log.1` 轮转。`utils + end_to_end` 76 项全过；本机生成诊断包确认 `last_failures=0`（干净的机器上就是 0，不是漏字段）。版本 1.8.236。
+
 ## 最近一次升级（2026-12-05 19:10）
 - 主题：缺外部工具时的报错等于没说。没装 tesseract 时点 OCR，界面上是「OCR 失败：[WinError 2] 系统找不到指定的文件。」；没装 ffmpeg/faster-whisper 时转写也是同一句原文——用户根本看不出缺的是哪个工具、该做什么。
 - 改法：`_ocr_worker` 单独捕获 `FileNotFoundError`，改成「找不到 tesseract：OCR 判读需要它。装好并加入 PATH 后，在「关于」页跑一次环境自检确认」；转写侧捕获 `FileNotFoundError` 并区分 faster-whisper / ffmpeg，提示「找不到 X：这个功能需要它…」。新增两条四语文案（`msg_ocr_no_tool` / `msg_missing_tool`）。

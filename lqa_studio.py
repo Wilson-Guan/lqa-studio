@@ -34,7 +34,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
-                   crash_log_summary, rotate_log,
+                   crash_log_summary, rotate_log, append_failure_log, read_failure_log,
                    sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -119,7 +119,7 @@ def build_diagnostics(st, path, lite=False):
                 safe[k] = _mask_secret(safe[k])
         z.writestr("settings.json", json.dumps(safe, ensure_ascii=False, indent=2))
         log_dir = os.path.join(HERE, "logs")
-        for name, keep in (("error.log", 300), ("push.log", 200)):
+        for name, keep in (("error.log", 300), ("push.log", 200), ("failures.log", 200)):
             src = os.path.join(log_dir, name)
             if not os.path.exists(src):
                 continue
@@ -138,6 +138,10 @@ def build_diagnostics(st, path, lite=False):
             z.writestr("history_recent.txt", "\n".join(lines))
         except Exception:
             pass
+        try:
+            recent_failures = read_failure_log(log_dir, 20)
+        except Exception:
+            recent_failures = []
         try:
             _c = crash_log_summary(log_dir)
         except Exception:
@@ -176,6 +180,9 @@ def build_diagnostics(st, path, lite=False):
             "db_size=%s" % human_size(db_size),
             "db_last_error=%s" % (db_last_error[:200] or "-"),
             "db_last_backup=%s" % (db_last_backup or "-"),
+            "last_failures=%d" % len(recent_failures),
+            "last_failure=%s" % ((" | ".join("%s:%s" % (k, m[:40])
+                                             for _t, k, m in recent_failures[:2])) or "-"),
             "crashes=%d" % crash_count,
             "last_crash=%s" % (last_crash or "-"),
             "selfcheck_missing=%d" % sum(1 for it in check_items
@@ -5224,9 +5231,11 @@ class Studio:
                         self._ocr_match_worker(text, db)
         except FileNotFoundError:
             # 只报「[WinError 2] 系统找不到指定的文件」等于没说：点名缺的是 tesseract
+            append_failure_log(os.path.join(HERE, "logs"), "ocr", "tesseract 未找到")
             self.q.put(("ocr", t("msg_ocr_no_tool")))
             self.q.put(("toast", (t("msg_ocr_no_tool"), "err")))
         except Exception as e:
+            append_failure_log(os.path.join(HERE, "logs"), "ocr", e)
             self.q.put(("ocr", t("msg_ocr_fail") % e))
         finally:
             self._ocr_release(path)
@@ -5606,6 +5615,7 @@ class Studio:
             return True
         except FileNotFoundError as e:
             missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
+            append_failure_log(os.path.join(HERE, "logs"), "transcribe", "%s 未找到" % missing)
             msg = t("msg_missing_tool") % missing
             self.q.put((sink, msg))
             self.q.put(("progress", sink, 100))
@@ -5613,6 +5623,7 @@ class Studio:
                 self.q.put(("toast", (msg, "err")))
             return False
         except Exception as e:
+            append_failure_log(os.path.join(HERE, "logs"), "transcribe", e)
             self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
             if not quiet:
