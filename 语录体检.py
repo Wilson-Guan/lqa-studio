@@ -52,16 +52,22 @@ def resolve_db(explicit=None):
     return DB if os.path.exists(DB) else ""
 SR = 16000
 FFMPEG = "ffmpeg"
+AUDIO_DECODE_TIMEOUT = 900        # 秒：长录音解码也要给足，但不能无限等
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 
 
 def load_audio(path):
     try:
         raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
-                              "-f", "f32le", "-"], capture_output=True).stdout
+                              "-f", "f32le", "-"], capture_output=True,
+                             timeout=AUDIO_DECODE_TIMEOUT).stdout
     except FileNotFoundError:
         # 没装 ffmpeg 时给一句人话，而不是抛一屏 traceback
         raise SystemExit("找不到 ffmpeg：请先安装并加入 PATH（解码音频需要）")
+    except subprocess.TimeoutExpired:
+        # 损坏的容器/网络盘上的文件会让 ffmpeg 一直读下去：宁可报超时，别什么都不说就卡住
+        raise SystemExit("ffmpeg 解码超过 %d 秒：%s（文件可能损坏，或所在磁盘响应慢）"
+                         % (AUDIO_DECODE_TIMEOUT, path))
     except Exception as e:
         raise SystemExit("ffmpeg 解码失败：%s（%s）" % (path, e))
     if not raw:

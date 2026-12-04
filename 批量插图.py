@@ -38,12 +38,19 @@ def _settings():
 TOKEN = str(_settings().get("feishu_token") or "")
 SHEET = str(_settings().get("feishu_sheet") or "")
 COL = "I"
+CLI_TIMEOUT = 120      # 秒：单格插图超过这个时间基本就是卡住，不无限等
 
 
 def run(args):
     # Windows 下 lark-cli 只有 .cmd 垫片，subprocess 直接找 exe 会 WinError 2，走 shell
     cmd = "lark-cli " + " ".join('"%s"' % a if (" " in a or "\\" in a) else a for a in args)
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", shell=True)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                           shell=True, timeout=CLI_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        # 网络/鉴权卡住时以前会无限等，一整批插图就挂在那里、屏幕上什么都没有
+        return {"ok": False, "error": {"message": "lark-cli 超过 %d 秒无响应（网络或鉴权卡住）"
+                                               % CLI_TIMEOUT}}
     try:
         return json.loads(p.stdout)
     except Exception:

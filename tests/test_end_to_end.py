@@ -389,3 +389,53 @@ def test_cli_self_check_json_is_machine_readable(tmp_path):
                            cwd=root, capture_output=True, text=True, timeout=240)
     assert plain.returncode == 0, "人读版不能因为缺组件就非零退出"
     assert "LQA Studio" in plain.stdout
+
+
+def test_batch_insert_reports_cli_timeout_instead_of_hanging(tmp_path):
+    """lark-cli 卡住（网络/鉴权）时给一句能看懂的话，不要无限等下去。"""
+    import importlib.util
+    import subprocess as sp
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "batchinsert_to", os.path.join(root, "批量插图.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def boom(*a, **kw):
+        assert kw.get("timeout"), "外部命令必须带超时"
+        raise sp.TimeoutExpired(cmd="lark-cli", timeout=kw["timeout"])
+
+    real_run = mod.subprocess.run
+    mod.subprocess.run = boom
+    try:
+        res = mod.run(["sheets", "+cells-set-image"])
+    finally:
+        mod.subprocess.run = real_run
+    assert res["ok"] is False
+    assert "无响应" in res["error"]["message"]
+
+
+def test_quote_check_reports_ffmpeg_timeout(tmp_path):
+    """损坏文件让 ffmpeg 卡住时报超时，别让人以为工具没反应。"""
+    import importlib.util
+    import subprocess as sp
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "quotecheck_to", os.path.join(root, "语录体检.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def boom(*a, **kw):
+        assert kw.get("timeout"), "ffmpeg 调用必须带超时"
+        raise sp.TimeoutExpired(cmd="ffmpeg", timeout=kw["timeout"])
+
+    real_run = mod.subprocess.run
+    mod.subprocess.run = boom
+    try:
+        with pytest.raises(SystemExit) as err:
+            mod.load_audio(str(tmp_path / "broken.wav"))
+    finally:
+        mod.subprocess.run = real_run
+    assert "超过" in str(err.value)

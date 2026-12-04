@@ -411,7 +411,9 @@ def get_clipboard_text():
             return ""
     # Mac：pbpaste
     try:
-        return subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+        # 带超时：剪贴板服务偶尔卡住，主线程等它会整窗假死
+        return subprocess.run(["pbpaste"], capture_output=True, text=True,
+                              timeout=5).stdout
     except Exception:
         return ""
 
