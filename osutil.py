@@ -35,8 +35,20 @@ def popen_hidden(cmd, **kw):
     return subprocess.Popen(cmd, **_hidden_kw(kw))
 
 
+def _external_open_blocked():
+    """测试/批处理里禁止真的弹窗口（资源管理器、Finder、浏览器）。
+
+    设 `LQA_STUDIO_NO_OPEN=1` 即可。pytest 的 conftest 会给每个用例打开它——
+    否则像诊断包导出这种「打包完自动定位文件」的流程，每次跑测试都会在桌面上
+    留一个资源管理器窗口。
+    """
+    return os.environ.get("LQA_STUDIO_NO_OPEN") == "1"
+
+
 def open_path(path):
     """用系统默认程序打开文件/目录。"""
+    if _external_open_blocked():
+        return
     try:
         if IS_WIN:
             os.startfile(path)
@@ -48,6 +60,8 @@ def open_path(path):
 
 def reveal_in_folder(path):
     """在文件管理器里定位这个文件（Windows 资源管理器、Mac Finder）。"""
+    if _external_open_blocked():
+        return
     try:
         if IS_WIN:
             subprocess.Popen(["explorer", "/select,%s" % os.path.normpath(path)])

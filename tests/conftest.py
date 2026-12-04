@@ -12,6 +12,18 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def no_external_windows(monkeypatch):
+    """任何用例都不许真的弹出资源管理器 / Finder / 浏览器窗口。
+
+    起因：2026-12-04 一次完整跑测后桌面留下 10 个指向 `%TEMP%\\pytest-of-…` 的窗口
+    （pytest-739/748/753/754/755，每次两个 test_diagnostics_*_s0）。原因是
+    `_export_diagnostics()` 打包完会 `reveal_in_folder()`，而这两个用例只 patch 了
+    `open_path`。这里在 osutil 层统一叫停，不靠每个用例自己记得。
+    """
+    monkeypatch.setenv("LQA_STUDIO_NO_OPEN", "1")
+
+
+@pytest.fixture(autouse=True)
 def isolate_state_files(tmp_path, monkeypatch):
     """把 index / terminology 的落盘路径全部指到 tmp_path。"""
     index = importlib.import_module("index")
