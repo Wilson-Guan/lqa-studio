@@ -526,6 +526,13 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert pct.returncode == 0
     assert "19551501_02" in pct.stdout
 
+    # --idx-prefix：只看某个角色（语段前缀）的台词，计数同样生效
+    pref = run("--lang-search", "Hello", "--db", db, "--idx-prefix", "19551501_")
+    assert pref.returncode == 0
+    assert "19551501_01" in pref.stdout and "19551502_01" not in pref.stdout
+    assert run("--lang-search", "Hello", "--db", db, "--idx-prefix",
+               "19551501_", "--count").stdout.strip() == "1"
+
     # --count：只给个数，不打印整页
     cnt = run("--lang-search", "Hello", "--db", db, "--count")
     assert cnt.returncode == 0

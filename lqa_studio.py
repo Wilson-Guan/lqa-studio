@@ -202,13 +202,17 @@ def lang_col_labels():
     return [t(k) for _v, k in LANG_COLS]
 
 
-def langpack_filter(words, col="all"):
+def langpack_filter(words, col="all", idx_prefix=""):
     """把关键词与列选择变成 (where 片段列表, 参数列表)。
 
     界面与 `--lang-search` 共用一份，避免两处 SQL 写法各错一半。
     `%` 和 `_` 按字面匹配：查「100%」「player_name」时不该当通配符。
     """
     where, args = [], []
+    if idx_prefix:
+        # 按语段前缀筛（19551501 → 某角色的全部台词）；和关键词是 AND 关系
+        where.append("(idx like ? escape '!')")
+        args.append(like_literal(idx_prefix) + "%")
     for w in words:
         like = like_literal(w)
         if col == "zh":
@@ -224,10 +228,10 @@ def langpack_filter(words, col="all"):
     return where, args
 
 
-def langpack_count(db, words, col="all"):
+def langpack_count(db, words, col="all", idx_prefix=""):
     """当前条件下的命中总数（只数不取，脚本判断覆盖率时用）。"""
     import sqlite3
-    where, args = langpack_filter(words, col)
+    where, args = langpack_filter(words, col, idx_prefix)
     con = sqlite3.connect(db)
     try:
         return int(con.execute("select count(*) from lp where " + " and ".join(where),
@@ -236,10 +240,10 @@ def langpack_count(db, words, col="all"):
         con.close()
 
 
-def langpack_page(db, words, col="all", offset=0, limit=200):
+def langpack_page(db, words, col="all", offset=0, limit=200, idx_prefix=""):
     """按关键词取一页语言包条目（idx, key, zh, en）。"""
     import sqlite3
-    where, args = langpack_filter(words, col)
+    where, args = langpack_filter(words, col, idx_prefix)
     con = sqlite3.connect(db)
     try:
         sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
@@ -1668,7 +1672,7 @@ class Studio:
         if not words:
             words = [q]
         col = lang_col_value(self.cb_lang_col.get())
-        where, args = langpack_filter(words, col)
+        where, args = langpack_filter(words, col)      # 界面按关键词查，不筛前缀
         self._lang_db = db
         self._lang_where = (where, args)
         self._lang_words = words
@@ -7126,7 +7130,7 @@ def main():
         q = sys.argv[pos + 1] if len(sys.argv) > pos + 1 else ""
         if not q.strip():
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
-                       "[--limit N] [--count] [--db 语言包.sqlite]")
+                       "[--idx-prefix 19551501] [--limit N] [--count] [--db 语言包.sqlite]")
             raise SystemExit(2)
         db = ""
         if "--db" in sys.argv:
@@ -7154,17 +7158,22 @@ def main():
         if not db or not os.path.exists(db):
             _cli_print("找不到语言包数据库：请用 --db 指定（或先在设置里选好）")
             raise SystemExit(2)
+        prefix = ""
+        if "--idx-prefix" in sys.argv:
+            ppos = sys.argv.index("--idx-prefix")
+            if len(sys.argv) > ppos + 1:
+                prefix = sys.argv[ppos + 1].strip()
         words = [w for w in q.split() if w] or [q]
         if "--count" in sys.argv:
             # 只要个数：脚本核对「这批术语在不在库里」时不必打印整页
             try:
-                _cli_print(str(langpack_count(db, words, col)))
+                _cli_print(str(langpack_count(db, words, col, prefix)))
             except Exception as e:
                 _cli_print("查询失败：%s" % e)
                 raise SystemExit(1)
             raise SystemExit(0)
         try:
-            rows = langpack_page(db, words, col, 0, limit)
+            rows = langpack_page(db, words, col, 0, limit, prefix)
         except Exception as e:
             _cli_print("查询失败：%s" % e)
             raise SystemExit(1)
