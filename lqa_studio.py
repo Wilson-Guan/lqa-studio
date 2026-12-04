@@ -151,6 +151,18 @@ def build_diagnostics(st, path, lite=False):
         crash_count = int(_c.get("count") or 0)
         last_crash = _c.get("last") or ""
         lang_db = st.get("langpack_db", "")
+        # 语言包有几条：查「为什么搜不到台词」时，先看它是不是选错库或库是空的
+        lang_rows = -1
+        if lang_db and os.path.exists(lang_db):
+            try:
+                import sqlite3 as _sq
+                _con = _sq.connect(lang_db)
+                try:
+                    lang_rows = int(_con.execute("select count(*) from lp").fetchone()[0])
+                finally:
+                    _con.close()
+            except Exception:
+                lang_rows = -1
         try:
             db_mode, db_items = history.health_meta()
         except Exception:
@@ -176,6 +188,8 @@ def build_diagnostics(st, path, lite=False):
             "python=%s" % sys.version.split()[0],
             "platform=%s" % sys.platform,
             "langpack=%s" % ("yes" if lang_db and os.path.exists(lang_db) else "no"),
+            "langpack_name=%s" % (os.path.basename(lang_db) if lang_db else "-"),
+            "langpack_rows=%s" % (lang_rows if lang_rows >= 0 else "?"),
             "watch=%s" % ("on" if st.get("watch_enabled") else "off"),
             "out_root=%s" % ("ok" if os.path.isdir(st.get("out_root", "")) else "missing"),
             "db=%s/%d items" % (db_mode, db_items),
