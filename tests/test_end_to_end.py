@@ -343,3 +343,25 @@ def test_batch_insert_reads_gbk_list_and_skips_bad_rows(tmp_path):
     items, problems = mod.read_items(str(path))
     assert items == [(95, "D:/shot/a.png"), (96, "D:/shot/c.png")]
     assert len(problems) == 2
+
+
+def test_cli_diag_writes_package_without_gui(tmp_path):
+    """界面起不来时也能生成诊断包：`--diag <zip>` 不开窗、不抢单实例锁。"""
+    import os
+    import subprocess
+    import sys
+    import zipfile
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = tmp_path / "support.zip"
+    proc = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                           "--diag", str(out)],
+                          cwd=root, capture_output=True, text=True, timeout=240)
+    assert proc.returncode == 0, proc.stderr[-500:]
+    assert str(out) in proc.stdout
+    assert out.exists() and out.stat().st_size > 200
+    with zipfile.ZipFile(str(out)) as z:
+        names = set(z.namelist())
+        meta = z.read("meta.txt").decode("utf-8")
+    assert {"selfcheck.txt", "settings.json", "meta.txt"} <= names
+    assert "app=" in meta and "platform=" in meta

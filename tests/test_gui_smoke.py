@@ -3907,3 +3907,37 @@ def test_list_empty_states_have_hierarchy_and_fit_short_results(studio_app):
     root.update_idletasks()
     assert studio.lb_lang_empty.cget("text") == no_hit
     assert studio.lb_lang_empty_hint.cget("text") == i18n.t("empty_lang_nohit_hint")
+
+
+def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
+    """诊断包逻辑要能脱离界面调用（--diag 就靠它）：内容完整、密钥打码。"""
+    import json as _json
+    import zipfile
+    import lqa_studio as L
+    import utils as U
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "error.log").write_text("boom sk-secret-12345678\n", encoding="utf-8")
+    monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "self_check_report", lambda st: ["check ok"])
+
+    st = dict(U.default_settings())
+    st["feishu_token"] = "FAKEsheetToken0001"
+    st["llm_api_key"] = "sk-secret-12345678"
+    out = tmp_path / "diag.zip"
+    assert L.build_diagnostics(st, str(out), lite=True) == str(out)
+
+    with zipfile.ZipFile(str(out)) as z:
+        names = set(z.namelist())
+        settings = z.read("settings.json").decode("utf-8")
+        meta = z.read("meta.txt").decode("utf-8")
+        err = z.read("logs/error.log").decode("utf-8")
+    assert {"selfcheck.txt", "settings.json", "meta.txt"} <= names
+    assert "FAKEsheetToken0001" not in settings, "密钥不能进诊断包"
+    assert "sk-secret-12345678" not in settings
+    data = _json.loads(settings)
+    assert data["feishu_token"].endswith("***")
+    assert "mode=lite" in meta
+    assert ("v%s" % L.APP_VER) in meta
+    assert "sk-secret-12345678" not in err, "日志里的密钥要打码"

@@ -14,6 +14,7 @@ import queue
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import wave
@@ -73,6 +74,67 @@ AUDIO_DISK_WARN = 3 * 1024 * 1024 * 1024  # 低于它提示但不拦
 # 标签要跟界面语言走：以前英文界面里这一项仍显示中文「自动（跟随系统）」
 SCALE_CHOICES = ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5")
 
+
+def _mask_secret(value):
+    s = str(value or "")
+    if not s:
+        return ""
+    return s[:4] + "***" if len(s) > 6 else "***"
+
+
+def build_diagnostics(st, path, lite=False):
+    """把诊断包写到 path：自检报告 + 脱敏设置 + 日志尾部 + 最近历史 + meta。
+
+    同一份逻辑给界面按钮与 `--diag` 命令行用：界面起不来的时候，同事
+    仍然能生成一个包发过来（否则只能靠截图猜）。
+    """
+    import zipfile
+    secret_values = [st.get(k) for k in SECRET_KEYS]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("selfcheck.txt", "\n".join(self_check_report(st)))
+        safe = dict(st)
+        for k in SECRET_KEYS:
+            if safe.get(k):
+                safe[k] = _mask_secret(safe[k])
+        z.writestr("settings.json", json.dumps(safe, ensure_ascii=False, indent=2))
+        log_dir = os.path.join(HERE, "logs")
+        for name, keep in (("error.log", 300), ("push.log", 200)):
+            src = os.path.join(log_dir, name)
+            if not os.path.exists(src):
+                continue
+            try:
+                with open(src, encoding="utf-8", errors="replace") as fh:
+                    tail = "".join(fh.readlines()[-keep:])
+                z.writestr("logs/" + name, redact_secrets(tail, secret_values))
+            except Exception:
+                pass
+        try:
+            import index as _hist
+            rows = _hist.search("", 50)
+            lines = ["%s\t%s\t%s" % (
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(r[5] or 0)),
+                r[0], r[2]) for r in rows]
+            z.writestr("history_recent.txt", "\n".join(lines))
+        except Exception:
+            pass
+        lang_db = st.get("langpack_db", "")
+        try:
+            db_mode, db_items = history.health_meta()
+        except Exception:
+            db_mode, db_items = "?", 0
+        z.writestr("meta.txt", "\n".join([
+            "app=%s v%s" % (APP_NAME, APP_VER),
+            "repo=%s" % utils_mod.DEFAULT_UPDATE_REPO,
+            "mode=%s" % ("lite" if lite else "pro"),
+            "python=%s" % sys.version.split()[0],
+            "platform=%s" % sys.platform,
+            "langpack=%s" % ("yes" if lang_db and os.path.exists(lang_db) else "no"),
+            "watch=%s" % ("on" if st.get("watch_enabled") else "off"),
+            "out_root=%s" % ("ok" if os.path.isdir(st.get("out_root", "")) else "missing"),
+            "db=%s/%d items" % (db_mode, db_items),
+            "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
+        ]))
+    return path
 
 LANG_COLS = (("all", "label_all"), ("zh", "label_hit_zh"), ("en", "label_hit_en"))
 
@@ -3298,80 +3360,15 @@ class Studio:
         top.protocol("WM_DELETE_WINDOW", _done)
 
     def _export_diagnostics(self):
-        """一键打包诊断信息（自检报告 + 脱敏设置 + 日志尾部 + 历史摘要）。
-
-        同事报 bug 时不用来回问配置：一个 zip 全带走。settings.json 里的
-        token 一律打码，不把密钥发出去。
-        """
-        import zipfile
+        """一键打包诊断信息：选路径 → build_diagnostics() 落盘 → 提示并定位。"""
         name = "LQA-diagnostics_%s.zip" % time.strftime("%Y%m%d_%H%M%S")
         path = filedialog.asksaveasfilename(
             defaultextension=".zip", initialfile=name,
             filetypes=[("Zip", "*.zip")], title=t("btn_diag_zip"))
         if not path:
             return
-
-        def _mask(v):
-            s = str(v or "")
-            if not s:
-                return ""
-            return s[:4] + "***" if len(s) > 6 else "***"
-
-        secret_values = [self.st.get(k) for k in SECRET_KEYS]
         try:
-            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-                z.writestr("selfcheck.txt", "\n".join(self_check_report(self.st)))
-                safe = dict(self.st)
-                for k in SECRET_KEYS:
-                    if safe.get(k):
-                        safe[k] = _mask(safe[k])
-                z.writestr("settings.json",
-                           json.dumps(safe, ensure_ascii=False, indent=2))
-                log_dir = os.path.join(HERE, "logs")
-                err = os.path.join(log_dir, "error.log")
-                if os.path.exists(err):
-                    try:
-                        with open(err, encoding="utf-8", errors="replace") as fh:
-                            tail = "".join(fh.readlines()[-300:])
-                        z.writestr("logs/error.log",
-                                   redact_secrets(tail, secret_values))
-                    except Exception:
-                        pass
-                push = os.path.join(log_dir, "push.log")
-                if os.path.exists(push):
-                    try:
-                        with open(push, encoding="utf-8", errors="replace") as fh:
-                            tail = "".join(fh.readlines()[-200:])
-                        z.writestr("logs/push.log",
-                                   redact_secrets(tail, secret_values))
-                    except Exception:
-                        pass
-                try:
-                    import index as _hist
-                    rows = _hist.search("", 50)
-                    lines = ["%s	%s	%s" % (
-                        time.strftime("%Y-%m-%d %H:%M", time.localtime(r[5] or 0)),
-                        r[0], r[2]) for r in rows]
-                    z.writestr("history_recent.txt", "\n".join(lines))
-                except Exception:
-                    pass
-                lang_db = self.st.get("langpack_db", "")
-                try:
-                    db_mode, db_items = history.health_meta()
-                except Exception:
-                    db_mode, db_items = "?", 0
-                z.writestr("meta.txt", "\n".join([
-                    "app=%s v%s" % (APP_NAME, APP_VER),
-                    "repo=%s" % utils_mod.DEFAULT_UPDATE_REPO,
-                    "mode=%s" % ("lite" if self.is_lite else "pro"),
-                    "python=%s" % sys.version.split()[0],
-                    "platform=%s" % sys.platform,
-                    "langpack=%s" % ("yes" if lang_db and os.path.exists(lang_db) else "no"),
-                    "watch=%s" % ("on" if self.st.get("watch_enabled") else "off"),
-                    "out_root=%s" % ("ok" if os.path.isdir(self.st.get("out_root", "")) else "missing"),
-                    "db=%s/%d items" % (db_mode, db_items),
-                    "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
-                ]))
+            build_diagnostics(self.st, path, lite=self.is_lite)
             self.toast.show(t("msg_diag_done") % os.path.basename(path), "ok")
             try:
                 reveal_in_folder(path)
@@ -6666,6 +6663,15 @@ def _install_crash_log(root):
     threading.excepthook = _thread_hook
 
 
+def _cli_print(text):
+    """控制台编码打不出中文时降级替换：命令本身不能因为打印失败而报错。"""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        enc = sys.stdout.encoding or "utf-8"
+        print(text.encode(enc, "replace").decode(enc, "replace"))
+
+
 def main():
     # 支持问答/脚本用的小开关：不进界面、不抢单实例锁
     if "--version" in sys.argv or "-V" in sys.argv:
@@ -6675,15 +6681,24 @@ def main():
     _st = load_settings()
     if "--self-check" in sys.argv or "--print-check" in sys.argv:
         # 无界面自检：同事机器上「把这几行发我」比截图快
-        rep = chr(10).join(self_check_report(_st))
-        try:
-            print(rep)
-        except UnicodeEncodeError:
-            # 英文/其他区域的控制台编码（cp1252 等）打不出中文：降级替换，
-            # 不能因为「打印不出来」让自检命令直接以退出码 1 结束
-            enc = sys.stdout.encoding or "utf-8"
-            print(rep.encode(enc, "replace").decode(enc, "replace"))
+        _cli_print(chr(10).join(self_check_report(_st)))
         return
+    if "--diag" in sys.argv:
+        # 无界面诊断包：界面起不来（缺依赖、崩溃）时也要能生成一份发过来
+        pos = sys.argv.index("--diag")
+        target = ""
+        if len(sys.argv) > pos + 1 and not sys.argv[pos + 1].startswith("-"):
+            target = sys.argv[pos + 1]
+        if not target:
+            target = os.path.join(tempfile.gettempdir(),
+                                  "LQA-diagnostics_%s.zip" % time.strftime("%Y%m%d_%H%M%S"))
+        try:
+            build_diagnostics(_st, target, lite=(_st.get("mode") == "lite"))
+        except Exception as e:
+            _cli_print("diagnostics failed: %s" % e)
+            raise SystemExit(1)
+        _cli_print(target)
+        raise SystemExit(0)
     if "--lite" in sys.argv:
         # 只影响本次运行，不写设置（否则跑一次 --lite 就永久变 Lite）
         _st["mode"] = "lite"
