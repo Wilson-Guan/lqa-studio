@@ -46,31 +46,37 @@ def _external_open_blocked():
 
 
 def open_path(path):
-    """用系统默认程序打开文件/目录。"""
+    """用系统默认程序打开文件/目录。返回是否真的发出去了。
+
+    返回 False 时界面要说话：文件被移走/删掉时 `os.startfile` 会抛异常，
+    以前整段吞掉，用户点了「打开」什么都不会发生。
+    """
     if _external_open_blocked():
-        return
+        return True          # 测试/批处理里主动拦下，不算失败
     try:
         if IS_WIN:
             os.startfile(path)
         else:
             subprocess.Popen(["open", path])
+        return True
     except Exception:
-        pass
+        return False
 
 
 def reveal_in_folder(path):
-    """在文件管理器里定位这个文件（Windows 资源管理器、Mac Finder）。"""
+    """在文件管理器里定位这个文件（Windows 资源管理器、Mac Finder）。返回是否成功。"""
     if _external_open_blocked():
-        return
+        return True
     try:
         if IS_WIN:
             subprocess.Popen(["explorer", "/select,%s" % os.path.normpath(path)])
-        elif IS_MAC:
+            return True
+        if IS_MAC:
             subprocess.Popen(["open", "-R", path])
-        else:
-            open_path(os.path.dirname(path) or ".")
+            return True
+        return open_path(os.path.dirname(path) or ".")
     except Exception:
-        open_path(os.path.dirname(path) or ".")
+        return open_path(os.path.dirname(path) or ".")
 
 
 # --------------------------------------------------------------------------- 单实例

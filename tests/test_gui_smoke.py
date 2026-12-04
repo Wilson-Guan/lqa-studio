@@ -4387,3 +4387,40 @@ def test_export_error_explains_locked_file(studio_app):
     assert "磁盘满了" in msg2
     assert "Excel" not in msg2
     root.update()
+
+
+def test_open_any_warns_when_file_is_gone(studio_app, monkeypatch, tmp_path):
+    """文件被移走后点「打开」不能一声不响：要提示「不在了」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show",
+                        lambda text, kind="ok": shown.append((text, kind)))
+    monkeypatch.setattr(L, "open_path", lambda p: False)
+    monkeypatch.setattr(L, "reveal_in_folder", lambda p: False)
+
+    missing = str(tmp_path / "gone.png")
+    assert studio._open_any(missing) is False
+    assert shown and shown[-1][1] == "err"
+    assert "不在了" in shown[-1][0] and "gone.png" in shown[-1][0]
+
+    # 存在但打不开（例如没有关联程序）：换成另一句，不误导成「文件没了」
+    existing = tmp_path / "here.txt"
+    existing.write_text("x", encoding="utf-8")
+    studio._open_any(str(existing))
+    assert "不在了" not in shown[-1][0]
+    root.update()
+
+
+def test_open_any_stays_quiet_on_success(studio_app, monkeypatch):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show",
+                        lambda text, kind="ok": shown.append((text, kind)))
+    monkeypatch.setattr(L, "open_path", lambda p: True)
+    assert studio._open_any("C:/whatever") is True
+    assert shown == []
+    root.update()

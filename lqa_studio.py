@@ -866,7 +866,7 @@ class Studio:
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
         action(output, "btn_push_feishu", self._push_to_feishu).pack(side="right", padx=(gap, 0))
         action(output, "btn_batch_push", self._batch_push_feishu).pack(side="right", padx=(gap, 0))
-        action(output, "btn_open_dir", lambda: open_path(self.out_shot)).pack(side="right")
+        action(output, "btn_open_dir", lambda: self._open_any(self.out_shot)).pack(side="right")
         if not self.is_lite:
             action(output, "btn_export_match", self._export_match_csv).pack(side="left")
             action(output, "btn_export_update", self._export_lang_update_csv).pack(side="left", padx=gap)
@@ -1007,7 +1007,7 @@ class Studio:
         # 反过来时文本区会把高度抢光，最小窗口里下面两排按钮直接掉出窗口。
         foot2 = tk.Frame(right.inner, bg=T.surface)
         foot2.pack(side="bottom", fill="x", pady=(8, 0))
-        Button(foot2, t("btn_open_dir"), "ghost", lambda: open_path(self.out_audio),
+        Button(foot2, t("btn_open_dir"), "ghost", lambda: self._open_any(self.out_audio),
                width=118, height=32, icon=I_FOLDER).pack(side="right")
         Button(foot2, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))
@@ -1937,6 +1937,16 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_lang", tr("术语比对失败：%s") % e))
+
+    def _open_any(self, path, reveal=False):
+        """打开文件/目录（或在文件夹里定位）。失败要说话——点了没反应最让人困惑。"""
+        if not path:
+            return False
+        ok = reveal_in_folder(path) if reveal else open_path(path)
+        if not ok:
+            key = "msg_open_missing" if not os.path.exists(path) else "msg_open_fail"
+            self.toast.show(t(key) % shorten(str(path), 48), "err")
+        return ok
 
     def _export_err(self, exc):
         """导出/另存失败时的说法：文件被占用要单独讲，否则用户只会重复点。
@@ -3308,7 +3318,7 @@ class Studio:
         box.pack(fill="x", pady=(8, 0))
         Button(box, t("btn_pick_root"), "ghost", self.pick_root, width=112, height=30,
                icon=I_FOLDER).pack(side="left")
-        Button(box, t("btn_open_dir"), "ghost", lambda: open_path(self.st["out_root"]),
+        Button(box, t("btn_open_dir"), "ghost", lambda: self._open_any(self.st["out_root"]),
                width=112, height=30).pack(side="left", padx=8)
         r_watch = tk.Frame(c2.inner, bg=T.surface)
         r_watch.pack(fill="x", pady=(8, 0))
@@ -3464,12 +3474,12 @@ class Studio:
         access_row = tk.Frame(c3.inner, bg=T.surface)
         access_row.pack(fill="x")
         Button(access_row, t("btn_open_dir"), "ghost",
-               lambda: open_path(self.st["out_root"]),
+               lambda: self._open_any(self.st["out_root"]),
                width=140, icon=I_FOLDER, height=32).pack(side="left")
         Button(access_row, t("btn_open_settings"), "ghost",
                self._open_settings_file, width=140, height=32).pack(side="left", padx=8)
         Button(access_row, t("btn_repo"), "ghost",
-               lambda: open_path("https://github.com/Wilson-Guan/lqa-studio"),
+               lambda: self._open_any("https://github.com/Wilson-Guan/lqa-studio"),
                width=140, height=32).pack(side="left", padx=8)
         Button(access_row, t("btn_onboard"), "ghost",
                self._show_onboarding, width=120, height=32).pack(side="left")
@@ -3861,7 +3871,7 @@ class Studio:
         if not os.path.exists(SETTINGS_PATH):
             save_settings(self.st)
         try:
-            open_path(SETTINGS_PATH)
+            self._open_any(SETTINGS_PATH)
         except Exception as e:
             self.toast.show(t("msg_open_settings_fail") % e, "err")
 
@@ -4020,7 +4030,7 @@ class Studio:
         """直接打开当前更新源的 Release 页（发版/核对资产时少一步手打 URL）。"""
         repo = (self.st.get("update_repo") or DEFAULT_UPDATE_REPO).strip().strip("/")
         try:
-            open_path("https://github.com/%s/releases" % repo)
+            self._open_any("https://github.com/%s/releases" % repo)
         except Exception as e:
             self.toast.show(t("msg_open_settings_fail") % e, "err")
 
@@ -4737,9 +4747,10 @@ class Studio:
 
     def _gal_menu(self, e, path):
         menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label=t("btn_open_file"), command=lambda: open_path(path))
+        menu.add_command(label=t("btn_open_file"), command=lambda: self._open_any(path))
         menu.add_command(label=t("btn_copy_path"), command=lambda: copy_text(path))
-        menu.add_command(label=t("btn_open_dir"), command=lambda: reveal_in_folder(path))
+        menu.add_command(label=t("btn_open_dir"),
+                         command=lambda: self._open_any(path, reveal=True))
         menu.add_command(label=t("btn_file_info"), command=lambda: self._gal_info(path))
         menu.add_separator()
         menu.add_command(label=t("btn_del_file"), command=lambda: self._del_gal(path))
@@ -5888,7 +5899,7 @@ class Studio:
             self.q.put(("log_t", tr("汇总已保存：%s") % summary))
             self.q.put(("txt_path", summary))
             try:
-                open_path(summary)
+                self._open_any(summary)
             except Exception:
                 pass
         except Exception as e:
@@ -6445,7 +6456,7 @@ class Studio:
                 pass
         if not empty and self.st.get("video_open_dir", False):
             try:
-                open_path(self.out_screen)
+                self._open_any(self.out_screen)
             except Exception:
                 pass
         if getattr(self, "_click_stop", None):
