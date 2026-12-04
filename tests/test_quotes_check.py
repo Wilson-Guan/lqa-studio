@@ -82,3 +82,20 @@ def test_merge_segments_never_merges_below_one():
     items = mod.merge_segments(_rows(3), lambda t: (0.5, "x", "y"), 0)
     assert all(it["k"] == 1 for it in items), "上限非法时退化成逐段"
     assert mod.merge_segments([], lambda t: (0.0, "", ""), 3) == []
+
+
+def test_write_csv_falls_back_when_target_is_locked(tmp_path):
+    """报告同名文件被占用（Excel 开着）时换个名字写，不把整轮结果丢掉。"""
+    mod = _load()
+    target = tmp_path / "report.csv"
+    target.mkdir()          # 让同名路径不可写
+
+    out = mod.write_csv(str(target), ["a", "b"], [{"a": 1, "b": "x"}])
+    assert out != str(target)
+    assert os.path.basename(out) == "report_2.csv"
+    assert "x" in open(out, encoding="utf-8-sig").read()
+
+    # 正常情况仍写原名
+    free = tmp_path / "ok.csv"
+    assert mod.write_csv(str(free), ["a"], [{"a": 2}]) == str(free)
+    assert "2" in free.read_text(encoding="utf-8-sig")

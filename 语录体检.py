@@ -178,6 +178,26 @@ def merge_segments(rows, best_match, max_merge=3):
     return items
 
 
+def write_csv(path, fieldnames, rows):
+    """写 CSV；目标被占用（Excel 正开着）就换个带序号的名字，返回真正写入的路径。
+
+    报告是在几分钟的转写之后才写的：因为「结果.csv 正被 Excel 打开」而整体失败，
+    等于把这一轮白跑掉。写入前先试原名，失败退到 `结果_2.csv`、`结果_3.csv` …
+    """
+    base, ext = os.path.splitext(path)
+    for i in range(1, 20):
+        target = path if i == 1 else "%s_%d%s" % (base, i, ext)
+        try:
+            with open(target, "w", newline="", encoding="utf-8-sig") as fh:
+                w = csv.DictWriter(fh, fieldnames=fieldnames)
+                w.writeheader()
+                w.writerows(rows)
+            return target
+        except OSError:
+            continue
+    raise OSError("报告写不进去（同名文件都被占用）：%s" % path)
+
+
 def load_quotes(prefix, db=None):
     conn = sqlite3.connect(db or DB)
     rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
@@ -318,16 +338,13 @@ def main():
     if os.path.abspath(out_path) != os.path.abspath(args.out or
                                                    (os.path.splitext(args.wav)[0] + "_体检.csv")):
         print("录音所在目录不可写，报告改写到：%s" % out_path)
-    with open(out_path, "w", newline="", encoding="utf-8-sig") as fh:
-        w = csv.DictWriter(fh, fieldnames=["seg", "start", "end", "asr", "best_score",
-                                           "best_idx", "best_en", "alt1", "alt2", "verdict"])
-        w.writeheader()
-        w.writerows(rows)
-    item_path = out_path.replace(".csv", "_条目.csv")
-    with open(item_path, "w", newline="", encoding="utf-8-sig") as fh:
-        w = csv.DictWriter(fh, fieldnames=["start", "end", "k", "idx", "score", "asr"])
-        w.writeheader()
-        w.writerows(items)
+    asked = out_path
+    out_path = write_csv(out_path, ["seg", "start", "end", "asr", "best_score",
+                                    "best_idx", "best_en", "alt1", "alt2", "verdict"], rows)
+    if out_path != asked:
+        print("同名报告被占用（可能在 Excel 里开着），改写为：%s" % out_path)
+    item_path = write_csv(out_path.replace(".csv", "_条目.csv"),
+                          ["start", "end", "k", "idx", "score", "asr"], items)
     print("条目级报告：%s" % item_path)
     hit = {r["best_idx"] for r in rows if r["verdict"] == "一致"}
     missing = [q for q in quotes if q[0] not in hit]
