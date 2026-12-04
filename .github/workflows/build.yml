@@ -80,6 +80,9 @@ jobs:
             $miss = ([regex]::Matches($self, '"level": "missing"')).Count
             Write-Host "$exe --self-check -> $scode，缺 $miss 项（CI 环境本来就少了 ffmpeg/tesseract，非零属正常）"
           }
+          # 自检返回 2（缺依赖）是预期内的，但 pwsh 会把最后一次原生命令的退出码
+          # 当成整个 step 的退出码 —— 不显式收尾的话这一步会「明明全过却报红」。
+          exit 0
 
       - name: Zip dist
         shell: pwsh
