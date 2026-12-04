@@ -567,12 +567,16 @@ def test_cli_print_survives_windowed_stdout():
 def test_quote_check_accepts_max_merge_option(tmp_path):
     """`--max-merge` 是正式参数：能在 dry-run 里解析、不因取值奇怪而崩。"""
     import json
+    import shutil
     import sqlite3
     import subprocess
     import sys
     import wave
 
     import numpy as np
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg 未安装（CI test job 不一定装）")
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sr = 16000
