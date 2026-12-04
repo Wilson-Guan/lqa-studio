@@ -175,3 +175,63 @@ def test_no_unused_tr_translations():
     dead = [zh for zh in i18n.EN_BY_ZH
             if ('"%s"' % zh) not in blob and ("'%s'" % zh) not in blob]
     assert not dead, "这些 tr 译文已无人使用：%r" % dead[:5]
+
+
+def test_every_language_has_the_same_keys():
+    """四语键集必须一致：缺键时会静默回落到英文/中文，用户看到的语言会混。"""
+    import i18n
+
+    zh = set(i18n.STRINGS["zh"])
+    for lang in ("en", "ja", "ko"):
+        assert set(i18n.STRINGS[lang]) == zh, (
+            "语言 %s 的键与中文不一致：缺 %s，多 %s" % (
+                lang, sorted(zh - set(i18n.STRINGS[lang])),
+                sorted(set(i18n.STRINGS[lang]) - zh)))
+
+
+def test_placeholder_signature_matches_across_languages():
+    """占位符必须逐语言一致（顺序与类型）。
+
+    ja/ko 曾经有 62 条把占位符整段丢掉（「スクリーンショット」没有 %s），
+    代码里 `t("rep_shot") % path` 会抛 TypeError，日文/韩文界面一点就弹错误框。
+    反过来多出 %s（如 msg_push_failed）同样会「not enough arguments」。
+    """
+    import re
+
+    import i18n
+
+    ph = re.compile(r"%(?:\((\w+)\))?[-+ 0#]?\d*(?:\.\d+)?[sdifxXr%]")
+
+    def sig(text):
+        return [m.group(0) for m in ph.finditer(text) if m.group(0) != "%%"]
+
+    problems = []
+    for key, zh in i18n.STRINGS["zh"].items():
+        base = sig(zh)
+        for lang in ("en", "ja", "ko"):
+            other = sig(i18n.STRINGS[lang].get(key, ""))
+            if other != base:
+                problems.append("%s [%s] 中文 %s / 该语言 %s" % (key, lang, base, other))
+    assert not problems, "占位符不一致：\n" + "\n".join(problems[:12])
+
+
+def test_placeholder_strings_can_be_formatted_in_every_language():
+    """按占位符类型灌假值真的格式化一遍：类型写错（%d 配字符串）也会被抓住。"""
+    import re
+
+    import i18n
+
+    ph = re.compile(r"%(?:\((\w+)\))?[-+ 0#]?\d*(?:\.\d+)?([sdifxXr%])")
+    filler = {"d": 1, "i": 2, "s": "x", "f": 1.5, "r": "r", "x": 255, "X": 255}
+    bad = []
+    for key, text in i18n.STRINGS["zh"].items():
+        for lang in i18n.STRINGS:
+            s = i18n.STRINGS[lang][key]
+            args = [filler[m.group(2)] for m in ph.finditer(s) if m.group(0) != "%%"]
+            if not args:
+                continue
+            try:
+                s % tuple(args)
+            except Exception as e:
+                bad.append("%s [%s]: %s" % (key, lang, e))
+    assert not bad, "格式化失败：\n" + "\n".join(bad[:12])
