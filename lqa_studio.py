@@ -1219,6 +1219,15 @@ class Studio:
     def _page_screen(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["screen"] = p
+        # 短屏（768 高的笔记本、CI 的 1024×768）上六行参数卡 + 录制卡 + 日志卡
+        # 比内容区高，pack 只能往里挤：先被牺牲的就是参数卡最后一行——
+        # 「窗口」标签和「选窗口则优先录窗口…」提示被压到 10px（请求 22/20px）。
+        # 放进滚动区：装得下时把内容拉到视口高度（日志照样 expand），装不下就滚动，
+        # 控件永远保持请求高度。语言包页是同一个做法。
+        sc = ScrollArea(p, bg=T.bg, fill_viewport=True)
+        sc.pack(fill="both", expand=True)
+        self.sc_screen = sc
+        p = sc.inner
 
         c1 = Card(p, t("card_rec_params"))
         c1.pack(fill="x")
@@ -7039,18 +7048,32 @@ def _install_crash_log(root):
 
 
 def _cli_print(text):
-    """控制台编码打不出中文时降级替换：命令本身不能因为打印失败而报错。"""
+    """打一行到 stdout：编码打不出中文就降级替换，打包成窗口程序时 stdout 为空也不报错。
+
+    PyInstaller 的 --windowed 程序在双击运行时 `sys.stdout is None`，
+    此时 print 会抛 AttributeError；`--version`/`--self-check`/`--diag`
+    这些命令行开关正是给脚本和排查用的，不能因为「没有控制台」而以异常结束。
+    """
+    text = str(text)
+    if sys.stdout is None:
+        return
     try:
         print(text)
     except UnicodeEncodeError:
         enc = sys.stdout.encoding or "utf-8"
-        print(text.encode(enc, "replace").decode(enc, "replace"))
+        try:
+            print(text.encode(enc, "replace").decode(enc, "replace"))
+        except Exception:
+            pass
+    except Exception:
+        pass
 
 
 def main():
     # 支持问答/脚本用的小开关：不进界面、不抢单实例锁
     if "--version" in sys.argv or "-V" in sys.argv:
-        print("%s v%s" % (APP_NAME, APP_VER))
+        # 走 _cli_print：打包成窗口程序时 sys.stdout 是 None，print 会抛异常
+        _cli_print("%s v%s" % (APP_NAME, APP_VER))
         return
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()

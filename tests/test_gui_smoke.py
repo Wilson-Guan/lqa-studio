@@ -4165,6 +4165,71 @@ def test_lite_pages_fit_min_window(monkeypatch):
         assert not squashed, "Lite 版有控件被压扁（实际/请求高度）：%r" % squashed[:6]
 
 
+def test_screen_page_scrolls_instead_of_squashing_labels(monkeypatch):
+    """录屏页在短屏上不能把「窗口」那一行压扁，而应该改为滚动。
+
+    2026-12-04 的缺陷：768 高的机器（任务栏吃掉后窗口约 700，CI 的 1024×768 更低）
+    上六行参数卡 + 录制卡 + 日志卡比内容区高，pack 往里挤，「窗口」标签被压到 10px
+    （请求 22px），旁边那句「选窗口则优先录窗口…」也只剩半高。
+    做法是整页放进 ScrollArea：装不下就滚动，装得下时日志卡照旧吃掉剩余高度。
+    """
+    import lqa_studio as L
+
+    st = dict(utils.default_settings())
+    st["mode"] = "lite"
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(st))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    root.update()
+    app.select("screen")
+    root.minsize(1, 1)            # 允许压到 768 屏被任务栏吃掉后的实际高度
+
+    def _squashed():
+        bad = []
+
+        def walk(w):
+            for ch in w.winfo_children():
+                if isinstance(ch, (tk.Label, tk.Button)) and ch.winfo_ismapped():
+                    if ch.winfo_height() + 1 < ch.winfo_reqheight():
+                        bad.append((str(ch.cget("text"))[:20],
+                                    ch.winfo_height(), ch.winfo_reqheight()))
+                walk(ch)
+
+        walk(app.pages["screen"])
+        return bad
+
+    try:
+        root.geometry("1000x560")
+        for _ in range(4):
+            root.update()
+        assert not _squashed(), "短屏上控件被压扁：%r" % _squashed()[:6]
+        assert app.sc_screen.scrollable(), "装不下时应当改为滚动"
+
+        root.geometry("1000x700")
+        for _ in range(4):
+            root.update()
+        assert not app.sc_screen.scrollable(), "装得下时不该出现滚动条"
+        assert app.txt_v.winfo_height() > 80, app.txt_v.winfo_height()
+    finally:
+        root.destroy()
+
+
 def test_audio_page_keeps_meter_and_state_at_min_window(studio_app):
     """录音页在 1000×700 下不能把电平条/波形/状态行挤掉。
 

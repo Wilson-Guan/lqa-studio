@@ -122,6 +122,12 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-05 21:10）
+- 主题：打包出来的 exe 没人验过「能不能起来」。PyInstaller 漏一个 hidden import 或资源，源码测试全绿、装到别人机器上一双击就崩——这类问题目前只能等用户反馈。另外窗口程序（`--windowed`）里 `sys.stdout` 是 `None`，`--version` 直接 `print` 会抛 `AttributeError`，所以连「让 exe 自己报个版本号」这种最小冒烟都做不了。
+- 改法：`_cli_print()` 在 `sys.stdout is None` 时安静返回（其它异常也吞掉，命令行开关不能因为「没有控制台」失败），`--version` 改走它；发布工作流在打包完成后、压缩之前加一步 **Smoke-test packaged exe**：对 Pro/Lite 两个 exe 各跑一次 `--version`，退出码非 0 就中止发布。
+- 一并带入：美学线的「录屏页整页放进 ScrollArea」修复（同文件未提交改动），短屏下「窗口」那一行不再被压到 10px；`test_screen_page_scrolls_instead_of_squashing_labels` 等 4 项通过。
+- 验证：新增用例——把 `sys.stdout` 置 None 后调 `_cli_print` 不抛；`test_end_to_end` 15 项全过；工作流 YAML 可解析、步骤顺序为 Build Pro → Build Lite → Smoke-test → Zip。版本 1.8.237。
+
 ## 最近一次升级（2026-12-05 20:00）
 - 主题：OCR/转写失败只弹一次就没了。用户说「它就是没反应」，而真正的失败原因（缺工具、解码失败、模型加载失败）在对话里早被后面的日志刷掉，诊断包里也看不到。
 - 改法：新增 `utils.append_failure_log()` / `read_failure_log()`（一行一条：时间、类别、说明；按 512KB 轮转）。OCR 与转写的失败路径都记一条（缺工具也记）；诊断包带上 `logs/failures.log` 尾部，`meta.txt` 增加 `last_failures=N` 与 `last_failure=<类别:说明>`（取最近两条）。README 的 `--diag` 说明同步。

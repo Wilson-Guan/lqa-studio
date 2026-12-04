@@ -541,3 +541,22 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert none.returncode == 0 and "没有匹配" in none.stdout
     assert run("--lang-search", "x", "--db", db, "--col", "bogus").returncode == 2
     assert run("--lang-search", "x", "--db", str(tmp_path / "nope.db")).returncode == 2
+
+
+def test_cli_print_survives_windowed_stdout():
+    """打包成窗口程序时 sys.stdout 是 None：命令行开关不能因为「没有控制台」而崩。"""
+    import importlib.util
+    import sys as _sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location("lqa_cli", os.path.join(root, "lqa_studio.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    real = _sys.stdout
+    try:
+        _sys.stdout = None
+        mod._cli_print("hello")          # 不抛异常即可
+        mod._cli_print("中文也不能炸")
+    finally:
+        _sys.stdout = real

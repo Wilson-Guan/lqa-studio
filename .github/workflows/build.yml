@@ -52,6 +52,21 @@ jobs:
         shell: bash
         run: python build.py --lite --skip-tests
 
+      - name: Smoke-test packaged exe
+        shell: pwsh
+        run: |
+          # 打包出来的 exe 起不来（缺 hidden import、资源漏了）是最贵的 bug：
+          # 发出去别人双击才发现。这里先让它自己报个版本号。
+          $pro = "dist\LQA Studio\LQA Studio.exe"
+          $lite = "dist\LQA Studio Lite\LQA Studio Lite.exe"
+          foreach ($exe in @($pro, $lite)) {
+            if (-not (Test-Path $exe)) { throw "缺少产物：$exe" }
+            $out = & $exe --version 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Write-Host "$exe --version -> $code : $out"
+            if ($code -ne 0) { throw "产物无法启动：$exe（退出码 $code）" }
+          }
+
       - name: Zip dist
         shell: pwsh
         run: |
