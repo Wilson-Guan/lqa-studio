@@ -1337,7 +1337,8 @@ def watch_directory(dir_path, on_new_file, interval=2.0, settle=2.0):
     自动处理坏了。规则：
 
     · 发现时文件的 mtime 已经比现在老 `settle` 秒：写完了，立刻处理；
-    · 否则等大小隔一次轮询没变化（或年龄过了 `settle`）再处理。
+    · 否则要等大小连续 `settle` 秒没变化才算写完（只隔「一次轮询」不够：
+      轮询 2 秒一次、拷贝中途卡一下，就会被当成写完了）。
 
     目录暂时不在（U 盘拔出、路径改名）也不算失败：下一轮继续看，线程不退出。
     """
@@ -1371,10 +1372,13 @@ def watch_directory(dir_path, on_new_file, interval=2.0, settle=2.0):
                     continue
                 if size <= 0:
                     continue                     # 刚建出来，还没写内容
-                unchanged = pending.get(p) == size
-                if not unchanged and age < settle:
-                    pending[p] = size            # 还在写，下一轮再看
+                now = time.time()
+                prev = pending.get(p)
+                if prev is None or prev[0] != size:
+                    pending[p] = (size, now)     # 还在写，从头计时
                     continue
+                if now - prev[1] < settle and age < settle:
+                    continue                     # 还没稳定够久
                 seen.add(p)
                 pending.pop(p, None)
                 try:

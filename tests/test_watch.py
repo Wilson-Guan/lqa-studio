@@ -67,7 +67,7 @@ def test_finished_file_is_picked_up_once(watcher, tmp_path):
 def test_file_still_being_copied_is_not_read_halfway(watcher, tmp_path):
     """边拷边变大时不能处理：回调看到的大小必须是最终大小。"""
     make, calls = watcher
-    folder = make(interval=0.05, settle=5.0)      # settle 很长，只能靠「大小不变」判断
+    folder = make(interval=0.05, settle=0.3)      # 写一轮就 0.06s，稳定窗口必须跨过它
     target = folder / "big.wav"
     with open(target, "wb") as fh:
         for _ in range(4):

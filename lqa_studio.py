@@ -1238,6 +1238,10 @@ class Studio:
         self.txt_t.pack(fill="both", expand=True)
         self.txt_t.configure(state="disabled")
         self._placeholder(self.txt_t, t("ph_text"))
+        # 改完自动写回 txt：用户纠完专名忘了点「另存为」，文件里还是旧内容
+        self.txt_t.bind("<KeyRelease>", self._on_txt_edited, add="+")
+        self.txt_t.bind("<<Paste>>", lambda e: self.root.after(60, self._on_txt_edited), add="+")
+        self.txt_t.bind("<FocusOut>", self._flush_txt_autosave, add="+")
 
     # ---------- 语言包页 ----------
     def _page_lang(self):
@@ -3048,6 +3052,15 @@ class Studio:
                                    bg=T.surface, fg=T.text, font=(T.f_ui, T.fs_label), anchor="w")
         self.lb_txt_out.pack(side="left", padx=8)
         Button(r_txt_out, t("btn_pick_watch"), "ghost", self.pick_txt_out, width=76, height=26).pack(side="right")
+        r_as = tk.Frame(c2.inner, bg=T.surface)
+        r_as.pack(fill="x", pady=(8, 0))
+        self.sw_autosave = Switch(r_as, self.st.get("autosave_transcript", True),
+                                  command=self._set_autosave_txt, bg=T.surface)
+        self.sw_autosave.pack(side="left")
+        tk.Label(r_as, text=t("label_autosave_txt"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
+        tk.Label(r_as, text=t("hint_autosave_txt"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
         if not self.is_lite:
             r_db = tk.Frame(c2.inner, bg=T.surface)
             r_db.pack(fill="x", pady=(8, 0))
@@ -4069,6 +4082,63 @@ class Studio:
             open_path(p)
         else:
             self.toast.show(tr("还没有转写结果 txt"), "warn")
+
+    def _set_autosave_txt(self, value):
+        self.st["autosave_transcript"] = bool(value)
+        self._save_now()
+
+    def _on_txt_edited(self, _event=None):
+        """转写结果改了就排队写回 txt：1.5 秒防抖，别每敲一个字写一次盘。"""
+        if not self.st.get("autosave_transcript", True):
+            return
+        if getattr(self, "_trans_busy", False):
+            return                      # 还在往里追加，等它写完
+        job = getattr(self, "_txt_autosave_job", None)
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        self._txt_autosave_job = self.root.after(1500, self._flush_txt_autosave)
+
+    def _flush_txt_autosave(self, _event=None):
+        """把编辑后的转写结果写回它来源的那个 txt（不新建文件）。"""
+        self._txt_autosave_job = None
+        if not self.st.get("autosave_transcript", True):
+            return False
+        if getattr(self, "_trans_busy", False):
+            return False
+        txt = getattr(self, "txt_t", None)
+        if txt is None or getattr(txt, "_ph", False):
+            return False
+        target = self._current_txt()
+        if not target:
+            return False                # 没有来源文件就别凭空造一个
+        try:
+            text = txt.get("1.0", "end-1c").rstrip() + "\n"
+            with open(target, encoding="utf-8") as fh:
+                if fh.read() == text:
+                    return False        # 没改，不写盘、不刷提示
+        except Exception:
+            pass
+        tmp = target + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+                fh.flush()
+            os.replace(tmp, target)
+        except Exception as e:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+            self.toast.show(t("msg_txt_save_fail") % e, "err")
+            return False
+        try:
+            self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(target, 70))
+        except Exception:
+            pass
+        return True
 
     def _save_as(self, widget):
         """把转写结果另存到指定位置（默认文件名带时间戳）。"""
@@ -6749,6 +6819,11 @@ def main():
     dark_titlebar(root, dark=(_theme != "light"))
 
     def on_close():
+        try:
+            # 编辑过的转写结果可能还在 1.5 秒防抖里，关窗口前先写回
+            app._flush_txt_autosave()
+        except Exception:
+            pass
         try:
             if app.video:
                 app.stop_video()

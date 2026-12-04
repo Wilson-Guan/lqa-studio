@@ -3994,3 +3994,64 @@ def test_about_feature_rows_share_one_description_column(studio_app):
                     "%s 换行宽度超过控件宽度：%r" % (lang, w.cget("text")))
     finally:
         set_lang("zh")
+
+
+def test_transcript_edits_autosave_back_to_the_same_txt(studio_app, tmp_path, monkeypatch):
+    """改完转写结果要写回原 txt：纠完专名忘了点「另存为」，文件里还是旧内容。"""
+    studio, root = studio_app
+    media = tmp_path / "a.wav"
+    media.write_bytes(b"x")
+    txt = tmp_path / "a.txt"
+    txt.write_text("old line\n", encoding="utf-8")
+    studio._cur_media = str(media)
+    studio._last_txt = str(txt)
+
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t._ph = False
+    studio.txt_t.insert("1.0", "new line 1\nnew line 2")
+    studio.txt_t.configure(state="disabled")
+
+    assert studio._flush_txt_autosave() is True
+    assert txt.read_text(encoding="utf-8") == "new line 1\nnew line 2\n"
+    assert studio.lb_txt_saved.cget("text"), "写回后要显示保存位置"
+
+    # 内容没变就不重复写盘（也不该报成功）
+    assert studio._flush_txt_autosave() is False
+    # 关掉开关就不写
+    studio.st["autosave_transcript"] = False
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "yet another")
+    studio.txt_t.configure(state="disabled")
+    assert studio._flush_txt_autosave() is False
+    assert txt.read_text(encoding="utf-8") == "new line 1\nnew line 2\n"
+    studio.st["autosave_transcript"] = True
+
+    # 正在转写时别抢着写
+    studio._trans_busy = True
+    assert studio._flush_txt_autosave() is False
+    studio._trans_busy = False
+
+    # 编辑事件要接到自动保存上，设置页开关能落到 st
+    assert studio.txt_t.bind("<KeyRelease>"), "编辑框没绑自动保存"
+    studio._set_autosave_txt(False)
+    assert studio.st["autosave_transcript"] is False
+    studio._set_autosave_txt(True)
+    assert studio.st["autosave_transcript"] is True
+    root.update()
+
+
+def test_transcript_autosave_never_creates_a_file(studio_app, tmp_path):
+    """没有来源文件时不凭空新建 txt：粘贴的临时文本不该落地成文件。"""
+    studio, _ = studio_app
+    studio._cur_media = None
+    studio._last_txt = None
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t._ph = False
+    studio.txt_t.insert("1.0", "pasted text")
+    studio.txt_t.configure(state="disabled")
+    before = sorted(p.name for p in tmp_path.iterdir())
+    assert studio._flush_txt_autosave() is False
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
