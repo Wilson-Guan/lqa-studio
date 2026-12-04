@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.212"
+APP_VER = "1.8.213"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -353,7 +353,30 @@ def _gh_token():
         return ""
 
 
-def download_release(tag, dest, repo=None, progress=None):
+def pick_release_asset(assets, lite=False):
+    """从 release 资产里挑该下哪一个 zip。
+
+    一个 release 同时挂着 Pro 与 Lite 两个 zip（还有两个 Setup.exe）：原来取
+    「第一个 .zip」等于按上传顺序赌，Pro 用户可能被静默换成 Lite（少了语言包
+    判读、术语、LLM），而且装完才知道。这里按版本明确挑：
+    Lite 找名字里带 lite 的，Pro 找不带 lite 的；都没有就退回任意 zip。
+    """
+    zips = [a for a in (assets or [])
+            if str(a.get("name", "")).lower().endswith(".zip")]
+    if not zips:
+        return None
+    want_lite = bool(lite)
+
+    def is_lite(asset):
+        return "lite" in str(asset.get("name", "")).lower()
+
+    for a in zips:
+        if is_lite(a) == want_lite:
+            return a
+    return zips[0]
+
+
+def download_release(tag, dest, repo=None, progress=None, lite=False):
     """下载 release 的 zip 资产到 dest。progress(已下载字节, 总字节) 可选。返回 (True, dest) 或 (False, 错误)。"""
     import json as _json
     import urllib.request
@@ -367,11 +390,8 @@ def download_release(tag, dest, repo=None, progress=None):
         req = urllib.request.Request(api, headers=h1)
         with urllib.request.urlopen(req, timeout=20) as r:
             data = _json.loads(r.read().decode("utf-8"))
-        zip_url = None
-        for a in data.get("assets", []):
-            if a.get("name", "").lower().endswith(".zip"):
-                zip_url = a.get("url")
-                break
+        asset = pick_release_asset(data.get("assets", []), lite=lite)
+        zip_url = asset.get("url") if asset else None
         if not zip_url:
             return False, "release 没有 zip 资产"
         h2 = {"User-Agent": "LQA-Studio", "Accept": "application/octet-stream"}
@@ -390,6 +410,14 @@ def download_release(tag, dest, repo=None, progress=None):
                     done += len(chunk)
                     if progress and total:
                         progress(done, total)
+        # 断网/超时会让下载「正常结束」但文件是残的：解压时才报错，用户只看到
+        # 一句 zip 相关异常。宁可在这里说清楚「下了一半」。
+        if total and done != total:
+            try:
+                os.remove(dest)
+            except Exception:
+                pass
+            return False, "下载不完整（%d/%d 字节）" % (done, total)
         return True, dest
     except Exception as e:
         return False, str(e)

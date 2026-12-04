@@ -3927,7 +3927,9 @@ class Studio:
         def prog(done, total):
             pct = done * 100.0 / max(1, total)
             self.q.put(("status", t("msg_downloading") % ("%.0f%% · %.0fMB" % (pct, done / 1048576.0))))
-        ok, res = download_release(latest, zip_path, progress=prog)
+        # 传 lite：release 里同时有 Pro/Lite 两个 zip，别把 Pro 用户换成 Lite
+        ok, res = download_release(latest, zip_path, progress=prog,
+                                   lite=bool(getattr(self, "is_lite", False)))
         if not ok:
             self.q.put(("toast", (t("msg_download_fail") % res, "err")))
             self.q.put(("status", t("msg_ready")))
