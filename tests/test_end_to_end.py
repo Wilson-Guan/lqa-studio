@@ -307,6 +307,17 @@ def test_quote_check_dry_run_needs_no_model(tmp_path):
     assert "dry-run" in out.stdout
     assert not os.path.exists(str(wav).replace(".wav", "_体检.csv"))
 
+    # --json：脚本要判断「切段/候选是否合理」，不该去解析中文行
+    import json
+    js = subprocess.run([sys.executable, os.path.join(root, "语录体检.py"), wav,
+                         "--prefix", "19551501", "--db", db, "--dry-run", "--json"],
+                        cwd=root, capture_output=True, text=True, timeout=180)
+    assert js.returncode == 0, js.stderr[-400:]
+    data = json.loads(js.stdout[js.stdout.index("{"):])
+    assert data["dry_run"] is True
+    assert data["segments"] and data["candidates"] == 1
+    assert data["seg_preview"] and len(data["seg_preview"][0]) == 2
+
 
 def test_quote_check_report_falls_back_to_writable_dir(tmp_path):
     """录音目录不可写时报告要退到能写的地方，而不是转写完才崩。"""

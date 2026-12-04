@@ -5,6 +5,7 @@
 
 用法:
     python 语录体检.py 录音.wav --prefix 19551501 [--model medium] [--out 报告.csv]
+    python 语录体检.py 录音.wav --prefix 19551501 --dry-run --json   # 脚本先探路
 
 原理与边界:
 - 切段靠静音间隔（阈值随噪声底自适应），不需要知道点击节奏。
@@ -22,6 +23,7 @@
 import argparse
 import csv
 import difflib
+import json
 import os
 import re
 import sqlite3
@@ -192,6 +194,9 @@ def main():
     ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
     ap.add_argument("--dry-run", action="store_true",
                     help="只打印会切出多少段/有多少候选台词，不加载模型、不写报告")
+    ap.add_argument("--json", action="store_true",
+                    help="额外输出机器可读的汇总（报告旁 <名>_summary.json；"
+                         "配合 --dry-run 时直接打到 stdout）")
     try:
         from utils import APP_VER as _ver
     except Exception:
@@ -221,6 +226,16 @@ def main():
 
     if args.dry_run:
         # 先看切段/候选是否合理，避免跑了十分钟模型才发现 --min-gap 切错
+        if args.json:
+            print(json.dumps({
+                "prefix": args.prefix,
+                "audio_seconds": round(len(audio) / SR, 2),
+                "segments": len(segs),
+                "candidates": len(quotes),
+                "seg_preview": [[round(a, 2), round(b, 2)] for a, b in segs[:20]],
+                "dry_run": True,
+            }, ensure_ascii=False, indent=2))
+            return 0
         print("切段预览（前 20 段）：")
         for k, (s0, e0) in enumerate(segs[:20], 1):
             print("  [%2d] %6.2f-%6.2f  %.2fs" % (k, s0, e0, e0 - s0))
@@ -308,6 +323,25 @@ def main():
         print("候选里没被匹配上的（可能是没点、没声、或没听准）：")
         for idx, zh, en in missing[:20]:
             print("   ", idx, "|", zh[:24], "|", en[:60])
+
+    if args.json:
+        summary = {
+            "prefix": args.prefix,
+            "audio": os.path.abspath(args.wav),
+            "audio_seconds": round(len(audio) / SR, 2),
+            "segments": len(rows),
+            "candidates": len(quotes),
+            "items": len(items),
+            "covered": len(hit2),
+            "uncovered": [idx for idx, _zh, _en in quotes if idx not in hit2],
+            "consistent": len(hit),
+            "reports": {"segments": os.path.abspath(out_path),
+                        "items": os.path.abspath(item_path)},
+        }
+        summary_path = os.path.splitext(out_path)[0] + "_summary.json"
+        with open(summary_path, "w", encoding="utf-8") as fh:
+            json.dump(summary, fh, ensure_ascii=False, indent=2)
+        print("汇总 JSON：%s" % summary_path)
     return 0
 
 
