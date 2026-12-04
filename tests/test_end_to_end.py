@@ -323,3 +323,23 @@ def test_quote_check_report_falls_back_to_writable_dir(tmp_path):
     written = mod.writable_path("Z:/definitely/not/here/a_体检.csv")
     assert os.path.basename(written) == "a_体检.csv"
     assert os.path.isdir(os.path.dirname(written))
+
+
+def test_batch_insert_reads_gbk_list_and_skips_bad_rows(tmp_path):
+    """mapping.tsv 被 Excel 存成 GBK、或带表头/备注行时，坏行只跳过不中断整批。"""
+    import importlib.util
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "batchinsert", os.path.join(root, "批量插图.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    path = tmp_path / "mapping.tsv"
+    lines = ["# 注释", "", "95\tD:/shot/a.png", "行号\t图片", "x\tD:/shot/b.png",
+             "96\tD:/shot/c.png"]
+    path.write_bytes("\r\n".join(lines).encode("gbk"))
+
+    items, problems = mod.read_items(str(path))
+    assert items == [(95, "D:/shot/a.png"), (96, "D:/shot/c.png")]
+    assert len(problems) == 2

@@ -76,6 +76,42 @@ def verify(row):
         return False
 
 
+def read_items(path):
+    """读 mapping.tsv，返回 (items, problems)。
+
+    两个坑都在真实文件里出现过：
+    - 用记事本/Excel 存成 GBK 时，只按 utf-8 读会直接 UnicodeDecodeError，一行都没插就退；
+    - 表头或备注行没有行号时 `int()` 抛异常，同样整批中断。
+    所以编码走 utils.read_text（UTF-8/BOM/GBK/UTF-16 都认），坏行只跳过不中断。
+    """
+    try:
+        from utils import read_text
+        text = read_text(path)
+    except Exception:
+        with open(path, encoding="utf-8-sig") as fh:
+            text = fh.read()
+
+    items, problems = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 2:
+            problems.append("第 %d 行（缺图片路径）：%r" % (n, line[:60]))
+            continue
+        try:
+            row = int(parts[0].strip())
+        except ValueError:
+            problems.append("第 %d 行（行号不是数字）：%r" % (n, line[:60]))
+            continue
+        if row <= 0:
+            problems.append("第 %d 行（行号必须为正）：%r" % (n, line[:60]))
+            continue
+        items.append((row, parts[1].strip()))
+    return items, problems
+
+
 def check_items(items):
     """写入前的自检：返回 (致命问题, 提醒)。
 
@@ -131,17 +167,12 @@ def main():
               "（--dry-run 不需要配置）")
         return 2
 
-    items = []
-    with open(path, encoding="utf-8-sig") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 2:
-                print("跳过格式不对的行: %r" % line)
-                continue
-            items.append((int(parts[0].strip()), parts[1].strip()))
+    items, problems = read_items(path)
+    for p in problems:
+        print("跳过 %s" % p)
+    if not items:
+        print("没有可用行：每行应为「行号<TAB>图片路径」，空行和 # 开头的行会忽略")
+        return 2
 
     print("共 %d 格" % len(items))
     fatal, notes = check_items(items)
