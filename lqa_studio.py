@@ -7225,7 +7225,15 @@ def main():
                 _cli_print("--kind 只能是 shot / audio / screen / video")
                 raise SystemExit(2)
         with_missing = "--missing" in sys.argv
+        try:
+            size_before = os.path.getsize(history.DB_PATH)
+        except Exception:
+            size_before = 0
         n = history.prune(days, dry_run=dry, kind=kind or None, missing=with_missing)
+        try:
+            size_after = os.path.getsize(history.DB_PATH)
+        except Exception:
+            size_after = 0
         scope = ("「%s」类" % kind) if kind else ""
         if with_missing:
             # 失效记录不看日期（文件都没了），措辞上不能只说「早于 N 天」
@@ -7236,6 +7244,11 @@ def main():
             _cli_print("将删除 %s（未改动任何文件；去掉 --dry-run 才真删）" % body)
         else:
             _cli_print("已删除 %s（只删索引，文件都在原处）" % body)
+            if size_before and size_after:
+                # 删完立刻给个体积对比：用户能确认「确实腾出了空间」，而不是只看到一句话
+                _cli_print("历史库：%s → %s（%s）" % (
+                    human_size(size_before), human_size(size_after),
+                    os.path.abspath(history.DB_PATH)))
             bak = getattr(history, "LAST_PRUNE_BACKUP", "")
             if bak:
                 _cli_print("删前已整库备份：%s（要恢复就把它复制回 history.db）" % bak)

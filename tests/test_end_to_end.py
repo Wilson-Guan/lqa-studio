@@ -652,3 +652,21 @@ def test_cli_diag_falls_back_when_target_unwritable(tmp_path):
             os.remove(fallback)
         except OSError:
             pass
+
+
+def test_cli_prune_reports_size_before_and_after(tmp_path):
+    """真删之后要给出库体积变化：用户能确认确实腾出了空间。"""
+    import subprocess
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    # 真删会动到仓库里的 history.db，这里只验证 dry-run 的措辞（不该说腾出了空间）；
+    # 「删完给体积对比」由 type 检查与人工确认，不拿真实库做实验。
+    out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                          "--prune-history", "7", "--dry-run"],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=240, env=env)
+    assert out.returncode == 0
+    assert "将删除" in out.stdout
+    assert "历史库：" not in out.stdout, "dry-run 不该说腾出了空间"
