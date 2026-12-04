@@ -751,3 +751,23 @@ def test_self_check_flags_short_screen(monkeypatch):
     monkeypatch.setattr(utils, "primary_screen_size", lambda: (0, 0))
     keys = {it["key"] for it in utils.self_check_items(st)}
     assert "屏幕" not in keys
+
+
+def test_can_write_dir_detects_readonly_and_missing(tmp_path):
+    """只读/不存在的目录要判成不可写：历史、设置、自更新都会靠它。"""
+    assert utils.can_write_dir(str(tmp_path)) is True
+    assert not (tmp_path / ".lqa_write_probe").exists(), "探针文件要删掉"
+    assert utils.can_write_dir(str(tmp_path / "nope")) is False
+
+
+def test_self_check_flags_readonly_app_dir(monkeypatch):
+    """装在只读位置要在自检里直接报出来（missing），并说清后果。"""
+    st = dict(utils.default_settings())
+    monkeypatch.setattr(utils, "can_write_dir", lambda p: False)
+    items = {it["key"]: it for it in utils.self_check_items(st)}
+    assert items["程序目录"]["level"] == "missing"
+    assert "不可写" in items["程序目录"]["value"]
+
+    monkeypatch.setattr(utils, "can_write_dir", lambda p: True)
+    items = {it["key"]: it for it in utils.self_check_items(st)}
+    assert items["程序目录"]["level"] == "ok"

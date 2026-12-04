@@ -33,7 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
-                   parse_date_range, like_literal,
+                   parse_date_range, like_literal, can_write_dir,
                    sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -3921,6 +3921,11 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
             return
         latest = r["latest"]
+        if not can_write_dir(HERE):
+            # 程序目录只读（装在 Program Files 等）：先把话说清楚，别白下 100MB
+            self.q.put(("toast", (t("msg_update_dir_readonly") % HERE, "err")))
+            self.q.put(("status", t("msg_ready")))
+            return
         zip_path = os.path.join(HERE, "_update.zip")
         self.q.put(("status", t("msg_downloading") % latest))
 

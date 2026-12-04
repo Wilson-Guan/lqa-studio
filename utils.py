@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.213"
+APP_VER = "1.8.214"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -737,6 +737,24 @@ def dir_size(path, max_files=5000):
     return total
 
 
+def can_write_dir(path):
+    """能否在目录里创建文件（真的写一个探针再删掉，不靠权限位推断）。
+
+    装在 Program Files 之类只读位置时：history.db 记不进去、settings 存不下来、
+    自更新也下载不了——表现都是「什么都做了但没生效」，所以要能提前判定。
+    """
+    try:
+        if not os.path.isdir(path):
+            return False
+        probe = os.path.join(path, ".lqa_write_probe")
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("ok")
+        os.remove(probe)
+        return True
+    except Exception:
+        return False
+
+
 def disk_free(path):
     """path 所在磁盘的剩余字节；目录还不存在时向上找第一个存在的祖先；取不到返 None。"""
     p = os.path.abspath(path or ".")
@@ -1053,6 +1071,14 @@ def self_check_items(st, out_dirs=None):
             add("语言包条目", "%d 条" % n)
         except Exception as e:
             add("语言包条目", "读取失败：%s" % e, "warn")
+
+    # 程序目录可写：只读安装位置会让历史/设置/自更新全部悄悄失效
+    if can_write_dir(HERE):
+        add("程序目录", shorten(HERE, 48))
+    else:
+        add("程序目录", "%s（不可写：历史记录、设置保存、自更新都会失败；"
+                        "请换到用户目录或改用安装包重装）" % shorten(HERE, 48),
+            "missing")
 
     # 飞书回填依赖
     tok, sheet, col = (st.get("feishu_token") or "", st.get("feishu_sheet") or "",

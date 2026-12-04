@@ -102,6 +102,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-05 01:10）
+- 主题：装在只读位置时「什么都做了但没生效」。程序若放在 Program Files 一类不可写目录，`history.db` 记不进去、设置存不下来、自更新下不了包——三处都只是各自安静失败，用户看到的是「历史里没有新记录」「设置改了重开又变回去」。
+- 改法：新增 `utils.can_write_dir()`（真的写一个探针文件再删，不靠权限位推断）；自检多一行「程序目录」，不可写时级别 **missing** 并写明后果与做法（换到用户目录或用安装包重装），会一并进 `--self-check --json` 的 `missing`、诊断包 `selfcheck.json` 与 `meta.txt` 计数；更新流程在下载前先判断，不可写就直接提示 `程序目录不可写（路径）…`（新增四语文案 `msg_update_dir_readonly`），不再白下 100MB。
+- 验证：新增 2 用例——`can_write_dir` 对可写目录返回真且不残留探针、对不存在目录返回假；自检在 `can_write_dir` 为假时该行 missing 且含「不可写」、为真时 ok。`utils/update/i18n/end_to_end` 85 项全过。版本 1.8.214。
+
 ## 最近一次升级（2026-12-05 00:20）
 - 主题：自更新可能把 Pro 用户换成 Lite。一个 release 同时挂四个资产（Pro/Lite 各一个 zip + 各一个 Setup.exe），`download_release()` 取的是「第一个 .zip」——按 GitHub 返回顺序赌，选到 Lite 就静默降级（没有语言包判读、术语、LLM），装完才发现。
 - 改法：新增 `utils.pick_release_asset(assets, lite=False)`：Lite 找名字带 lite 的 zip，Pro 找不带的；都没有才退回任意 zip；界面调用时把 `self.is_lite` 传进去。顺带补下载完整性：`Content-Length` 与实际写入字节不一致就删掉残包并返回「下载不完整（N/M 字节）」，不再等到解压阶段才报一句 zip 异常。
