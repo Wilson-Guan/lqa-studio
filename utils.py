@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.222"
+APP_VER = "1.8.223"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -738,12 +738,46 @@ def clean_path(text):
     return os.path.expanduser(p)
 
 
+def disp_width(text):
+    """文本显示宽度：中日韩等全角字符按 2 计（等距字体下对齐用）。"""
+    return sum(2 if ord(ch) > 0x2E80 else 1 for ch in text or "")
+
+
 def shorten(path, maxlen=58):
-    if not path or len(path) <= maxlen:
-        return path or ""
-    head = maxlen // 3
-    tail = maxlen - head - 3
-    return path[:head] + "..." + path[-tail:]
+    """按**显示宽度**省略中间部分。
+
+    原来按字符数截断：中文路径每个字占两列，`maxlen=58` 实际摊出来接近 116 列，
+    在窄控件/最小窗口里就顶出边界。ASCII 路径的行为保持不变。
+    """
+    if not path:
+        return ""
+    if disp_width(path) <= maxlen:
+        return path
+    if disp_width(path) == len(path):
+        # 纯窄字符（英文路径）：沿用原来的切法，界面上的显示不变
+        head = maxlen // 3
+        tail = maxlen - head - 3
+        return path[:head] + "..." + path[-tail:]
+    # 从两端各取一段，凑到 maxlen 列（"..." 占 3 列）
+    budget = max(0, maxlen - 3)
+    head_budget = budget // 3
+    tail_budget = budget - head_budget
+
+    def take(text, limit, from_end=False):
+        out = []
+        used = 0
+        chars = reversed(text) if from_end else text
+        for ch in chars:
+            w = disp_width(ch)
+            if used + w > limit:
+                break
+            out.append(ch)
+            used += w
+        if from_end:
+            out.reverse()
+        return "".join(out)
+
+    return take(path, head_budget) + "..." + take(path, tail_budget, from_end=True)
 
 
 def dir_size(path, max_files=5000):

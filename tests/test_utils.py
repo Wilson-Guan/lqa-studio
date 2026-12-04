@@ -858,3 +858,20 @@ def test_human_size_never_shows_1024(tmp_path):
     assert utils.human_size(None) == "?"
     for n in (1023, 1024 ** 2 - 1, 1024 ** 3 - 1):
         assert "1024.0" not in utils.human_size(n), n
+
+
+def test_shorten_counts_display_width_for_cjk():
+    """中文路径按显示宽度省略：58 个字符的中文实际占 116 列，会顶出窄控件。"""
+    ascii_path = "C:/very/long/path/with many/segments/file.png"
+    assert utils.shorten(ascii_path, 20) == "C:/ver...ts/file.png"   # 英文行为不变
+
+    cn = "C:/很长的目录名称/另一层目录/文件名_截图.png"
+    out = utils.shorten(cn, 20)
+    assert "..." in out
+    assert utils.disp_width(out) <= 20, "省略后仍超出显示宽度"
+    assert out.startswith("C:/") and out.endswith(".png"), "两端要保留，便于认路径"
+
+    # 放得下就原样返回；空值不炸
+    assert utils.shorten("C:/a.png", 20) == "C:/a.png"
+    assert utils.shorten("", 20) == "" and utils.shorten(None, 20) == ""
+    assert utils.disp_width("中文") == 4 and utils.disp_width("abc") == 3
