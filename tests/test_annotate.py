@@ -110,3 +110,45 @@ def test_watermark_keeps_bar_inside_image_width():
     bar_y = 120 - 1
     for x in (148, 149):
         assert px[x, bar_y] == (22, 22, 26), "文字画到边界外了：x=%d" % x
+
+
+def test_fit_into_keeps_aspect_ratio_and_centers():
+    """两图分辨率不同时不能拉伸：等比缩放 + 居中留边。"""
+    from PIL import Image
+    import annotate
+
+    src = Image.new("RGB", (400, 200), (60, 60, 60))     # 2:1
+    out = annotate.fit_into(src, (400, 400), bg=(24, 24, 28))
+    assert out.size == (400, 400)
+    px = out.load()
+    assert px[200, 10] == (24, 24, 28), "上边应留边"
+    assert px[200, 200] == (60, 60, 60), "中间应是原图"
+    assert px[200, 390] == (24, 24, 28), "下边应留边"
+
+
+def test_diff_images_with_different_sizes_does_not_flag_everything():
+    """同样的纯色画面，只是分辨率不同：不该整张标红（拉伸会整片误报）。"""
+    from PIL import Image
+    import annotate
+
+    a = Image.new("RGB", (800, 450), (40, 40, 40))
+    b = Image.new("RGB", (400, 225), (40, 40, 40))
+    out = annotate.diff_images(a, b)
+    assert out.size == a.size
+    px = out.load()
+    for xy in ((400, 225), (10, 10), (790, 440)):
+        assert px[xy] == (40, 40, 40), "纯色同画面却标红了：%r" % (xy,)
+
+
+def test_diff_images_flags_real_change_at_different_sizes():
+    from PIL import Image, ImageDraw
+    import annotate
+
+    a = Image.new("RGB", (800, 450), (40, 40, 40))
+    b = Image.new("RGB", (800, 450), (40, 40, 40))
+    d = ImageDraw.Draw(b)
+    d.rectangle([100, 100, 300, 200], fill=(200, 200, 200))
+    out = annotate.diff_images(a, b)
+    px = out.load()
+    assert px[200, 150] == (255, 60, 60), "改动处应标红"
+    assert px[600, 400] == (40, 40, 40), "没改的地方不该标红"

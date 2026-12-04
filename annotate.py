@@ -152,13 +152,33 @@ def annotate_suspicious(img, path, terms, langs="eng+chi_sim"):
     return img, len(boxes), details
 
 
+def fit_into(img, size, bg=(24, 24, 28)):
+    """把图等比缩到 size 之内并居中贴到 size 的画布上（不变形、不裁切）。
+
+    两图分辨率不同（1080p 与 1440p 各抓一张是常见情况）时，直接 `resize` 会
+    把长宽比一起拉弯：同一块 UI 在两图里对不上位置，差异图看起来「全变了」。
+    """
+    from PIL import Image
+    img = img.convert("RGB")
+    bw, bh = img.size
+    tw, th = size
+    if bw <= 0 or bh <= 0 or tw <= 0 or th <= 0:
+        return Image.new("RGB", size, bg)
+    scale = min(float(tw) / bw, float(th) / bh)
+    nw, nh = max(1, int(round(bw * scale))), max(1, int(round(bh * scale)))
+    canvas = Image.new("RGB", size, bg)
+    canvas.paste(img.resize((nw, nh), Image.LANCZOS), ((tw - nw) // 2, (th - nh) // 2))
+    return canvas
+
+
 def diff_images(img1, img2, threshold=30):
     """两张截图差异高亮：灰度差分 + 阈值，差异处标红（改版前后/粗略布局对比）。"""
     from PIL import Image, ImageChops, ImageOps
     a = img1.convert("RGB")
     b = img2.convert("RGB")
     if a.size != b.size:
-        b = b.resize(a.size)
+        # 留边用原图左上角的底色：底色统一时边缘不会凭空多出一圈「差异」
+        b = fit_into(b, a.size, bg=a.getpixel((0, 0)))
     ga = ImageOps.grayscale(a)
     gb = ImageOps.grayscale(b)
     diff = ImageChops.difference(ga, gb)

@@ -4935,13 +4935,19 @@ class Studio:
         try:
             import annotate
             from PIL import Image
-            out = annotate.diff_images(Image.open(path), Image.open(other))
+            im1, im2 = Image.open(path), Image.open(other)
+            out = annotate.diff_images(im1, im2)
             out_path = path.replace(os.path.splitext(path)[1], "_diff.png")
             out.save(out_path)
             self._hist_add("shot", out_path)
             self._load_gallery()
             self._show_gal(out_path)
-            self.toast.show(tr("差异图已生成：%s") % os.path.basename(out_path), "ok")
+            if im1.size != im2.size:
+                # 尺寸不同只能等比缩放后比：说清楚，免得把「整体错位」当成真差异
+                self.toast.show(t("msg_diff_resized") % (
+                    im1.size[0], im1.size[1], im2.size[0], im2.size[1]), "warn")
+            else:
+                self.toast.show(tr("差异图已生成：%s") % os.path.basename(out_path), "ok")
         except Exception as e:
             self.toast.show(tr("对比失败：%s") % e, "err")
 
