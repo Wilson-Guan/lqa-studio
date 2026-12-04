@@ -93,6 +93,22 @@ def build_diagnostics(st, path, lite=False):
     secret_values = [st.get(k) for k in SECRET_KEYS]
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("selfcheck.txt", "\n".join(self_check_report(st)))
+        # 机器可读的一份：同事发来诊断包后，先用 selfcheck.json 看「缺哪一项」，
+        # 不用对着中文文本逐行猜
+        try:
+            check_items = self_check_items(st)
+            z.writestr("selfcheck.json", json.dumps({
+                "app": APP_NAME, "version": APP_VER,
+                "mode": "lite" if lite else "pro",
+                "items": [dict(key=it["key"].strip(), value=it["value"],
+                               level=it["level"]) for it in check_items],
+                "missing": [it["key"].strip() for it in check_items
+                            if it["level"] == "missing"],
+                "warnings": [it["key"].strip() for it in check_items
+                            if it["level"] == "warn"],
+            }, ensure_ascii=False, indent=2))
+        except Exception:
+            check_items = []
         safe = dict(st)
         for k in SECRET_KEYS:
             if safe.get(k):
@@ -133,6 +149,10 @@ def build_diagnostics(st, path, lite=False):
             "watch=%s" % ("on" if st.get("watch_enabled") else "off"),
             "out_root=%s" % ("ok" if os.path.isdir(st.get("out_root", "")) else "missing"),
             "db=%s/%d items" % (db_mode, db_items),
+            "selfcheck_missing=%d" % sum(1 for it in check_items
+                                         if it.get("level") == "missing"),
+            "selfcheck_warnings=%d" % sum(1 for it in check_items
+                                          if it.get("level") == "warn"),
             "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
         ]))
     return path

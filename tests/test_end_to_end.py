@@ -347,6 +347,7 @@ def test_batch_insert_reads_gbk_list_and_skips_bad_rows(tmp_path):
 
 def test_cli_diag_writes_package_without_gui(tmp_path):
     """界面起不来时也能生成诊断包：`--diag <zip>` 不开窗、不抢单实例锁。"""
+    import json
     import os
     import subprocess
     import sys
@@ -365,6 +366,13 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
         meta = z.read("meta.txt").decode("utf-8")
     assert {"selfcheck.txt", "settings.json", "meta.txt"} <= names
     assert "app=" in meta and "platform=" in meta
+    # 机器可读的一份：支持方先看 missing/warnings，不用逐行读中文报告
+    with zipfile.ZipFile(str(out)) as z:
+        check = json.loads(z.read("selfcheck.json").decode("utf-8"))
+    assert check["items"], "selfcheck.json 至少要有一项"
+    assert all(it["level"] in ("ok", "warn", "missing") for it in check["items"])
+    assert "selfcheck_missing=%d" % len(check["missing"]) in meta
+    assert "selfcheck_warnings=%d" % len(check["warnings"]) in meta
 
 
 def test_cli_self_check_json_is_machine_readable(tmp_path):
