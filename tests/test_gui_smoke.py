@@ -4055,3 +4055,112 @@ def test_transcript_autosave_never_creates_a_file(studio_app, tmp_path):
     before = sorted(p.name for p in tmp_path.iterdir())
     assert studio._flush_txt_autosave() is False
     assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
+def test_lite_pages_fit_min_window(monkeypatch):
+    """Lite 版在 1000×700 下也不能有控件被挤出卡片。
+
+    Lite 少了一整页和一批判读控件，行内按钮数量与 Pro 不同，最容易出现
+    「少了个控件反而把剩下的挤出去」这类只有 Lite 才有的问题。
+    """
+    import lqa_studio as L
+    from i18n import set_lang
+
+    st = dict(utils.default_settings())
+    st["mode"] = "lite"
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    monkeypatch.setattr(L, "load_settings", lambda: dict(st))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
+    monkeypatch.setattr(L, "quick_check", lambda: (True, []))
+    monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.geometry("1000x700+50+50")
+    L.apply_ttk_style(root)
+    app = L.Studio(root)
+    root.geometry("1000x700")
+    assert app.is_lite
+
+    offenders = []
+    squashed = []
+
+    def walk(w):
+        for child in w.winfo_children():
+            if not child.winfo_ismapped():
+                continue
+            # Text 本来就靠 fill 伸缩（请求 1 行、实际吃掉剩余高度），不算压扁
+            if (isinstance(child, (tk.Label, tk.Button, tk.Entry))
+                    and child.winfo_reqheight() > child.winfo_height() + 2
+                    and child.winfo_height() > 1):
+                squashed.append((child.winfo_class(), str(child.cget("text"))[:20]
+                                 if child.winfo_class() == "Label" else ""))
+            walk(child)
+
+    try:
+        for lang in ("zh", "ja"):
+            set_lang(lang)
+            app.st["ui_lang"] = lang
+            app._rebuild_ui()
+            root.geometry("1000x700")
+            for page in ("shot", "audio", "screen", "text", "history", "settings", "about"):
+                app.select(page)
+                root.update_idletasks()
+                root.update()
+                offenders.extend(_layout_offenders(
+                    app.pages[page], "%s/%s" % (lang, page)))
+                walk(app.pages[page])
+    finally:
+        set_lang("zh")
+        root.destroy()
+    assert not offenders, "Lite 版有控件被挤出容器：%r" % offenders[:6]
+    assert not squashed, "Lite 版有控件被压扁：%r" % squashed[:6]
+
+
+def test_audio_page_keeps_meter_and_state_at_min_window(studio_app):
+    """录音页在 1000×700 下不能把电平条/波形/状态行挤掉。
+
+    列表固定 7 行、又先按 bottom 占位时，录音区只拿到 185px（要 269px）：
+    电平条、电平百分比、波形和「点击圆钮开始」提示都被压掉/切一半。
+    """
+    import lqa_studio as L
+
+    studio, root = studio_app
+    root.deiconify()
+    studio.select("audio")
+    root.geometry("1000x700")
+    for _ in range(10):
+        root.update_idletasks()
+        root.update()
+
+    assert studio.meter.winfo_ismapped(), "电平条被挤没了"
+    assert studio.meter.winfo_height() >= 6, studio.meter.winfo_height()
+    assert studio.lb_level.winfo_ismapped(), "电平百分比被挤没了"
+    assert studio.lb_adev.winfo_ismapped()
+    assert studio.lb_adev.winfo_height() + 2 >= studio.lb_adev.winfo_reqheight(), (
+        "设备状态行被压扁：%d < %d" % (
+            studio.lb_adev.winfo_height(), studio.lb_adev.winfo_reqheight()))
+    hint = None
+    for w in _all_desc(studio.pages["audio"]):
+        if isinstance(w, tk.Label) and w.cget("text") == L.t("label_click_record"):
+            hint = w
+    assert hint is not None
+    assert hint.winfo_height() + 2 >= hint.winfo_reqheight(), (
+        "「点击圆钮开始 / 停止」被压扁：%d < %d" % (
+            hint.winfo_height(), hint.winfo_reqheight()))
+    assert int(studio.audio_list.cget("height")) >= 2, "最近录音至少要留 2 行"
+
+    # 窗口放开后列表回到 7 行
+    root.geometry("1220x900")
+    for _ in range(10):
+        root.update_idletasks()
+        root.update()
+    assert int(studio.audio_list.cget("height")) == 7, studio.audio_list.cget("height")

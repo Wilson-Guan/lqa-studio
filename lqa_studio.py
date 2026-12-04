@@ -769,14 +769,54 @@ class Studio:
         self.audio_list.bind("<Button-3>", self._audio_menu)
         self.var_audio_q = tk.StringVar()
         self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
-        tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
-                 highlightthickness=1, highlightbackground=T.border).pack(
-                     side="bottom", fill="x", pady=(4, 6), ipady=3)
-        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_caption)).pack(side="bottom", anchor="w")
-        ttk.Separator(left.inner, orient="horizontal").pack(side="bottom", fill="x", pady=(14, 8))
+        q_entry = tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
+                           insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
+                           highlightthickness=1, highlightbackground=T.border)
+        q_entry.pack(side="bottom", fill="x", pady=(4, 6), ipady=3)
+        lb_recent = tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
+                             font=(T.f_ui, T.fs_caption))
+        lb_recent.pack(side="bottom", anchor="w")
+        sep = ttk.Separator(left.inner, orient="horizontal")
+        sep.pack(side="bottom", fill="x", pady=(14, 8))
         mid.pack(expand=True)
+
+        def fit_audio_list(_e=None):
+            """按剩余高度决定「最近录音」列表显示几行（3–7 行）。
+
+            列表固定 7 行、又先按 bottom 占位时，最小窗口里录音区拿不到
+            请求高度——电平条、电平百分比、波形、状态行全被挤掉，提示文字
+            还被切掉一半（实测 mid 要 264px 只给到 185px）。把行数让出来，
+            录音区就能完整显示。
+            """
+            try:
+                avail = left.inner.winfo_height()
+                cur = int(self.audio_list.cget("height")) or 1
+                per_row = max(12.0, self.audio_list.winfo_reqheight() / float(cur))
+            except (tk.TclError, ValueError):
+                return
+            if avail <= 1:
+                return
+
+            def pad_y(w):
+                try:
+                    py = w.pack_info().get("pady", 0)
+                except Exception:
+                    return 0
+                if isinstance(py, (tuple, list)):
+                    return int(py[0]) + int(py[1])
+                return 2 * int(py)
+
+            used = 0
+            for child in left.inner.winfo_children():
+                if child is self.audio_list:
+                    continue          # 列表自己吃掉剩下的高度
+                used += child.winfo_reqheight() + pad_y(child)
+            rows = max(2, min(7, int((avail - used) // per_row)))
+            if str(rows) != self.audio_list.cget("height"):
+                self.audio_list.configure(height=rows)
+
+        left.inner.bind("<Configure>", fit_audio_list, add="+")
+        self.root.after(160, fit_audio_list)
 
         right = Card(p, t("card_transcript"), t("hint_transcript"))
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
