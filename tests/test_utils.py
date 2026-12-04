@@ -794,3 +794,36 @@ def test_self_check_reports_dpi_and_privilege(monkeypatch):
     monkeypatch.setattr(utils, "ui_scale_pct", lambda: 0)
     keys = {it["key"] for it in utils.self_check_items(st)}
     assert "DPI 缩放" not in keys
+
+
+def test_crash_log_summary_counts_and_ages(tmp_path):
+    """崩溃次数与最近一次时间要能直接读出来（反复崩时一眼看出）。"""
+    log = tmp_path / "logs"
+    log.mkdir()
+    (log / "error.log").write_text(
+        "==== 2026-12-01 10:00:00 ====\nTraceback...\n"
+        "==== 2026-12-03 09:30:00 ====\nthread: worker\nTraceback...\n",
+        encoding="utf-8")
+    s = utils.crash_log_summary(str(log))
+    assert s["count"] == 2
+    assert s["last"] == "2026-12-03 09:30:00"
+    assert s["size"] > 0 and s["age_hours"] is not None
+
+
+def test_crash_log_summary_without_log(tmp_path):
+    s = utils.crash_log_summary(str(tmp_path))
+    assert s["count"] == 0 and s["last"] == "" and s["size"] == 0
+
+
+def test_self_check_warns_on_recent_crash(monkeypatch):
+    monkeypatch.setattr(utils, "crash_log_summary", lambda log_dir=None: {
+        "count": 3, "last": "2026-12-04 23:00:00", "size": 2048, "age_hours": 2.0})
+    items = {it["key"]: it for it in utils.self_check_items(dict(utils.default_settings()))}
+    assert items["崩溃日志"]["level"] == "warn"
+    assert "3 次" in items["崩溃日志"]["value"] and "一周内" in items["崩溃日志"]["value"]
+
+    # 很久以前崩过一次：不标 warn，免得永远报警
+    monkeypatch.setattr(utils, "crash_log_summary", lambda log_dir=None: {
+        "count": 1, "last": "2026-11-01 10:00:00", "size": 512, "age_hours": 800.0})
+    items = {it["key"]: it for it in utils.self_check_items(dict(utils.default_settings()))}
+    assert items["崩溃日志"]["level"] == "ok"

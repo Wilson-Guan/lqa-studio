@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.216"
+APP_VER = "1.8.217"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -967,6 +967,38 @@ def quick_check():
     return (not issues, issues)
 
 
+def crash_log_summary(log_dir=None):
+    """数一下 logs/error.log 里有几次崩溃、最近一次是什么时候。
+
+    返回 {"count", "last", "size", "age_hours"}；没有日志时 count=0。
+    同事发来自检/诊断包时，这里能直接看出「是不是反复崩」。
+    """
+    path = os.path.join(log_dir or os.path.join(HERE, "logs"), "error.log")
+    out = {"count": 0, "last": "", "size": 0, "age_hours": None}
+    try:
+        out["size"] = os.path.getsize(path)
+    except Exception:
+        return out
+    stamps = []
+    try:
+        with io.open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("====") and line.endswith("===="):
+                    stamps.append(line.strip("= ").strip())
+    except Exception:
+        return out
+    out["count"] = len(stamps)
+    if stamps:
+        out["last"] = stamps[-1]
+        try:
+            when = time.mktime(time.strptime(stamps[-1], "%Y-%m-%d %H:%M:%S"))
+            out["age_hours"] = max(0.0, (time.time() - when) / 3600.0)
+        except Exception:
+            pass
+    return out
+
+
 def is_admin():
     """当前进程是否有管理员权限（Windows）。拿不到就当没有。"""
     try:
@@ -1041,6 +1073,19 @@ def self_check_items(st, out_dirs=None):
         pass
     try:
         add("权限", "管理员" if is_admin() else "标准用户")
+    except Exception:
+        pass
+    # 崩溃日志：反复崩的时候，同事先说「它就是不好使」，这条能给出次数与时间
+    try:
+        c = crash_log_summary()
+        if c["count"]:
+            recent = c["age_hours"] is not None and c["age_hours"] <= 24 * 7
+            add("崩溃日志", "%d 次，最近 %s（%s）%s" % (
+                c["count"], c["last"] or "?", human_size(c["size"]),
+                "（一周内还有崩溃）" if recent else ""),
+                "warn" if recent else "ok")
+        else:
+            add("崩溃日志", "无（%s）" % human_size(c["size"]))
     except Exception:
         pass
 

@@ -34,6 +34,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
+                   crash_log_summary,
                    sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -135,6 +136,12 @@ def build_diagnostics(st, path, lite=False):
             z.writestr("history_recent.txt", "\n".join(lines))
         except Exception:
             pass
+        try:
+            _c = crash_log_summary(log_dir)
+        except Exception:
+            _c = {"count": 0, "last": ""}
+        crash_count = int(_c.get("count") or 0)
+        last_crash = _c.get("last") or ""
         lang_db = st.get("langpack_db", "")
         try:
             db_mode, db_items = history.health_meta()
@@ -150,6 +157,8 @@ def build_diagnostics(st, path, lite=False):
             "watch=%s" % ("on" if st.get("watch_enabled") else "off"),
             "out_root=%s" % ("ok" if os.path.isdir(st.get("out_root", "")) else "missing"),
             "db=%s/%d items" % (db_mode, db_items),
+            "crashes=%d" % crash_count,
+            "last_crash=%s" % (last_crash or "-"),
             "selfcheck_missing=%d" % sum(1 for it in check_items
                                          if it.get("level") == "missing"),
             "selfcheck_warnings=%d" % sum(1 for it in check_items
