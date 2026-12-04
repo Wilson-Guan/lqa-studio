@@ -7121,6 +7121,18 @@ def _cli_print(text):
         pass
 
 
+def _cli_print_err(text):
+    """往 stderr 打一行：不污染 `--count` 这类只读 stdout 的脚本输出。"""
+    text = str(text)
+    stream = sys.stderr
+    if stream is None:
+        return
+    try:
+        stream.write(text + "\n")
+    except Exception:
+        pass
+
+
 def main():
     # 支持问答/脚本用的小开关：不进界面、不抢单实例锁
     if "--version" in sys.argv or "-V" in sys.argv:
@@ -7189,6 +7201,9 @@ def main():
         if not db or not os.path.exists(db):
             _cli_print("找不到语言包数据库：请用 --db 指定（或先在设置里选好）")
             raise SystemExit(2)
+        if "--db" not in sys.argv:
+            # 没显式给 --db 时说明实际用的是哪个库：多项目多语言包时防止查错库
+            _cli_print_err("语言包：%s" % db)
         prefix = ""
         if "--idx-prefix" in sys.argv:
             ppos = sys.argv.index("--idx-prefix")

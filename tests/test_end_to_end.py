@@ -535,6 +535,10 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert run("--lang-search", "Hello", "--db", db, "--idx-prefix",
                "19551501_", "--count").stdout.strip() == "1"
 
+    # 显式给了 --db 就不要再往 stderr 写「用的是哪个库」，脚本输出要干净
+    quiet = run("--lang-search", "Hello", "--db", db, "--count")
+    assert quiet.stderr.strip() == ""
+
     # --count：只给个数，不打印整页
     cnt = run("--lang-search", "Hello", "--db", db, "--count")
     assert cnt.returncode == 0
