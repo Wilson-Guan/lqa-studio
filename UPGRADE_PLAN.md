@@ -101,6 +101,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（语录体检缺 ffmpeg 给一句人话，v1.8.178）
+- 问题：`语录体检.py` 直接 `subprocess.run([FFMPEG, ...])`，机器上没装 ffmpeg 时抛的是 `FileNotFoundError` 一屏 traceback；端到端用例也没有 ffmpeg 就整条失败。
+- 改法：解码处捕获 `FileNotFoundError` 给「请先安装并加入 PATH」、其它异常给「ffmpeg 解码失败：路径（原因）」；`test_quote_check_dry_run_needs_no_model` 在 `shutil.which("ffmpeg")` 为空时 skip（CI test job 不保证装 ffmpeg）。
+- 验证：`test_end_to_end.py` + `test_quotes_check.py` **9 passed**（58.9s）；本机 ffmpeg 8.1.1 在位，skip 分支未触发。
+
 ## 最近一次升级（美学分线 7：列表行系统 + 语言包页顶出窗口，v1.8.175）
 - 分线做的：历史页空列表改居中提示、记录行交替底色 + 悬停/选中态；语言包结果区改为带边框的独立区域、等宽行距、行悬停高亮，结果卡底部操作行不再被裁。
 - review 时挖到的真问题：语言包页请求高度 806px，内容区只有 614px——底部 190px 直接被裁在窗口外。根因不是卡片太多，而是 **`ThinScroll` 是 Canvas，默认请求 7cm（约 265px）高**，跟文本框并排时把父容器请求高度一起顶上去，结果卡凭空胖了 160px。同一条也解释历史列表为什么总显得「高得离谱」。

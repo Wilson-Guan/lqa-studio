@@ -54,8 +54,14 @@ os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 
 
 def load_audio(path):
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
-                          "-f", "f32le", "-"], capture_output=True).stdout
+    try:
+        raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR),
+                              "-f", "f32le", "-"], capture_output=True).stdout
+    except FileNotFoundError:
+        # 没装 ffmpeg 时给一句人话，而不是抛一屏 traceback
+        raise SystemExit("找不到 ffmpeg：请先安装并加入 PATH（解码音频需要）")
+    except Exception as e:
+        raise SystemExit("ffmpeg 解码失败：%s（%s）" % (path, e))
     if not raw:
         raise SystemExit("ffmpeg 解码失败：%s" % path)
     return np.frombuffer(raw, dtype="float32")

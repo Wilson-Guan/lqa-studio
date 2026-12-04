@@ -270,6 +270,10 @@ def test_quote_check_dry_run_needs_no_model(tmp_path):
 
     import numpy as np
 
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg 未安装（CI test job 不一定装）")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # 造两段「说话」（440Hz 音调 + 静音间隔），保证能切出语音段
     sr = 16000
