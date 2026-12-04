@@ -79,6 +79,15 @@ jobs:
             }
             $miss = ([regex]::Matches($self, '"level": "missing"')).Count
             Write-Host "$exe --self-check -> $scode，缺 $miss 项（CI 环境本来就少了 ffmpeg/tesseract，非零属正常）"
+
+            # 缺 ffmpeg/tesseract 是 CI 环境的事；这几个是**必须打进包里**的 Python 模块，
+            # 缺了就是打包裁剪失误（Lite 也不该缺 faster-whisper，它要转写）。
+            $must = @('faster-whisper', 'soundcard', 'Pillow', 'numpy', 'pywin32')
+            $json = $self | ConvertFrom-Json
+            $bad = @($json.missing | Where-Object { $must -contains $_ })
+            if ($bad.Count -gt 0) {
+              throw "包内缺少必需模块：$($bad -join ', ')（$exe）"
+            }
           }
           # 自检返回 2（缺依赖）是预期内的，但 pwsh 会把最后一次原生命令的退出码
           # 当成整个 step 的退出码 —— 不显式收尾的话这一步会「明明全过却报红」。
