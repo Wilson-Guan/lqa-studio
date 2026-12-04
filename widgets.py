@@ -77,14 +77,15 @@ class Button(tk.Canvas):
         # Resolve theme tokens at draw time so a live light/dark switch never
         # leaves these custom-painted controls in the palette from import time.
         base, fg = {
-            "primary": (T.accent, "#F2F7FF"),
-            "secondary": (T.surface2, T.text),
+            "primary": (T.accent, T.on_accent),
+            "secondary": (T.accent_soft, T.accent),
             "ghost": (T.surface, T.dim),
             "danger": (T.red, "#FFFFFF"),
             "success": (T.green, "#FFFFFF"),
         }[self._kind]
-        hov = _blend(base, T.text, 0.08)
-        press = _blend(base, T.text, 0.18)
+        feedback = fg if self._kind == "primary" else T.text
+        hov = _blend(base, feedback, 0.13)
+        press = _blend(base, feedback, 0.22)
         if self._state == "disabled":
             return T.surface2, T.surface2, T.surface2, T.dim2
         if self._state == "pressed":
@@ -93,28 +94,19 @@ class Button(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        bg = self._colors()[0]
+        bg, _, _, fg = self._colors()
         if self._kind == "secondary":
-            outline = _blend(T.border, T.text, 0.12)
+            outline = _blend(T.border, T.accent, 0.34)
         elif self._kind == "ghost":
             outline = T.border
         else:
             outline = bg
         if self.chover and self._state == "normal" and self._kind != "primary":
             outline = T.accent
-        lift = max(1, int(round(2 * self._S))) if (
-            self._kind == "primary" and self._state == "normal") else 0
-        if lift:
-            round_rect(self, 1, 1 + lift, self.cw - 1, self.ch - 1,
-                       self.cr, fill=T.shadow, outline=T.shadow)
-        round_rect(self, 1, 1, self.cw - 1, self.ch - 1 - lift,
+        round_rect(self, 1, 1, self.cw - 1, self.ch - 1,
                    self.cr, fill=bg, outline=outline)
-        if self._kind == "primary" and self._state != "disabled":
-            self.create_line(int(7 * self._S), 1, self.cw - int(7 * self._S), 1,
-                             fill=_blend(bg, T.text, 0.18), width=max(1, int(self._S)))
-        fg = self._colors()[3]
         txt = self._text
-        cy = (self.ch - lift) / 2
+        cy = self.ch / 2
         if self._icon:
             self.create_text(int(16 * self._S), cy, text=self._icon, fill=fg, anchor="w",
                              font=(T.f_icon, self._fs + 1))
@@ -174,10 +166,14 @@ class NavItem(tk.Canvas):
         S = T.scale
         self._S = S
         width, height = int(round(width * S)), int(round(height * S))
-        super().__init__(master, width=width, height=height, bg=T.surface,
+        super().__init__(master, width=width, height=height, bg=T.rail,
                          highlightthickness=0, bd=0, cursor="hand2")
         self._icon, self._text, self._cmd = icon, text, command
         self.cw, self.ch = width, height
+        self._label_size = T.fs_body
+        label_width = int(self.tk.call("font", "measure", (T.f_ui, self._label_size, "bold"), text))
+        if label_width > width - int(44 * S):
+            self._label_size = T.fs_label
         self._active = False
         self.chover = False
         self.bind("<Enter>", lambda e: self._set_hover(True))
@@ -198,24 +194,20 @@ class NavItem(tk.Canvas):
         S = self._S
         r = max(2, int(round(9 * S)))
         if self._active:
-            round_rect(self, 0, 0, self.cw, self.ch, r, fill=T.accent_soft, outline=T.accent_soft)
-            round_rect(self, int(2 * S), int(10 * S), int(6 * S), self.ch - int(10 * S),
-                       max(1, int(2 * S)), fill=T.accent, outline="")
-            fg = T.text
+            round_rect(self, 1, 1, self.cw - 1, self.ch - 1, r,
+                       fill=T.accent_soft, outline=_blend(T.accent_soft, T.accent, 0.24))
+            fg = T.accent
         elif self.chover:
-            round_rect(self, 0, 0, self.cw, self.ch, r, fill=T.surface2, outline=T.surface2)
+            round_rect(self, 1, 1, self.cw - 1, self.ch - 1, r,
+                       fill=T.surface3, outline=T.surface3)
             fg = T.text
         else:
             fg = T.dim
-        ix = int(20 * S)
-        icon_slot = int(18 * S)
-        self.create_text(ix + icon_slot / 2, self.ch / 2, text=self._icon,
-                         fill=T.accent if self._active else (T.text if self.chover else T.dim),
-                         anchor="center", font=(T.f_icon, 13))
-        # 固定图标槽位让各页图标和导航文案分别落在两条对齐线上。
-        label_x = ix + icon_slot + int(10 * S)
-        self.create_text(label_x, self.ch / 2, text=self._text, fill=fg,
-                         anchor="w", font=(T.f_ui, T.fs_body))
+        cy = self.ch / 2
+        self.create_text(int(19 * S), cy, text=self._icon, fill=fg,
+                         font=(T.f_icon, T.fs_heading))
+        self.create_text(int(36 * S), cy, text=self._text, fill=fg, anchor="w",
+                         font=(T.f_ui, self._label_size, "bold" if self._active else "normal"))
 
 
 class LevelMeter(tk.Canvas):
@@ -280,7 +272,8 @@ class Switch(tk.Canvas):
         track = T.accent if self._val else T.surface3
         round_rect(self, 0, 2, w, h - 2, (h - 4) / 2, fill=track, outline="")
         cx = w - h / 2 if self._val else h / 2
-        self.create_oval(cx - (h - 6) / 2, 3, cx + (h - 6) / 2, h - 3, fill="#FFFFFF", outline="")
+        self.create_oval(cx - (h - 6) / 2, 3, cx + (h - 6) / 2, h - 3,
+                         fill=T.on_accent if self._val else T.dim2, outline="")
 
 
 class ThinScroll(tk.Canvas):
@@ -358,15 +351,15 @@ class Progress(tk.Canvas):
 class Card(tk.Canvas):
     """圆角卡片：Canvas 自绘圆角背景，内容 Frame 叠在上面。"""
 
-    def __init__(self, master, title=None, hint=None, padding=16, radius=12,
-                 header_gap=12):
+    def __init__(self, master, title=None, hint=None, padding=14, radius=13,
+                 header_gap=12, *, prominent=False):
         S = T.scale
         padding = int(round(padding * S))
         radius = max(2, int(round(radius * S)))
         super().__init__(master, bg=T.bg, highlightthickness=0, bd=0)
-        self._S = S
         self._pad = padding
         self._r = radius
+        self._prominent = prominent
         self.inner = tk.Frame(self, bg=T.surface)
         self._win = self.create_window(padding, padding, anchor="nw", window=self.inner)
         self._avail_h = None      # 上一次 pack 实际给的高度
@@ -375,15 +368,18 @@ class Card(tk.Canvas):
         self.bind("<Configure>", self._sync_outer)
         if title:
             head = tk.Frame(self.inner, bg=T.surface)
-            head.pack(fill="x", pady=(0, int(round(header_gap * S))))
-            bar = tk.Canvas(head, width=4, height=16, bg=T.surface, highlightthickness=0)
-            bar.pack(side="left", padx=(0, 8))
-            bar.create_rectangle(0, 2, 3, 14, fill=T.accent, outline="")
+            head.pack(fill="x")
             tk.Label(head, text=title, bg=T.surface, fg=T.text,
-                     font=(T.f_ui, T.fs_heading, "bold")).pack(side="left")
+                     font=(T.f_ui, T.fs_heading, "bold"), padx=0, pady=0).pack(side="left")
             if hint:
                 tk.Label(head, text=hint, bg=T.surface, fg=T.dim2,
-                         font=(T.f_ui, T.fs_label)).pack(side="right")
+                         font=(T.f_ui, T.fs_caption), padx=0, pady=0).pack(side="right")
+            gap = int(round(header_gap * S))
+            if gap:
+                stroke = max(1, int(round(S)))
+                rule = _blend(T.border, T.accent, 0.34) if prominent else T.border
+                tk.Frame(self.inner, bg=rule, height=stroke).pack(
+                    fill="x", pady=(gap // 2, max(0, gap - gap // 2 - stroke)))
 
     def _sync_inner(self, e=None):
         # 跟着内容定高：Canvas 默认尺寸是 7cm（约 265px），不跟着收起会让每张卡
@@ -435,13 +431,9 @@ class Card(tk.Canvas):
         w = self.winfo_width()
         h = self.winfo_height()
         if w > 2 and h > 2:
-            lift = max(1, int(round(2 * self._S)))
-            round_rect(self, 1, 1 + lift, w - 1, h - 1,
-                       self._r, fill=T.shadow, outline=T.shadow, tags="cardbg")
-            round_rect(self, 1, 1, w - 2, h - 1 - lift, self._r,
-                       fill=T.surface, outline=_blend(T.border, T.text, 0.14), tags="cardbg")
-            self.create_line(self._r, 1, w - self._r, 1,
-                             fill=_blend(T.surface, T.text, 0.08), tags="cardbg")
+            outline = _blend(T.border, T.accent, 0.28) if self._prominent else T.border
+            round_rect(self, 1, 1, w - 1, h - 1, self._r,
+                       fill=T.surface, outline=outline, tags="cardbg")
             self.tag_lower("cardbg")
 
 

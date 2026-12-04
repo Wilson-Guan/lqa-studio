@@ -2,19 +2,21 @@
 """LQA Studio 主题配色（深色/浅色）与 MDL2 图标码位。"""
 
 DARK = {
-    "bg": "#0B0E13", "surface": "#131720", "surface2": "#1A212C",
-    "surface3": "#232D3A", "border": "#1F2836", "text": "#E7ECF4",
-    "dim": "#8C97A9", "dim2": "#5D6878", "accent": "#5B9BFF",
-    "accent_soft": "#17233A", "green": "#3BD599", "red": "#FF6B75", "amber": "#F7B32B",
-    "shadow": "#05070B",
+    "bg": "#151B20", "rail": "#10171B", "surface": "#1D252B",
+    "surface2": "#141C21", "surface3": "#2A363C", "border": "#334046",
+    "text": "#EEF5F2", "dim": "#B1C2BE", "dim2": "#92A5A2",
+    "accent": "#73E0C4", "accent_soft": "#243E3B", "on_accent": "#102820",
+    "green": "#77D5A1", "red": "#FF7A83", "amber": "#F6C36B",
+    "shadow": "#0B1013",
 }
 
 LIGHT = {
-    "bg": "#F4F6FA", "surface": "#FFFFFF", "surface2": "#EDF0F5",
-    "surface3": "#E2E7EF", "border": "#D8DEE8", "text": "#1A2230",
-    "dim": "#5A6578", "dim2": "#8A94A6", "accent": "#3B82F6",
-    "accent_soft": "#E3EDFC", "green": "#16A36A", "red": "#E5484D", "amber": "#D97706",
-    "shadow": "#CCD3DE",
+    "bg": "#F1F5F3", "rail": "#E5EEEB", "surface": "#FFFFFF",
+    "surface2": "#F0F5F3", "surface3": "#E0EAE6", "border": "#C9D8D3",
+    "text": "#182A29", "dim": "#4B6561", "dim2": "#566F6B",
+    "accent": "#096B5B", "accent_soft": "#D6ECE5", "on_accent": "#FFFFFF",
+    "green": "#116A45", "red": "#B43B46", "amber": "#90530B",
+    "shadow": "#D0DCD8",
 }
 
 
@@ -25,7 +27,7 @@ class T:
     scale = 1.0
 
     # Shared interface type scale: display, section, body, label, caption, micro.
-    fs_display = 22
+    fs_display = 24
     fs_heading = 13
     fs_body = 11
     fs_label = 10
@@ -37,6 +39,7 @@ class T:
     f_icon = "Segoe MDL2 Assets"
 
     bg = DARK["bg"]
+    rail = DARK["rail"]
     surface = DARK["surface"]
     surface2 = DARK["surface2"]
     surface3 = DARK["surface3"]
@@ -46,6 +49,7 @@ class T:
     dim2 = DARK["dim2"]
     accent = DARK["accent"]
     accent_soft = DARK["accent_soft"]
+    on_accent = DARK["on_accent"]
     green = DARK["green"]
     red = DARK["red"]
     amber = DARK["amber"]
