@@ -3235,13 +3235,18 @@ class Studio:
         for k, v in feats:
             row = tk.Frame(c0.inner, bg=T.surface)
             row.pack(fill="x", pady=2)
-            tk.Label(row, text=k, anchor="w", bg=T.surface, fg=T.accent,
-                     font=(T.f_ui, T.fs_label)).pack(side="left", anchor="n",
-                                                    padx=(0, 14))
+            # 模块名放进固定宽度的槽位：直接 side="left" 时，每行说明都从
+            # 自己那行的名字后面开始，「文字起こし」与「スクリーンショット」
+            # 让说明列参差不齐（换行后的第二行看起来像掉回左边）。
+            key_box = tk.Frame(row, bg=T.surface, width=feature_key_width + 14)
+            key_box.pack(side="left", fill="y")
+            key_box.pack_propagate(False)
+            tk.Label(key_box, text=k, anchor="nw", bg=T.surface, fg=T.accent,
+                     font=(T.f_ui, T.fs_label)).pack(anchor="nw", fill="x")
             desc = tk.Label(row, text=v, bg=T.surface, fg=T.dim,
                             font=(T.f_ui, T.fs_label), wraplength=560,
                             justify="left", anchor="w")
-            desc.pack(side="left", anchor="w", fill="x", expand=True)
+            desc.pack(side="left", anchor="n", fill="x", expand=True)
             feature_descriptions.append(desc)
 
         def resize_feature_copy(event):

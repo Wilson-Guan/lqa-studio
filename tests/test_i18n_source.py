@@ -286,3 +286,20 @@ def test_placeholder_strings_can_be_formatted_in_every_language():
             except Exception as e:
                 bad.append("%s [%s]: %s" % (key, lang, e))
     assert not bad, "格式化失败：\n" + "\n".join(bad[:12])
+
+
+def test_feature_list_is_not_a_one_liner_in_ja_ko():
+    """关于页的功能清单不能缩成一句话：日/韩曾只写「録画＋音声合成」这种短语。
+
+    这条用长度比例挡住「先占个位、以后再说」的写法：功能描述至少是中文版
+    六成长度（日韩行文一般更长，60% 已经很宽松）。
+    """
+    zh = i18n.STRINGS["zh"]
+    for lang in ("ja", "ko"):
+        table = i18n.STRINGS[lang]
+        thin = []
+        for key, text in ((k, v) for k, v in zh.items() if k.startswith("feat_")):
+            have = table.get(key, "")
+            if len(have) < max(20, int(len(text) * 0.6)):
+                thin.append((key, len(have), len(text)))
+        assert not thin, "%s 的功能介绍太短（key, 译文长度, 中文长度）：%r" % (lang, thin)

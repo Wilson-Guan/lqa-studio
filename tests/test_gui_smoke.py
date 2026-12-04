@@ -3941,3 +3941,56 @@ def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
     assert "mode=lite" in meta
     assert ("v%s" % L.APP_VER) in meta
     assert "sk-secret-12345678" not in err, "日志里的密钥要打码"
+
+
+def test_about_feature_rows_share_one_description_column(studio_app):
+    """功能清单的说明要从同一列开始：按行内名字自然宽度排会参差不齐。
+
+    日文模块名长短差很多（「文字起こし」vs「スクリーンショット」），原来
+    每行说明都跟在自己名字后面，换行后的第二行看着像掉回了左边。
+    """
+    from i18n import set_lang
+
+    studio, root = studio_app
+    root.deiconify()
+    try:
+        for lang in ("ja", "zh"):
+            set_lang(lang)
+            studio.st["ui_lang"] = lang
+            studio._rebuild_ui()
+            studio.select("about")
+            root.geometry("1000x700")
+            for _ in range(8):
+                root.update_idletasks()
+                root.update()
+            import lqa_studio as L
+            from widgets import Card
+
+            card = None
+            for w in _all_desc(studio.sc_about.inner):
+                if not isinstance(w, Card):
+                    continue
+                if any(isinstance(c, tk.Label) and c.cget("text") == L.t("card_features")
+                       for c in _all_desc(w.inner)):
+                    card = w
+                    break
+            assert card is not None, "%s 找不到功能卡片" % lang
+            descs = []
+            for w in _all_desc(card.inner):
+                if w.winfo_class() != "Label" or not w.winfo_ismapped():
+                    continue
+                try:
+                    wl = int(w.cget("wraplength") or 0)
+                except Exception:
+                    continue
+                if wl > 0 and w.winfo_width() > 300 and len(str(w.cget("text"))) > 12:
+                    descs.append(w)
+            assert len(descs) >= 5, (lang, len(descs))
+            xs = {w.winfo_rootx() for w in descs}
+            assert max(xs) - min(xs) <= 2, (
+                "%s 功能说明没有对齐成一列：%r" % (lang, sorted(xs)))
+            for w in descs:
+                assert int(w.cget("wraplength")) <= w.winfo_width() + 1, (
+                    "%s 换行宽度超过控件宽度：%r" % (lang, w.cget("text")))
+    finally:
+        set_lang("zh")
