@@ -4371,3 +4371,19 @@ def test_hist_export_reports_true_text_length(studio_app, tmp_path):
     assert row["文本长度"] == "500", "要给出真实长度"
     assert len(row["文本"]) == 200, "正文仍按 200 字截断"
     root.update()
+
+
+def test_export_error_explains_locked_file(studio_app):
+    """导出失败时，「文件被占用」要单独说清楚，而不是笼统的「导出失败」。"""
+    studio, root = studio_app
+
+    locked = PermissionError(13, "Permission denied", "D:/out/history_20261205.csv")
+    msg = studio._export_err(locked)
+    assert "history_20261205.csv" in msg
+    assert "Excel" in msg or "占用" in msg
+
+    other = OSError("磁盘满了")
+    msg2 = studio._export_err(other)
+    assert "磁盘满了" in msg2
+    assert "Excel" not in msg2
+    root.update()

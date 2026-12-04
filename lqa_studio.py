@@ -1938,6 +1938,26 @@ class Studio:
         except Exception as e:
             self.q.put(("log_lang", tr("术语比对失败：%s") % e))
 
+    def _export_err(self, exc):
+        """导出/另存失败时的说法：文件被占用要单独讲，否则用户只会重复点。
+
+        Windows 上是 `PermissionError: [Errno 13]`，提示原文对用户没有信息量；
+        最常见的原因就是「这个文件正在 Excel 里开着」。
+        """
+        text = str(exc)
+        locked = (isinstance(exc, PermissionError)
+                  or "permission" in text.lower()
+                  or "errno 13" in text.lower()
+                  or "being used" in text.lower()
+                  or "拒绝访问" in text)
+        if locked:
+            name = ""
+            filename = getattr(exc, "filename", "")
+            if filename:
+                name = os.path.basename(str(filename))
+            return t("msg_export_locked") % (name or "?")
+        return t("msg_export_fail") % exc
+
     def _export_path(self, prefix, ext="csv"):
         """导出文件落输出目录（用户自己选的、一定可写），而不是安装目录。
 
@@ -1967,7 +1987,7 @@ class Studio:
                     w.writerow([src, st, word, zh])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _refresh_terms(self):
         if not self._claim_job("terms", t("btn_term_refresh")):
@@ -2140,7 +2160,7 @@ class Studio:
                     w.writerow([zh, en])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _ph_worker(self, db):
         try:
@@ -2346,7 +2366,7 @@ class Studio:
         try:
             n = self._judgment_csv(path)
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
             return
         if not n:
             self.toast.show(tr("还没有判读记录，先跑一次校验/扫描"), "warn")
@@ -2368,7 +2388,7 @@ class Studio:
                     w.writerow([idx, key, zh or "", en or ""])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)
@@ -2386,7 +2406,7 @@ class Studio:
                         w.writerow([idx, en, word, zh])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _export_match_csv(self):
         results = getattr(self, "_match_results", None)
@@ -2412,7 +2432,7 @@ class Studio:
                     w.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _export_lang_update_csv(self):
         """把匹配结果导出成「语言包更新建议」CSV（idx + 建议 en + 差异），供外部工具导入。"""
@@ -2442,7 +2462,7 @@ class Studio:
                     w.writerow([idx, en, line, d])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _scan_worker(self):
         try:
@@ -2519,7 +2539,7 @@ class Studio:
                     w.writerow(["%.2f" % s, "%.2f" % e, verdict, "%.2f" % sc, idx, text])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as ex:
-            self.toast.show(t("msg_export_fail") % ex, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _quotes_worker(self, path, prefix, db, lang):
         try:
@@ -3089,7 +3109,7 @@ class Studio:
                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
             self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _preview_hist(self):
         path = self._hist_selected_path(quiet=True)
@@ -4544,7 +4564,7 @@ class Studio:
                 w.writerows(rows)
             self.toast.show(t("msg_exported") % len(rows), "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     def _export_srt(self):
         """把转写结果另存为 SRT 字幕（时间轴来自每行的 [起-止]）。"""
@@ -4567,7 +4587,7 @@ class Studio:
             n = srt.count(" --> ")
             self.toast.show(t("msg_exported") % n, "ok")
         except Exception as e:
-            self.toast.show(t("msg_export_fail") % e, "err")
+            self.toast.show(self._export_err(e), "err")
 
     # ---------- 截图 ----------
     def _save_shot(self, img, tag=""):
