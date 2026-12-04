@@ -3064,9 +3064,12 @@ class Studio:
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
                 w = _csv.writer(fh)
-                w.writerow(["类型", "路径", "名称", "大小", "文本", "时间"])
+                # 「文本长度」列写真实长度：正文只导出前 200 字（便于在表格里看），
+                # 没有这列的话，看到 200 字会以为原文就这么长
+                w.writerow(["类型", "路径", "名称", "大小", "文本", "文本长度", "时间"])
                 for kind, p, name, size, text, created in rows:
-                    w.writerow([kind, p, name, size or 0, (text or "")[:200],
+                    body = text or ""
+                    w.writerow([kind, p, name, size or 0, body[:200], len(body),
                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
             self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
         except Exception as e:

@@ -4346,3 +4346,28 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
         msgs.append(studio.q.get())
     text = " ".join(str(m) for m in msgs)
     assert "tesseract" in text and "[WinError 2]" not in text
+
+
+def test_hist_export_reports_true_text_length(studio_app, tmp_path):
+    """导出正文只给前 200 字，但「文本长度」列必须是真实长度。"""
+    import csv
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    out = tmp_path / "out"
+    out.mkdir()
+    studio.out_root = str(out)
+    p = tmp_path / "long.png"
+    p.write_bytes(b"x")
+    L.history.add("shot", str(p), text="字" * 500)
+    studio._export_hist_csv()
+
+    files = list(out.glob("history_*.csv"))
+    assert files
+    with open(files[0], encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    row = [r for r in rows if r["名称"] == "long.png"][0]
+    assert row["文本长度"] == "500", "要给出真实长度"
+    assert len(row["文本"]) == 200, "正文仍按 200 字截断"
+    root.update()
