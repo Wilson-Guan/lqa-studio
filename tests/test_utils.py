@@ -844,3 +844,17 @@ def test_rotate_log_keeps_previous_copy(tmp_path):
 
     # 文件不存在也不能报错
     assert utils.rotate_log(str(tmp_path / "nope.log")) is False
+
+
+def test_human_size_never_shows_1024(tmp_path):
+    """四舍五入不能显示成「1024.0 KB」：跨过本单位要换成下一个单位。"""
+    assert utils.human_size(0) == "0 B"
+    assert utils.human_size(1023) == "1023 B"
+    assert utils.human_size(1024) == "1.0 KB"
+    assert utils.human_size(1024 ** 2 - 1) == "1.0 MB"
+    assert utils.human_size(1024 ** 2) == "1.0 MB"
+    assert utils.human_size(1024 ** 3 - 1) == "1.0 GB"
+    assert utils.human_size(2 * 1024 ** 4) == "2.0 TB"
+    assert utils.human_size(None) == "?"
+    for n in (1023, 1024 ** 2 - 1, 1024 ** 3 - 1):
+        assert "1024.0" not in utils.human_size(n), n

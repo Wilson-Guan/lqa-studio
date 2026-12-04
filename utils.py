@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.221"
+APP_VER = "1.8.222"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -910,13 +910,26 @@ def like_literal(text):
 
 
 def human_size(n):
+    """字节数转人读大小。
+
+    四舍五入后可能跨过本单位（1024²-1 字节 = 1023.999 KB → 显示成「1024.0 KB」），
+    所以按«显示出来的值»再判断一次单位，避免出现 1024.0 KB / 1024.0 MB 这种看着像错的数。
+    """
     try:
         n = float(n)
     except Exception:
         return "?"
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024 or unit == "TB":
-            return "%d B" % n if unit == "B" else "%.1f %s" % (n, unit)
+    units = ("B", "KB", "MB", "GB", "TB")
+    for i, unit in enumerate(units):
+        last = i == len(units) - 1
+        if n < 1024 or last:
+            if unit == "B":
+                return "%d B" % n
+            # 显示值进位（1.0 KB 之类）时换到下一个单位再算一遍
+            if not last and round(n, 1) >= 1024:
+                n /= 1024.0
+                continue
+            return "%.1f %s" % (n, unit)
         n /= 1024.0
 
 
