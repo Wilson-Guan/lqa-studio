@@ -533,13 +533,38 @@ class Toast(tk.Frame):
     """右下角轻提示，默认 2.6 秒自动消失（长消息更久）。"""
 
     def __init__(self, master):
-        super().__init__(master, bg=T.surface2, highlightbackground=T.border,
-                         highlightthickness=1, bd=0)
-        self._label = tk.Label(self, text="", bg=T.surface2, fg=T.text,
-                               font=(T.f_ui, 10), padx=16, pady=10,
-                               wraplength=TOAST_WRAP, justify="left")
-        self._label.pack()
+        super().__init__(master, bg=T.bg, highlightthickness=0, bd=0)
+        self._canvas = tk.Canvas(self, bg=T.bg, width=1, height=1,
+                                 highlightthickness=0, bd=0)
+        self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self.bind("<Configure>", self._redraw, add="+")
+        self._rail = tk.Frame(self, bg=T.accent, width=3)
+        self._rail.pack(side="left", fill="y", pady=5)
+        self._content = tk.Frame(self, bg=T.surface2)
+        self._content.pack(side="left", fill="both", expand=True,
+                           padx=(12, 14), pady=9)
+        self._mark = tk.Canvas(self._content, width=12, height=12, bg=T.surface2,
+                               highlightthickness=0, bd=0)
+        self._mark_shape = self._mark.create_oval(2, 2, 10, 10, fill=T.accent, outline="")
+        self._mark.pack(side="left", padx=(0, 8))
+        self._label = tk.Label(self._content, text="", bg=T.surface2, fg=T.text,
+                               font=(T.f_ui, T.fs_label), padx=0, pady=0,
+                               wraplength=TOAST_WRAP, justify="left", anchor="w")
+        self._label.pack(side="left", fill="both", expand=True)
         self._job = None
+
+    def _redraw(self, _event=None):
+        self._canvas.delete("toast-bg")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 2 or h <= 2:
+            return
+        lift = max(1, int(round(2 * T.scale)))
+        radius = max(4, int(round(10 * T.scale)))
+        round_rect(self._canvas, 1, 1 + lift, w - 1, h - 1, radius,
+                   fill=T.shadow, outline=T.shadow, tags="toast-bg")
+        round_rect(self._canvas, 1, 1, w - 2, h - 1 - lift, radius,
+                   fill=T.surface2, outline=T.border, tags="toast-bg")
+        self._canvas.tag_lower("toast-bg")
 
     def show(self, text, kind="ok"):
         color = {"ok": T.green, "warn": T.amber, "err": T.red}.get(kind, T.text)
@@ -548,10 +573,18 @@ class Toast(tk.Frame):
         try:
             w = self.master.winfo_width()
             if w and w > 200:
-                wrap = min(TOAST_WRAP, w - 80)
+                wrap = min(TOAST_WRAP, w - 100)
         except Exception:
             pass
-        self._label.configure(text=text, fg=color, wraplength=max(240, wrap))
+        self.configure(bg=T.bg)
+        self._canvas.configure(bg=T.bg)
+        self._rail.configure(bg=color)
+        self._content.configure(bg=T.surface2)
+        self._mark.configure(bg=T.surface2)
+        self._mark.itemconfigure(self._mark_shape, fill=color)
+        self._label.configure(text=text, bg=T.surface2, fg=T.text,
+                              wraplength=max(240, wrap))
+        self._redraw()
         self.place(relx=1.0, rely=1.0, x=-20, y=-20, anchor="se")
         self.lift()
         if self._job:

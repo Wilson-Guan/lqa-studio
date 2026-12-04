@@ -1895,9 +1895,35 @@ class Studio:
             max(0, self.root.winfo_rootx() + 120), max(0, self.root.winfo_rooty() + 90)))
         wrap = tk.Frame(top, bg=T.bg)
         wrap.pack(fill="both", expand=True, padx=16, pady=16)
+        surface = tk.Canvas(wrap, bg=T.bg, width=1, height=1,
+                            highlightthickness=0, bd=0)
+        surface.place(x=0, y=0, relwidth=1, relheight=1)
+
+        def draw_surface(_event=None):
+            surface.delete("dialog-bg")
+            w, h = wrap.winfo_width(), wrap.winfo_height()
+            if w <= 2 or h <= 2:
+                return
+            lift = max(1, int(round(2 * T.scale)))
+            radius = max(4, int(round(12 * T.scale)))
+            round_rect(surface, 1, 1 + lift, w - 1, h - 1, radius,
+                       fill=T.shadow, outline=T.shadow, tags="dialog-bg")
+            round_rect(surface, 1, 1, w - 2, h - 1 - lift, radius,
+                       fill=T.surface, outline=T.border, tags="dialog-bg")
+            surface.tag_lower("dialog-bg")
+
+        wrap.bind("<Configure>", draw_surface, add="+")
+        header = tk.Frame(wrap, bg=T.surface)
+        header.pack(fill="x", padx=16, pady=(16, 8))
+        accent = tk.Canvas(header, width=4, height=16, bg=T.surface,
+                           highlightthickness=0, bd=0)
+        accent.pack(side="left", padx=(0, 8))
+        accent.create_rectangle(0, 2, 3, 14, fill=T.accent, outline="")
+        tk.Label(header, text=title, bg=T.surface, fg=T.text,
+                 font=(T.f_ui, T.fs_heading, "bold")).pack(side="left")
         # 按钮行先钉底部：Text 默认请求 24 行，反过来 pack 会把按钮挤出窗口
-        bar = tk.Frame(wrap, bg=T.bg)
-        bar.pack(side="bottom", fill="x", pady=(10, 0))
+        bar = tk.Frame(wrap, bg=T.surface)
+        bar.pack(side="bottom", fill="x", padx=16, pady=(12, 16))
         Button(bar, t("btn_close"), "ghost", top.destroy, width=88, height=30).pack(side="right")
         Button(bar, t("btn_copy_result"), "ghost",
                lambda: self.toast.show(t("msg_copied") % len(body),
@@ -1912,9 +1938,13 @@ class Studio:
                        height=30).pack(side="right", padx=(0, 8))
             except Exception:
                 pass
+        tk.Frame(wrap, bg=T.border, height=1).pack(
+            side="bottom", fill="x", padx=16, pady=(12, 0))
         txt = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
-                      font=(T.f_num, 9), padx=10, pady=8, wrap="none")
-        txt.pack(fill="both", expand=True)
+                      font=(T.f_num, T.fs_caption), padx=12, pady=10, wrap="none",
+                      highlightthickness=1, highlightbackground=T.border,
+                      highlightcolor=T.accent, insertbackground=T.text)
+        txt.pack(fill="both", expand=True, padx=16)
         txt.insert("1.0", body)
         txt.configure(state="disabled")
         top.bind("<Escape>", lambda e: top.destroy())
