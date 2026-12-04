@@ -279,8 +279,9 @@ def main():
 
     audio = load_audio(args.wav)
     segs = segment(audio, min_gap=args.min_gap)
-    print("音频 %.1fs，切出 %d 段；候选台词 %d 条（%s）" %
-          (len(audio) / SR, len(segs), len(quotes), args.prefix))
+    print("音频 %.1fs，切出 %d 段；候选台词 %d 条（%s）；判定阈值 %.2f、最多拼 %d 段" %
+          (len(audio) / SR, len(segs), len(quotes), args.prefix,
+           args.min_score, args.max_merge))
     if not segs:
         print("没切出任何语音段：确认录音不是全程静音（或调大 --min-gap 之前的阈值）")
         return 2
@@ -290,6 +291,9 @@ def main():
         if args.json:
             print(json.dumps({
                 "prefix": args.prefix,
+                # 判定条件也带上：同一段录音换阈值跑两次，结果要能对照
+                "min_score": args.min_score,
+                "max_merge": args.max_merge,
                 "audio_seconds": round(len(audio) / SR, 2),
                 "segments": len(segs),
                 "candidates": len(quotes),
@@ -372,6 +376,8 @@ def main():
     if args.json:
         summary = {
             "prefix": args.prefix,
+            "min_score": args.min_score,
+            "max_merge": args.max_merge,
             "audio": os.path.abspath(args.wav),
             "audio_seconds": round(len(audio) / SR, 2),
             "segments": len(rows),

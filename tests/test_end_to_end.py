@@ -303,6 +303,7 @@ def test_quote_check_dry_run_needs_no_model(tmp_path):
     assert js.returncode == 0, js.stderr[-400:]
     data = json.loads(js.stdout[js.stdout.index("{"):])
     assert data["dry_run"] is True
+    assert data["min_score"] == 0.55 and data["max_merge"] == 3, "判定条件要写进结果"
     assert data["segments"] and data["candidates"] == 1
     assert data["seg_preview"] and len(data["seg_preview"][0]) == 2
 
@@ -621,3 +622,4 @@ def test_quote_check_accepts_max_merge_option(tmp_path):
     assert out.returncode == 0, out.stderr[-400:]
     data = json.loads(out.stdout[out.stdout.index("{"):])
     assert data["segments"] >= 1
+    assert data["max_merge"] == 5 and data["min_score"] == 0.55, "参数要回显在结果里"
