@@ -365,3 +365,27 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
         meta = z.read("meta.txt").decode("utf-8")
     assert {"selfcheck.txt", "settings.json", "meta.txt"} <= names
     assert "app=" in meta and "platform=" in meta
+
+
+def test_cli_self_check_json_is_machine_readable(tmp_path):
+    """`--self-check --json`：结构化输出，缺必需组件时退出码 2（人读版仍返回 0）。"""
+    import json
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                          "--self-check", "--json"],
+                         cwd=root, capture_output=True, text=True, timeout=240)
+    assert out.returncode in (0, 2), out.stderr[-500:]
+    data = json.loads(out.stdout)
+    assert data["app"] == "LQA Studio"
+    assert data["version"] and data["platform"]
+    assert data["items"] and all(it["level"] in ("ok", "warn", "missing")
+                                 for it in data["items"])
+    assert (out.returncode == 2) == bool(data["missing"])
+
+    plain = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                            "--self-check"],
+                           cwd=root, capture_output=True, text=True, timeout=240)
+    assert plain.returncode == 0, "人读版不能因为缺组件就非零退出"
+    assert "LQA Studio" in plain.stdout

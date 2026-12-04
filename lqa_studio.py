@@ -36,7 +36,8 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
-                   grade_translation, check_placeholders, self_check_report, quick_check,
+                   grade_translation, check_placeholders, self_check_report, self_check_items,
+                   quick_check,
                    tool_version,
                    diarize_audio, llm_judge, watch_directory,
                    dark_titlebar, round_rect, run_global_hotkeys, run_click_recorder, open_path,
@@ -6681,6 +6682,21 @@ def main():
     _st = load_settings()
     if "--self-check" in sys.argv or "--print-check" in sys.argv:
         # 无界面自检：同事机器上「把这几行发我」比截图快
+        if "--json" in sys.argv:
+            # 机器可读版：脚本/CI 判断「缺哪一项」，不要靠解析中文行
+            items = self_check_items(_st)
+            payload = {
+                "app": APP_NAME,
+                "version": APP_VER,
+                "platform": sys.platform,
+                "items": [dict(key=it["key"].strip(), value=it["value"],
+                               level=it["level"]) for it in items],
+                "missing": [it["key"].strip() for it in items if it["level"] == "missing"],
+                "warnings": [it["key"].strip() for it in items if it["level"] == "warn"],
+            }
+            _cli_print(json.dumps(payload, ensure_ascii=False, indent=2))
+            # 供自动化使用：缺必需组件时非零退出；纯人读的 --self-check 仍是 0
+            raise SystemExit(2 if payload["missing"] else 0)
         _cli_print(chr(10).join(self_check_report(_st)))
         return
     if "--diag" in sys.argv:

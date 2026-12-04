@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.198"
+APP_VER = "1.8.199"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -892,20 +892,16 @@ def quick_check():
     return (not issues, issues)
 
 
-def self_check_report(st, out_dirs=None):
-    """环境自检：能拉出一份可复制的体检清单，分发到别人机器上先看这个。
+def self_check_items(st, out_dirs=None):
+    """环境自检的结构化版本：返回 [{key, value, level}]，level ∈ ok/warn/missing。
 
-    只读环境，不修改任何东西；每一项都用 try 包住，单项失败不影响其它项。
+    给 `--self-check --json` 和测试用；人读的那份由 self_check_report() 渲染，
+    两边同源，不会出现「报告说没事、JSON 说缺依赖」的分叉。
     """
-    lines = []
+    items = []
 
-    def disp_len(text):
-        # 中文是双宽，直接 %-12s 会排得参差不齐
-        return sum(2 if ord(ch) > 0x2E80 else 1 for ch in text)
-
-    def add(key, val):
-        head = key + ":"
-        lines.append("%s %s" % (head + " " * max(1, 12 - disp_len(head)), val))
+    def add(key, val, level="ok"):
+        items.append({"key": key, "value": str(val), "level": level})
 
     add("版本", "%s v%s" % (APP_NAME, APP_VER))
     try:
@@ -922,13 +918,14 @@ def self_check_report(st, out_dirs=None):
         head = (r.stdout or "").strip().splitlines()
         add("ffmpeg", (head[0].replace("ffmpeg version ", "")[:56] if head else "?"))
     except Exception:
-        add("ffmpeg", "未找到（录屏/录音/解码全部不可用）")
+        add("ffmpeg", "未找到（录屏/录音/解码全部不可用）", "missing")
     try:
         r = run_hidden([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, timeout=15)
         enc = [n for n in ("h264_nvenc", "libx264") if n.encode() in (r.stdout or b"")]
-        add("视频编码", ", ".join(enc) or "无 H.264 编码器（录屏不可用）")
+        add("视频编码", ", ".join(enc) or "无 H.264 编码器（录屏不可用）",
+            "ok" if enc else "missing")
     except Exception:
-        add("视频编码", "检测失败")
+        add("视频编码", "检测失败", "warn")
 
     # tesseract
     try:
@@ -938,16 +935,17 @@ def self_check_report(st, out_dirs=None):
         r2 = run_hidden(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10)
         langs = [l.strip() for l in (r2.stdout or "").splitlines()[1:] if l.strip()]
         have = [l for l in ("eng", "chi_sim") if l in langs]
-        add("OCR 语言包", ", ".join(have) or "缺 eng / chi_sim（OCR 判读不可用）")
+        add("OCR 语言包", ", ".join(have) or "缺 eng / chi_sim（OCR 判读不可用）",
+            "ok" if have else "missing")
     except Exception:
-        add("tesseract", "未找到（OCR 判读不可用）")
+        add("tesseract", "未找到（OCR 判读不可用）", "missing")
 
     # faster-whisper + 已下载模型
     try:
         import faster_whisper
         add("faster-whisper", getattr(faster_whisper, "__version__", "已安装"))
     except Exception:
-        add("faster-whisper", "未安装（转写不可用）")
+        add("faster-whisper", "未安装（转写不可用）", "missing")
     try:
         hub = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
         sizes = []
@@ -957,25 +955,27 @@ def self_check_report(st, out_dirs=None):
                 sizes.append("%s:%s" % (n, human_size(dir_size(p, 2000))))
         add("已下载模型", ", ".join(sizes) or "无（首次转写会下载）")
     except Exception:
-        add("已下载模型", "无法读取缓存目录")
+        add("已下载模型", "无法读取缓存目录", "warn")
 
     # 目录 / 空间 / 语言包
     root = st.get("out_root") or HERE
     note = ""
+    level = "ok"
     if not os.path.isdir(root):
         try:
             os.makedirs(root, exist_ok=True)
             note = "（已创建）"
         except Exception as e:
             note = "（无法创建：%s）" % e
-    add("输出目录", shorten(root, 48) + note)
+            level = "missing"
+    add("输出目录", shorten(root, 48) + note, level)
     lite = st.get("mode") == "lite"
     db = st.get("langpack_db") or ""
     if not lite:
         if not db:
-            add("语言包库", "未配置")
+            add("语言包库", "未配置", "warn")
         elif not os.path.exists(db):
-            add("语言包库", "不存在：%s" % shorten(db, 48))
+            add("语言包库", "不存在：%s" % shorten(db, 48), "missing")
         else:
             add("语言包库", shorten(db, 48))
     try:
@@ -986,9 +986,10 @@ def self_check_report(st, out_dirs=None):
         os.remove(probe)
         add("输出可写", "是")
     except Exception as e:
-        add("输出可写", "否：%s" % e)
+        add("输出可写", "否：%s" % e, "missing")
     free = disk_free(root)
-    add("磁盘剩余", human_size(free) if free is not None else "未知")
+    add("磁盘剩余", human_size(free) if free is not None else "未知",
+        "ok" if free is None or free > 1024 ** 3 else "warn")
     if db and os.path.exists(db) and not lite:
         try:
             import sqlite3
@@ -997,7 +998,7 @@ def self_check_report(st, out_dirs=None):
             con.close()
             add("语言包条目", "%d 条" % n)
         except Exception as e:
-            add("语言包条目", "读取失败：%s" % e)
+            add("语言包条目", "读取失败：%s" % e, "warn")
 
     # 飞书回填依赖
     tok, sheet, col = (st.get("feishu_token") or "", st.get("feishu_sheet") or "",
@@ -1007,13 +1008,8 @@ def self_check_report(st, out_dirs=None):
         cli = shutil.which("lark-cli") or shutil.which("lark-cli.cmd")
     except Exception:
         cli = None
-    add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"))
-    try:
-        import index as _index
-        h = _index.health()
-        add("历史索引", h or "正常")
-    except Exception as e:
-        add("历史索引", "检查失败：%s" % e)
+    add("飞书配置", "%s；lark-cli %s" % (cfg, "已安装" if cli else "未找到"),
+        "ok" if (tok and sheet and col and cli) else "warn")
 
     # 关键设置（token 打码）：行为怪的时侯先看这一段，比让用户复述设置有用来得多
     def _mask(v):
@@ -1045,28 +1041,32 @@ def self_check_report(st, out_dirs=None):
             add("  密钥", "飞书 %s / HF %s" % (
                 _mask(tok), _mask(st.get("hf_token"))))
     except Exception as e:
-        add("关键设置", "读取失败：%s" % e)
+        add("关键设置", "读取失败：%s" % e, "warn")
 
     # 历史索引状态：「历史里什么都没有」先看这里（库坏了/在写只读区/条数为 0）
     try:
         import index as _index
-        mode, items = _index.health_meta()
-        missing = _index.count_missing()
-        add("历史索引", "%s / %d 条%s" % (
-            mode, items, ("（%d 条文件已不存在）" % missing) if missing else ""))
+        mode, items_n = _index.health_meta()
+        missing_n = _index.count_missing()
+        repair = _index.health()
+        val = "%s / %d 条%s" % (
+            mode, items_n, ("（%d 条文件已不存在）" % missing_n) if missing_n else "")
+        if repair:
+            val += "；%s" % repair
+        add("历史索引", val, "warn" if repair else "ok")
     except Exception as e:
-        add("历史索引", "读取失败：%s" % e)
+        add("历史索引", "读取失败：%s" % e, "warn")
     if cli:
         try:
             r = run_hidden([cli, "auth", "status"], capture_output=True, text=True,
                                encoding="utf-8", timeout=20)
             out = (r.stdout or "") + (r.stderr or "")
             authed = ("ok" in out.lower() and "true" in out.lower()) or "已登录" in out or "logged in" in out.lower()
-            add("飞书登录", "已登录" if authed else "未登录")
+            add("飞书登录", "已登录" if authed else "未登录", "ok" if authed else "warn")
         except Exception:
-            add("飞书登录", "检测失败")
+            add("飞书登录", "检测失败", "warn")
     else:
-        add("飞书登录", "（lark-cli 未安装，跳过）")
+        add("飞书登录", "（lark-cli 未安装，跳过）", "warn")
 
     # 其它组件
     for mod, name in (("soundcard", "soundcard"), ("PIL", "Pillow"),
@@ -1075,7 +1075,7 @@ def self_check_report(st, out_dirs=None):
             m = __import__(mod)
             add(name, getattr(m, "__version__", "") or "已安装")
         except Exception:
-            add(name, "未安装")
+            add(name, "未安装", "missing")
 
     # 最新版本（网络，失败不影响其它项）
     try:
@@ -1088,7 +1088,7 @@ def self_check_report(st, out_dirs=None):
 
     # LLM 判读（本地 ollama）：Lite 不含判读功能，跳过免得误导
     if lite:
-        return lines
+        return items
     try:
         import json as _json
         import urllib.request
@@ -1100,7 +1100,23 @@ def self_check_report(st, out_dirs=None):
         add("LLM 判读", "ollama 可用（%s）" % ", ".join(models[:3])
             if models else "ollama 可用（无模型）")
     except Exception:
-        add("LLM 判读", "ollama 未运行（LLM 判读不可用，可在设置页改用公司网关）")
+        add("LLM 判读", "ollama 未运行（LLM 判读不可用，可在设置页改用公司网关）", "warn")
+    return items
+
+
+def self_check_report(st, out_dirs=None):
+    """环境自检：能拉出一份可复制的体检清单，分发到别人机器上先看这个。
+
+    只读环境，不修改任何东西；每一项都用 try 包住，单项失败不影响其它项。
+    """
+    def disp_len(text):
+        # 中文是双宽，直接 %-12s 会排得参差不齐
+        return sum(2 if ord(ch) > 0x2E80 else 1 for ch in text)
+
+    lines = []
+    for it in self_check_items(st, out_dirs):
+        head = it["key"] + ":"
+        lines.append("%s %s" % (head + " " * max(1, 12 - disp_len(head)), it["value"]))
     return lines
 
 
