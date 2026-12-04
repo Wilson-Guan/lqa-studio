@@ -437,3 +437,21 @@ def test_health_meta_reports_mode_and_count(db, tmp_path):
     mode, items = index.health_meta()
     assert mode.lower() == "wal", mode
     assert items == 2
+
+
+def test_delete_all_reclaims_space(db, tmp_path):
+    """「清空全部」后库文件占用应回落（删空只留 freelist 等于没释放）。"""
+    import os
+    import sqlite3
+
+    for i in range(300):
+        _mk(tmp_path, "big_%03d.png" % i, text="x" * 800)
+    size_before = os.path.getsize(index.DB_PATH)
+    assert index.delete_all() == 300
+    con = sqlite3.connect(index.DB_PATH)
+    free = con.execute("PRAGMA freelist_count").fetchone()[0]
+    con.close()
+
+    assert index.count() == 0
+    assert free == 0, "VACUUM 之后不应残留空闲页"
+    assert os.path.getsize(index.DB_PATH) <= size_before

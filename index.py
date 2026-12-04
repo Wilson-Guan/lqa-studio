@@ -344,7 +344,11 @@ def delete_by_path(path):
 
 
 def delete_all():
-    """清空所有记录（不删文件本身）。返回删除数。"""
+    """清空所有记录（不删文件本身）。返回删除数。
+
+    清完顺手 VACUUM：记录了上千条 OCR/转写文本的库即使删空也会一直占着
+    原大小（WAL 下还有 -wal），「清空全部」之后用户理应看到占用变小。
+    """
     try:
         init()
         con = sqlite3.connect(DB_PATH)
@@ -352,9 +356,24 @@ def delete_all():
         con.execute("DELETE FROM items")
         con.commit()
         con.close()
+        if n:
+            vacuum()
         return n
     except Exception:
         return 0
+
+
+def vacuum():
+    """回收空闲页（失败无妨：只影响磁盘占用，不影响数据）。"""
+    try:
+        con = sqlite3.connect(DB_PATH)
+        try:
+            con.execute("VACUUM")
+        finally:
+            con.close()
+        return True
+    except Exception:
+        return False
 
 
 def add_judgment(idx, issue_type, detail=""):
