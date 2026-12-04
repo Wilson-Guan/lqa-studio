@@ -500,3 +500,44 @@ def test_cli_prune_history_dry_run_is_safe(tmp_path):
                          errors="replace", timeout=240, env=env)
     assert bad.returncode == 2
     assert "用法" in bad.stdout
+
+
+def test_cli_lang_search_queries_langpack(tmp_path):
+    """`--lang-search`：不开窗口就能查语言包（脚本确认某句台词在不在）。"""
+    import json
+    import sqlite3
+    import subprocess
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("19551501_01", "k1", "你好", "Hello there"),
+        ("19551501_02", "k2", "100% 完成", "100% done"),
+    ])
+    con.commit()
+    con.close()
+
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+
+    def run(*args):
+        return subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py")] + list(args),
+                              cwd=root, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=240, env=env)
+
+    hit = run("--lang-search", "Hello", "--db", db)
+    assert hit.returncode == 0, hit.stderr[-400:]
+    assert "19551501_01" in hit.stdout and "Hello there" in hit.stdout
+
+    # % 按字面匹配（不是通配符）
+    pct = run("--lang-search", "100%", "--db", db, "--col", "zh")
+    assert pct.returncode == 0
+    assert "19551501_02" in pct.stdout
+
+    # 无结果、参数错误、库不存在分别给明确结论
+    none = run("--lang-search", "nothing-here", "--db", db)
+    assert none.returncode == 0 and "没有匹配" in none.stdout
+    assert run("--lang-search", "x", "--db", db, "--col", "bogus").returncode == 2
+    assert run("--lang-search", "x", "--db", str(tmp_path / "nope.db")).returncode == 2

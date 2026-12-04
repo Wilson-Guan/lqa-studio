@@ -193,6 +193,41 @@ def lang_col_labels():
     return [t(k) for _v, k in LANG_COLS]
 
 
+def langpack_filter(words, col="all"):
+    """把关键词与列选择变成 (where 片段列表, 参数列表)。
+
+    界面与 `--lang-search` 共用一份，避免两处 SQL 写法各错一半。
+    `%` 和 `_` 按字面匹配：查「100%」「player_name」时不该当通配符。
+    """
+    where, args = [], []
+    for w in words:
+        like = like_literal(w)
+        if col == "zh":
+            where.append("(zh like ? escape '!')")
+            args += [like]
+        elif col == "en":
+            where.append("(en like ? escape '!')")
+            args += [like]
+        else:
+            where.append("(key like ? escape '!' or zh like ? escape '!'"
+                         " or en like ? escape '!')")
+            args += [like, like, like]
+    return where, args
+
+
+def langpack_page(db, words, col="all", offset=0, limit=200):
+    """按关键词取一页语言包条目（idx, key, zh, en）。"""
+    import sqlite3
+    where, args = langpack_filter(words, col)
+    con = sqlite3.connect(db)
+    try:
+        sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
+               + " order by idx limit ? offset ?")
+        return con.execute(sql, list(args) + [int(limit), int(offset)]).fetchall()
+    finally:
+        con.close()
+
+
 def lang_col_value(label, default=None):
     for val, key in LANG_COLS:
         if label == t(key):
@@ -1602,21 +1637,8 @@ class Studio:
         words = [w for w in q.split() if w]
         if not words:
             words = [q]
-        where, args = [], []
         col = lang_col_value(self.cb_lang_col.get())
-        for w in words:
-            # % 和 _ 按字面匹配：查「100%」「player_name」时别当成通配符
-            like = like_literal(w)
-            if col == "zh":
-                where.append("(zh like ? escape '!')")
-                args += [like]
-            elif col == "en":
-                where.append("(en like ? escape '!')")
-                args += [like]
-            else:
-                where.append("(key like ? escape '!' or zh like ? escape '!'"
-                             " or en like ? escape '!')")
-                args += [like, like, like]
+        where, args = langpack_filter(words, col)
         self._lang_db = db
         self._lang_where = (where, args)
         self._lang_words = words
@@ -7033,6 +7055,51 @@ def main():
             raise SystemExit(2 if payload["missing"] else 0)
         _cli_print(chr(10).join(self_check_report(_st)))
         return
+    if "--lang-search" in sys.argv:
+        # 无界面查语言包：脚本要确认某句台词在不在、idx 是多少，不必开窗口
+        pos = sys.argv.index("--lang-search")
+        q = sys.argv[pos + 1] if len(sys.argv) > pos + 1 else ""
+        if not q.strip():
+            _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
+                       "[--limit N] [--db 语言包.sqlite]")
+            raise SystemExit(2)
+        db = ""
+        if "--db" in sys.argv:
+            dpos = sys.argv.index("--db")
+            if len(sys.argv) > dpos + 1:
+                db = sys.argv[dpos + 1]
+        db = db or (_st.get("langpack_db") or "")
+        col = "all"
+        if "--col" in sys.argv:
+            cpos = sys.argv.index("--col")
+            if len(sys.argv) > cpos + 1:
+                col = sys.argv[cpos + 1].strip().lower()
+        if col not in ("all", "key", "zh", "en"):
+            _cli_print("--col 只能是 all / key / zh / en")
+            raise SystemExit(2)
+        limit = 200
+        if "--limit" in sys.argv:
+            lpos = sys.argv.index("--limit")
+            if len(sys.argv) > lpos + 1:
+                try:
+                    limit = max(1, int(sys.argv[lpos + 1]))
+                except Exception:
+                    _cli_print("--limit 需要一个正整数")
+                    raise SystemExit(2)
+        if not db or not os.path.exists(db):
+            _cli_print("找不到语言包数据库：请用 --db 指定（或先在设置里选好）")
+            raise SystemExit(2)
+        words = [w for w in q.split() if w] or [q]
+        try:
+            rows = langpack_page(db, words, col, 0, limit)
+        except Exception as e:
+            _cli_print("查询失败：%s" % e)
+            raise SystemExit(1)
+        for idx, key, zh, en in rows:
+            _cli_print("%s\t%s\t%s\t%s" % (idx or "", key or "", zh or "", en or ""))
+        if not rows:
+            _cli_print("没有匹配的条目（关键词 %r）" % q)
+        raise SystemExit(0)
     if "--prune-history" in sys.argv:
         # 无界面清理旧索引：长期用下来老记录会拖慢搜索/统计，脚本也能定期跑
         pos = sys.argv.index("--prune-history")
