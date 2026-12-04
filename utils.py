@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.175"
+APP_VER = "1.8.176"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -989,6 +989,16 @@ def self_check_report(st, out_dirs=None):
                 _mask(tok), _mask(st.get("hf_token"))))
     except Exception as e:
         add("关键设置", "读取失败：%s" % e)
+
+    # 历史索引状态：「历史里什么都没有」先看这里（库坏了/在写只读区/条数为 0）
+    try:
+        import index as _index
+        mode, items = _index.health_meta()
+        missing = _index.count_missing()
+        add("历史索引", "%s / %d 条%s" % (
+            mode, items, ("（%d 条文件已不存在）" % missing) if missing else ""))
+    except Exception as e:
+        add("历史索引", "读取失败：%s" % e)
     if cli:
         try:
             r = run_hidden([cli, "auth", "status"], capture_output=True, text=True,

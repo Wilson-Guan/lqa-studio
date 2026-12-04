@@ -367,6 +367,8 @@ def test_self_check_reports_key_settings_without_secrets():
     for secret in ("sk-super-secret-value", "hf_abcdefghijkl", "FeishuToken123456"):
         assert secret not in text, "凭证泄漏到报告里：%s" % secret
     assert "sk-s" in text and "***" in text
+    # 历史索引状态：排查「历史里什么都没有」时先看这一行
+    assert "历史索引" in text and "wal" in text
 
 
 def test_save_settings_reports_failure(tmp_path, monkeypatch):
