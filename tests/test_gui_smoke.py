@@ -3777,3 +3777,39 @@ class _NoCap:
 
     def stop(self, timeout=0):
         return None
+
+
+def test_export_srt_writes_subtitle_file(studio_app, tmp_path, monkeypatch):
+    """转写页「导出 SRT」：写出的字幕能被播放器直接读，空内容要提示。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show",
+                        lambda text, kind="ok": shown.append((text, kind)))
+    out = tmp_path / "out.srt"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out))
+
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t._ph = False
+    studio.txt_t.insert("1.0", "[1.00-2.50] hello\n[3.00-4.00] 第二句")
+    studio.txt_t.configure(state="disabled")
+    studio._export_srt()
+    body = out.read_text(encoding="utf-8")
+    assert body.startswith("1\n00:00:01,000 --> 00:00:02,500\nhello\n")
+    assert "2\n00:00:03,000 --> 00:00:04,000" in body
+    assert shown and "2" in shown[-1][0], shown
+
+    # 只有普通文本（没有时间轴）：不写空文件，给一句人话
+    shown.clear()
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "手打的备注")
+    studio.txt_t.configure(state="disabled")
+    out2 = tmp_path / "should_not_exist.srt"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out2))
+    studio._export_srt()
+    assert not out2.exists()
+    assert shown and shown[-1][1] == "warn", shown
+    root.update()

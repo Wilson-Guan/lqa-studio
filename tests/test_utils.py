@@ -669,3 +669,31 @@ def test_like_literal_escapes_wildcards():
     assert like_literal(None) == "%%"
     # 普通词不改变
     assert like_literal("魔法") == "%魔法%"
+
+
+def test_srt_export_from_timestamped_transcript():
+    """转写结果 → SRT：时间戳格式、序号、跳过无时间/倒序/空行。"""
+    from utils import to_srt, srt_timestamp
+
+    assert srt_timestamp(0) == "00:00:00,000"
+    assert srt_timestamp(3661.2345) == "01:01:01,234"
+    assert srt_timestamp(-5) == "00:00:00,000"
+
+    text = "\n".join([
+        "[12.35-15.10] The magic trick starts here.",
+        "[15.10-18.00] 魔法技巧从这里开始。",
+        "(手打备注，没有时间)",
+        "[20.00-19.00] 倒着的区间",
+        "[21.00-22.50]",
+        "[01:02.50-01:05.00] 带分钟的时间轴",
+    ])
+    srt = to_srt(text)
+    assert srt.startswith("1\n00:00:12,350 --> 00:00:15,100\nThe magic trick starts here.\n")
+    assert "\n2\n00:00:15,100 --> 00:00:18,000\n" in srt
+    assert "3\n00:01:02,500 --> 00:01:05,000\n" in srt
+    assert "手打备注" not in srt, "没有时间标记的行不该生成字幕"
+    assert "倒着的区间" not in srt, "结束早于开始的行不该生成字幕"
+    assert srt.count(" --> ") == 3, "正文为空的行也要跳过"
+
+    assert to_srt("") == ""
+    assert to_srt("没有时间轴的普通文本") == ""

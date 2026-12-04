@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.186"
+APP_VER = "1.8.187"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -761,6 +761,49 @@ def mark_matches(text, words, left="【", right="】"):
         return text
     pat = re.compile("(" + "|".join(re.escape(w) for w in words) + ")", re.IGNORECASE)
     return pat.sub(lambda m: left + m.group(1) + right, text)
+
+
+def _ts_seconds(text):
+    """把 `12.35` / `01:02.50` / `00:01:02,500` 都读成秒；读不出返 None。"""
+    parts = str(text or "").strip().replace(",", ".").split(":")
+    try:
+        secs = 0.0
+        for part in parts:
+            secs = secs * 60 + float(part)
+        return secs
+    except (TypeError, ValueError):
+        return None
+
+
+def srt_timestamp(seconds):
+    """秒 → SRT 时间戳 `HH:MM:SS,mmm`（四舍五入到毫秒）。"""
+    ms = int(round(max(0.0, float(seconds or 0)) * 1000))
+    hours, ms = divmod(ms, 3600000)
+    minutes, ms = divmod(ms, 60000)
+    secs, ms = divmod(ms, 1000)
+    return "%02d:%02d:%02d,%03d" % (hours, minutes, secs, ms)
+
+
+def to_srt(text):
+    """带 `[起-止]` 标记的转写文本 → SRT 字幕。
+
+    转写结果每行形如 `[12.35-15.10] 台词`。没有时间标记的行（手打的备注）
+    不生成字幕：SRT 里凭空多一条没有时间的字幕，导入播放器就是一条乱序。
+    结束时间不大于开始时间、或正文为空的行同样跳过。
+    """
+    cues = []
+    for raw in str(text or "").splitlines():
+        m = re.match(r"\s*\[([\d:.]+)\s*[-–]\s*([\d:.]+)\]\s*(.*)", raw)
+        if not m:
+            continue
+        start, end = _ts_seconds(m.group(1)), _ts_seconds(m.group(2))
+        body = m.group(3).strip()
+        if start is None or end is None or end <= start or not body:
+            continue
+        cues.append((start, end, body))
+    blocks = ["%d\n%s --> %s\n%s\n" % (i, srt_timestamp(a), srt_timestamp(b), body)
+              for i, (a, b, body) in enumerate(cues, 1)]
+    return "\n".join(blocks)
 
 
 def redact_secrets(text, values):

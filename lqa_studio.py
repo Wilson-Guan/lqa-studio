@@ -32,7 +32,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal,
-                   sibling_with_suffix, text_out_path, make_icon, check_update,
+                   sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, quick_check,
@@ -1146,6 +1146,8 @@ class Studio:
                width=110, icon=I_COPY, height=32).pack(side="right")
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96,
                height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_srt"), "ghost", self._export_srt,
+               width=96, height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
                width=96, height=32).pack(side="right", padx=(0, 8))
 
@@ -4133,6 +4135,29 @@ class Studio:
                 w.writerow(["start", "end", "text"])
                 w.writerows(rows)
             self.toast.show(t("msg_exported") % len(rows), "ok")
+        except Exception as e:
+            self.toast.show(t("msg_export_fail") % e, "err")
+
+    def _export_srt(self):
+        """把转写结果另存为 SRT 字幕（时间轴来自每行的 [起-止]）。"""
+        text = self.txt_t.get("1.0", "end").strip()
+        if not text or getattr(self.txt_t, "_ph", False):
+            self.toast.show(tr("没有可导出的转写结果"), "warn")
+            return
+        srt = to_srt(text)
+        if not srt:
+            self.toast.show(tr("没解析到带时间戳的行"), "warn")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".srt",
+                                            filetypes=[("SRT", "*.srt")],
+                                            title=t("btn_export_srt"))
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(srt)
+            n = srt.count(" --> ")
+            self.toast.show(t("msg_exported") % n, "ok")
         except Exception as e:
             self.toast.show(t("msg_export_fail") % e, "err")
 
