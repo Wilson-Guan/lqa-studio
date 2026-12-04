@@ -108,3 +108,23 @@ def test_download_release_rejects_truncated_zip(tmp_path, monkeypatch):
     assert ok is False
     assert "不完整" in res
     assert not os.path.exists(dest), "残缺的包不该留在盘上"
+
+
+def test_clean_update_leftovers_removes_zip_and_old_tmp(tmp_path):
+    """更新残留（100MB 级整包 + 解压目录）要在启动时清掉，但不碰刚解压的目录。"""
+    app = tmp_path / "app"
+    (app / "_update_tmp").mkdir(parents=True)
+    (app / "_update_tmp" / "LQA Studio.exe").write_bytes(b"x")
+    (app / "_update.zip").write_bytes(b"zip")
+
+    # 目录是刚建的（可能还在被替换脚本使用）：只清 zip，不动目录
+    removed = utils.clean_update_leftovers(str(app), tmp_age_hours=1)
+    assert removed == ["_update.zip"]
+    assert (app / "_update_tmp").is_dir()
+
+    # 放旧之后（tmp_age_hours=0）连目录一起清
+    removed = utils.clean_update_leftovers(str(app), tmp_age_hours=0)
+    assert "_update_tmp" in removed
+    assert not (app / "_update_tmp").exists()
+    # 没什么可清的时候也不能报错
+    assert utils.clean_update_leftovers(str(app)) == []

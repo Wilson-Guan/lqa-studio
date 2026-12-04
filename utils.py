@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.214"
+APP_VER = "1.8.215"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -421,6 +421,34 @@ def download_release(tag, dest, repo=None, progress=None, lite=False):
         return True, dest
     except Exception as e:
         return False, str(e)
+
+
+def clean_update_leftovers(app_dir, tmp_age_hours=1):
+    """清掉自更新留下的 `_update.zip` 与旧 `_update_tmp`，返回删掉的名字列表。
+
+    `_update.zip` 是 100MB 级的整包：下载完用户点了「取消」、或替换脚本失败，
+    它就永远躺在程序目录里。`_update_tmp`（解压出来的新版本）同样留着。
+    目录只在足够旧时才清——刚更新完的那次启动，替换脚本可能还在用它。
+    """
+    removed = []
+    try:
+        zip_path = os.path.join(app_dir, "_update.zip")
+        if os.path.isfile(zip_path):
+            os.remove(zip_path)
+            removed.append("_update.zip")
+    except Exception:
+        pass
+    try:
+        tmp = os.path.join(app_dir, "_update_tmp")
+        if os.path.isdir(tmp):
+            age = time.time() - os.path.getmtime(tmp)
+            if age > tmp_age_hours * 3600:
+                shutil.rmtree(tmp, ignore_errors=True)
+                if not os.path.isdir(tmp):
+                    removed.append("_update_tmp")
+    except Exception:
+        pass
+    return removed
 
 
 def apply_update(zip_path, app_dir):

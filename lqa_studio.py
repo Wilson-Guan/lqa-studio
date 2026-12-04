@@ -33,7 +33,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
-                   parse_date_range, like_literal, can_write_dir,
+                   parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
                    sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -6952,6 +6952,11 @@ def main():
         return
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
+    # 自更新留下的整包/解压目录：正常路径会自己删，失败路径不会，攒着白占几百 MB
+    try:
+        clean_update_leftovers(HERE)
+    except Exception:
+        pass
     if "--self-check" in sys.argv or "--print-check" in sys.argv:
         # 无界面自检：同事机器上「把这几行发我」比截图快
         if "--json" in sys.argv:
