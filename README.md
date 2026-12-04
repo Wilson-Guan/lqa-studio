@@ -44,6 +44,7 @@ python lqa_studio.py
 - `--shot-once` —— 截一张全屏图、把路径打到 stdout 后退出（脚本/快捷键外部调用）
 - `--version` —— 打印版本号后退出（不开窗口、不抢单实例锁）
 - `--self-check` —— 无界面跑一遍环境自检并打印（缺依赖排查时直接复制发给同事）；加 `--json` 输出结构化结果（`items[].level` 为 ok/warn/missing），缺必需组件时退出码 2，脚本可直接判断
+- `--prune-history <天数> [--dry-run]` —— 无界面清理旧索引（只删历史记录，不动任何文件），长期使用后可让搜索/统计保持轻快
 - `--diag [zip路径]` —— 无界面生成诊断包（自检 + 脱敏设置 + 日志尾部 + 历史摘要）；界面起不来时用它，不给路径就落在系统临时目录并打印完整路径。包里的 `selfcheck.json` 是机器可读版（每项带 ok/warn/missing），`meta.txt` 末尾有 missing/warnings 计数，另有历史库大小与上一次写入失败原因（`db_size` / `db_last_error`）
 - `--smoke-shot` / `--smoke-win-shot` / `--smoke-video` —— 自检用：跑一次对应动作并打印结果后退出
 

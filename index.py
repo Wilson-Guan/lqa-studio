@@ -320,6 +320,29 @@ def count_missing(paths=None):
         return 0
 
 
+def prune(days, dry_run=False):
+    """删掉登记时间早于 days 天的索引记录（只删索引，不动文件）。返回会删/已删的条数。
+
+    长期使用后 history.db 会一直涨：老的截图/转写早被移走或不要了，记录却还在，
+    搜索越来越慢、统计也被旧数据拖着。
+    """
+    try:
+        init()
+        cutoff = time.time() - max(0.0, float(days)) * 86400
+        con = sqlite3.connect(DB_PATH)
+        try:
+            n = con.execute("SELECT COUNT(*) FROM items WHERE created < ?",
+                            (cutoff,)).fetchone()[0]
+            if not dry_run and n:
+                con.execute("DELETE FROM items WHERE created < ?", (cutoff,))
+                con.commit()
+        finally:
+            con.close()
+        return int(n)
+    except Exception:
+        return 0
+
+
 def delete_missing(paths=None):
     """删除指向已不存在文件的记录。返回删除数。
 

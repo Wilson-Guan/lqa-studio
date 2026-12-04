@@ -486,3 +486,30 @@ def test_survives_db_file_deleted_underneath(db, tmp_path):
     _mk(tmp_path, "two.png")
     assert index.count() == 1
     assert [r[2] for r in index.search("")] == ["two.png"]
+
+
+def test_prune_by_age_dry_run_and_delete(db, tmp_path):
+    """按天数清理旧记录：dry-run 只报数，真删只删索引不动文件。"""
+    import time as _t
+    import os
+
+    old = _mk(tmp_path, "old.png")
+    new = _mk(tmp_path, "new.png")
+    import sqlite3
+    con = sqlite3.connect(index.DB_PATH)
+    con.execute("UPDATE items SET created=? WHERE path=?",
+                (_t.time() - 40 * 86400, old))
+    con.commit()
+    con.close()
+
+    assert index.prune(30, dry_run=True) == 1
+    assert index.count() == 2, "dry-run 不能真删"
+
+    assert index.prune(30) == 1
+    assert index.count() == 1
+    names = [r[2] for r in index.search("")]
+    assert names == ["new.png"]
+    assert os.path.exists(old), "只删索引，文件要留着"
+
+    assert index.prune(30) == 0
+    assert index.prune(0) >= 0

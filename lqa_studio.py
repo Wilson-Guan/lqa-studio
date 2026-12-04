@@ -7024,6 +7024,28 @@ def main():
             raise SystemExit(2 if payload["missing"] else 0)
         _cli_print(chr(10).join(self_check_report(_st)))
         return
+    if "--prune-history" in sys.argv:
+        # 无界面清理旧索引：长期用下来老记录会拖慢搜索/统计，脚本也能定期跑
+        pos = sys.argv.index("--prune-history")
+        want = ""
+        if len(sys.argv) > pos + 1 and not sys.argv[pos + 1].startswith("-"):
+            want = sys.argv[pos + 1]
+        try:
+            days = int(want)
+            if days < 0:
+                raise ValueError
+        except Exception:
+            _cli_print("用法：--prune-history <保留天数> [--dry-run]（只删索引，不动文件）")
+            raise SystemExit(2)
+        dry = "--dry-run" in sys.argv
+        n = history.prune(days, dry_run=dry)
+        if dry:
+            _cli_print("将删除 %d 条早于 %d 天前的索引记录（未改动任何文件；去掉 --dry-run 才真删）"
+                       % (n, days))
+        else:
+            _cli_print("已删除 %d 条早于 %d 天前的索引记录（只删索引，文件都在原处）"
+                       % (n, days))
+        raise SystemExit(0)
     if "--diag" in sys.argv:
         # 无界面诊断包：界面起不来（缺依赖、崩溃）时也要能生成一份发过来
         pos = sys.argv.index("--diag")

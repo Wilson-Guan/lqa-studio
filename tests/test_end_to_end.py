@@ -462,3 +462,22 @@ def test_quote_check_reports_ffmpeg_timeout(tmp_path):
     finally:
         mod.subprocess.run = real_run
     assert "超过" in str(err.value)
+
+
+def test_cli_prune_history_dry_run_is_safe(tmp_path):
+    """`--prune-history N --dry-run`：只报数、不动库；参数错要给出用法并返回 2。"""
+    import subprocess
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                          "--prune-history", "30", "--dry-run"],
+                         cwd=root, capture_output=True, text=True, timeout=240)
+    assert out.returncode == 0, out.stderr[-400:]
+    assert "将删除" in out.stdout and "--dry-run" in out.stdout
+
+    bad = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                          "--prune-history", "abc"],
+                         cwd=root, capture_output=True, text=True, timeout=240)
+    assert bad.returncode == 2
+    assert "用法" in bad.stdout
