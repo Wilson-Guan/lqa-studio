@@ -386,6 +386,7 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
     assert check["items"], "selfcheck.json 至少要有一项"
     assert all(it["level"] in ("ok", "warn", "missing") for it in check["items"])
     assert "db_size=" in meta and "db_last_error=" in meta
+    assert "db_last_backup=" in meta
     assert "selfcheck_missing=%d" % len(check["missing"]) in meta
     assert "selfcheck_warnings=%d" % len(check["warnings"]) in meta
 

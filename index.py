@@ -346,6 +346,24 @@ def trim_backups(keep=BACKUP_KEEP):
         return []
 
 
+def last_backup():
+    """最近一份 `history.db.bak-*`：返回 (路径, 时间戳)；没有则 ("", 0)。
+
+    诊断包里带上它，「记录怎么变少了」就能一眼分出是用户自己清理过、
+    还是索引出了问题。
+    """
+    try:
+        d = os.path.dirname(os.path.abspath(DB_PATH)) or "."
+        prefix = os.path.basename(DB_PATH) + ".bak-"
+        baks = sorted(f for f in os.listdir(d) if f.startswith(prefix))
+        if not baks:
+            return "", 0.0
+        full = os.path.join(d, baks[-1])
+        return full, os.path.getmtime(full)
+    except Exception:
+        return "", 0.0
+
+
 def prune(days, dry_run=False, backup=True):
     """删掉登记时间早于 days 天的索引记录（只删索引，不动文件）。返回会删/已删的条数。
 

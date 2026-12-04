@@ -566,3 +566,17 @@ def test_trim_backups_keeps_newest(tmp_path, monkeypatch):
 
     # 没有备份 / 目录不可读也不能抛
     assert index.trim_backups(keep=3) == []
+
+
+def test_last_backup_reports_newest(tmp_path, monkeypatch):
+    """诊断包靠它判断「记录变少」是不是用户自己清理过。"""
+    db = tmp_path / "history.db"
+    db.write_bytes(b"x")
+    monkeypatch.setattr(index, "DB_PATH", str(db))
+    assert index.last_backup() == ("", 0.0)
+
+    for stamp in ("20260101_010101", "20260102_010101"):
+        (tmp_path / ("history.db.bak-" + stamp)).write_bytes(b"y")
+    path, ts = index.last_backup()
+    assert path.endswith("history.db.bak-20260102_010101")
+    assert ts > 0

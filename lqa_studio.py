@@ -155,6 +155,14 @@ def build_diagnostics(st, path, lite=False):
         except Exception:
             db_size = 0
         db_last_error = str(getattr(history, "LAST_WRITE_ERROR", "") or "")
+        try:
+            _bak, _bak_ts = history.last_backup()
+            db_last_backup = os.path.basename(_bak) if _bak else ""
+            if _bak_ts:
+                db_last_backup += " (%s)" % time.strftime("%Y-%m-%d %H:%M",
+                                                          time.localtime(_bak_ts))
+        except Exception:
+            db_last_backup = ""
         z.writestr("meta.txt", "\n".join([
             "app=%s v%s" % (APP_NAME, APP_VER),
             "repo=%s" % utils_mod.DEFAULT_UPDATE_REPO,
@@ -167,6 +175,7 @@ def build_diagnostics(st, path, lite=False):
             "db=%s/%d items" % (db_mode, db_items),
             "db_size=%s" % human_size(db_size),
             "db_last_error=%s" % (db_last_error[:200] or "-"),
+            "db_last_backup=%s" % (db_last_backup or "-"),
             "crashes=%d" % crash_count,
             "last_crash=%s" % (last_crash or "-"),
             "selfcheck_missing=%d" % sum(1 for it in check_items
