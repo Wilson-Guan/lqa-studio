@@ -75,3 +75,38 @@ def test_highlight_boxes_returns_new_image_no_mutation():
     assert out.size == (60, 40)
     # 框内像素应被画上颜色
     assert out.getpixel((10, 10)) != (0, 0, 0)
+
+
+def test_watermark_text_fits_narrow_screenshot():
+    """窄截图（对话框/道具提示）上的信息条不能画到边界外。"""
+    from PIL import Image, ImageDraw
+    import annotate
+
+    draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    long_text = "2026-12-04 12:00:00 · 截图 · 1920x1080"
+    font, text = annotate._fit_font(draw, long_text, 20, 300)
+    assert annotate._text_w(draw, text, font) <= 300
+    assert text.startswith("2026-12-04"), "时间戳这段必须保留"
+
+    # 极窄：缩到最小字号仍放不下 → 截断 + 省略号，宽度仍受控
+    font2, text2 = annotate._fit_font(draw, long_text, 20, 120)
+    assert annotate._text_w(draw, text2, font2) <= 120
+    assert text2.endswith("…")
+
+    # 放得下时不该缩小/截断
+    font3, text3 = annotate._fit_font(draw, "ok", 18, 300)
+    assert (text3, getattr(font3, "size", 18)) == ("ok", 18)
+
+
+def test_watermark_keeps_bar_inside_image_width():
+    from PIL import Image
+    import annotate
+
+    img = Image.new("RGB", (150, 120), (10, 10, 12))
+    out = annotate.watermark(img, "截图")
+    assert out.size == (150, 120)
+    # 信息条不透明；文字必须止于右边界之内（最右两列只应该有底色）
+    px = out.load()
+    bar_y = 120 - 1
+    for x in (148, 149):
+        assert px[x, bar_y] == (22, 22, 26), "文字画到边界外了：x=%d" % x

@@ -17,8 +17,44 @@ def _font(size):
     return ImageFont.load_default()
 
 
+def _text_w(draw, text, font):
+    """文字宽度；旧版 Pillow 没有 textlength 就退回 textbbox。"""
+    try:
+        return draw.textlength(text, font=font)
+    except Exception:
+        try:
+            box = draw.textbbox((0, 0), text, font=font)
+            return box[2] - box[0]
+        except Exception:
+            return len(text) * 6
+
+
+def _fit_font(draw, text, size, max_w, min_size=8):
+    """把字号缩到能放进 max_w；最小字号仍放不下就截断加省略号。
+
+    截图常被裁成窄条（对话框、道具提示），信息条原来固定按屏高定字号，
+    窄图上后半段「· 模块 · 尺寸」直接被画出边界，等于水印缺一半信息。
+    """
+    size = max(int(min_size), int(size))
+    while size > min_size:
+        font = _font(size)
+        if _text_w(draw, text, font) <= max_w:
+            return font, text
+        size -= 1
+    font = _font(min_size)
+    if _text_w(draw, text, font) <= max_w:
+        return font, text
+    trimmed = text
+    while trimmed and _text_w(draw, trimmed + "…", font) > max_w:
+        trimmed = trimmed[:-1]
+    return font, (trimmed + "…") if trimmed else text[:1]
+
+
 def watermark(img, module=""):
-    """在截图底部加信息条：时间戳 + 模块名 + 尺寸。返回新图。"""
+    """在截图底部加信息条：时间戳 + 模块名 + 尺寸。返回新图。
+
+    窄图上自动缩字号、必要时截断，保证「时间戳」这段一定看得见。
+    """
     img = img.convert("RGB")
     w, h = img.size
     bar_h = max(22, int(h * 0.028))
@@ -27,11 +63,16 @@ def watermark(img, module=""):
     if module:
         text += " · " + module
     text += " · %dx%d" % (w, h)
-    draw = ImageDraw.Draw(img)
-    font = _font(bar_h - 8)
+    draw = ImageDraw.Draw(img, "RGB")
     pad = 4
+    font, text = _fit_font(draw, text, bar_h - 8, max(8, w - pad * 2))
     draw.rectangle([0, h - bar_h, w, h], fill=(22, 22, 26))
-    draw.text((pad, h - bar_h + (bar_h - font.size) // 2), text,
+    try:
+        box = draw.textbbox((0, 0), text, font=font)
+        text_h = box[3] - box[1]
+    except Exception:
+        text_h = getattr(font, "size", bar_h - 8)
+    draw.text((pad, h - bar_h + (bar_h - text_h) // 2), text,
               fill=(238, 238, 240), font=font)
     return img
 
