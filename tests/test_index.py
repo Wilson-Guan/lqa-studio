@@ -513,3 +513,35 @@ def test_prune_by_age_dry_run_and_delete(db, tmp_path):
 
     assert index.prune(30) == 0
     assert index.prune(0) >= 0
+
+
+def test_prune_backs_up_before_deleting(db, tmp_path):
+    """真删之前整库备份：不可撤销的操作要留退路；dry-run 不备份。"""
+    import glob
+    import os
+    import time as _t
+
+    old = _mk(tmp_path, "old.png")
+    _mk(tmp_path, "new.png")
+    import sqlite3
+    con = sqlite3.connect(index.DB_PATH)
+    con.execute("UPDATE items SET created=? WHERE path=?", (_t.time() - 40 * 86400, old))
+    con.commit()
+    con.close()
+
+    assert index.prune(30, dry_run=True) == 1
+    assert glob.glob(index.DB_PATH + ".bak-*") == [], "dry-run 不该备份"
+    assert index.LAST_PRUNE_BACKUP == ""
+
+    assert index.prune(30) == 1
+    baks = glob.glob(index.DB_PATH + ".bak-*")
+    assert len(baks) == 1, "真删前要留一份备份"
+    assert index.LAST_PRUNE_BACKUP == baks[0]
+    # 备份里仍是删之前的完整数据（2 条）
+    con = sqlite3.connect(baks[0])
+    assert con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 2
+    con.close()
+    assert os.path.exists(old)
+
+    # 显式关掉备份也不行留残留
+    assert index.prune(0, backup=False) >= 0

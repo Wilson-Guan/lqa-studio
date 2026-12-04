@@ -7045,6 +7045,9 @@ def main():
         else:
             _cli_print("已删除 %d 条早于 %d 天前的索引记录（只删索引，文件都在原处）"
                        % (n, days))
+            bak = getattr(history, "LAST_PRUNE_BACKUP", "")
+            if bak:
+                _cli_print("删前已整库备份：%s（要恢复就把它复制回 history.db）" % bak)
         raise SystemExit(0)
     if "--diag" in sys.argv:
         # 无界面诊断包：界面起不来（缺依赖、崩溃）时也要能生成一份发过来
