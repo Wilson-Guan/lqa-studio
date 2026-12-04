@@ -65,6 +65,20 @@ jobs:
             $code = $LASTEXITCODE
             Write-Host "$exe --version -> $code : $out"
             if ($code -ne 0) { throw "产物无法启动：$exe（退出码 $code）" }
+
+            # --version 只证明进程起得来；PyInstaller 的模块是懒加载的，
+            # 真正缺 hidden import 时要点到那个功能才炸。跑一次自检能立刻暴露：
+            # 它会把 faster-whisper / soundcard / PIL 等都 import 一遍。
+            $self = & $exe --self-check --json 2>&1 | Out-String
+            $scode = $LASTEXITCODE
+            if ($scode -ne 0 -and $scode -ne 2) {
+              throw "产物自检异常退出：$exe（退出码 $scode）"
+            }
+            if ($self -notmatch '"items"') {
+              throw "产物自检没有给出结构化结果（包内缺模块或 stdout 没接上）：$exe"
+            }
+            $miss = ([regex]::Matches($self, '"level": "missing"')).Count
+            Write-Host "$exe --self-check -> $scode，缺 $miss 项（CI 环境本来就少了 ffmpeg/tesseract，非零属正常）"
           }
 
       - name: Zip dist
