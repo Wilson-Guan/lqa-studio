@@ -1086,7 +1086,7 @@ class Studio:
                                    fg=T.dim2, insertbackground=T.text, relief="flat",
                                    bd=0, font=(T.f_ui, T.fs_label), highlightthickness=0)
         self.entry_path.pack(fill="x", padx=10, pady=7)
-        self._ph_path = "粘贴或输入文件路径，回车开始转写"
+        self._ph_path = t("ph_media_path")
         self.var_path.set(self._ph_path)
         self.entry_path.bind("<FocusIn>", self._path_focus_in)
         self.entry_path.bind("<FocusOut>", self._path_focus_out)
@@ -1095,29 +1095,38 @@ class Studio:
 
         Button(row, t("btn_transcribe"), "primary", self.run_pasted, width=98, icon=I_PLAY).pack(side="left", padx=(8, 0))
         Button(row, t("btn_browse"), "ghost", self.pick_file, width=84).pack(side="left", padx=(8, 0))
-        Button(row, t("btn_batch_transcribe"), "ghost", self._batch_transcribe, width=84).pack(side="left", padx=(8, 0))
-        self.btn_resume = Button(row, t("btn_resume_batch"), "ghost", self._resume_batch,
-                                 width=84)
-        self.btn_resume.pack(side="left", padx=(8, 0))
-        self.btn_resume.configure_state("disabled")
-        Button(row, t("btn_stop_transcribe"), "ghost", self.stop_transcribe, width=76).pack(side="left", padx=(8, 0))
 
-        self.lb_hint = tk.Label(c1.inner,
-                                text=tr("把文件路径粘进来（Ctrl+V），回车即开始；从资源管理器「复制为路径」带的引号会自动去掉。"),
+        # 常用操作突出在路径输入行；批量/续跑/停止与语种选择移到次级工具行，
+        # 给路径更多宽度，也让“开始转写”成为明确的主操作。
+        actions = tk.Frame(c1.inner, bg=T.surface)
+        action_group = tk.Frame(actions, bg=T.surface)
+        action_group.pack(side="left")
+        Button(action_group, t("btn_batch_transcribe"), "ghost", self._batch_transcribe,
+               width=84, height=28).pack(side="left", padx=(0, 6))
+        self.btn_resume = Button(action_group, t("btn_resume_batch"), "ghost",
+                                 self._resume_batch, width=84, height=28)
+        self.btn_resume.pack(side="left", padx=(0, 6))
+        self.btn_resume.configure_state("disabled")
+        Button(action_group, t("btn_stop_transcribe"), "ghost", self.stop_transcribe,
+               width=76, height=28).pack(side="left")
+
+        self.lb_hint = tk.Label(c1.inner, text=t("hint_media_path"),
                                 bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
-        self.lb_hint.pack(anchor="w", pady=(8, 0))
+        self.lb_hint.pack(anchor="w", pady=(6, 0))
         self.lb_file = tk.Label(c1.inner, text="", bg=T.surface, fg=T.dim,
                                 font=(T.f_ui, T.fs_caption))
         self.lb_file.pack(anchor="w", pady=(4, 0))
+        actions.pack(fill="x", pady=(8, 0))
 
-        langrow = tk.Frame(c1.inner, bg=T.surface)
-        langrow.pack(fill="x", pady=(6, 0))
-        tk.Label(langrow, text=t("label_lang"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
+        langrow = tk.Frame(actions, bg=T.surface)
+        langrow.pack(side="right")
+        tk.Label(langrow, text=t("label_lang"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_tlang = ttk.Combobox(langrow, values=["en", "zh", "auto"], state="readonly", width=8)
         self.cb_tlang.set(self.st["lang"])
         self.cb_tlang.pack(side="left", padx=6)
         tk.Label(langrow, text=t("label_lang_override"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=6)
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=(2, 0))
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
         c2 = Card(p, t("card_result"))

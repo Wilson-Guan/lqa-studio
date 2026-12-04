@@ -2361,6 +2361,10 @@ def test_text_page_result_actions_visible_at_min_window(monkeypatch):
     root.geometry("1000x700")
     app.select("text")
     root.update()
+    assert app.entry_path.master.master is not app.btn_resume.master.master
+    assert app.cb_tlang.master.master is app.btn_resume.master.master
+    assert app._ph_path == L.t("ph_media_path")
+    assert app.lb_hint.cget("text") == L.t("hint_media_path")
     for _ in range(20):
         root.update()
         root.after(15)
