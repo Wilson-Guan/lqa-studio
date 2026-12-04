@@ -62,6 +62,8 @@ import index as history
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
 GB = 1024 ** 3
 CRASH_LOG_MAX = 1024 * 1024   # 崩溃日志超过 1MB 轮转一份 .1
+HIST_MISSING_SCAN = 5000      # 「只看失效」最多扫这么多条（够覆盖正常使用）
+HIST_MISSING_SYNC = 400       # 超过这个条数就挪后台扫，别冻住界面
 # 不进导出文件/诊断包的敏感项（导出是「剔除」，诊断包是「打码」：
 # 打码文件如果再被导入，会把真 token 覆盖成 sk-a***）
 SECRET_KEYS = ("feishu_token", "llm_api_key", "hf_token")
@@ -2839,9 +2841,38 @@ class Studio:
         if missing_only:
             # 失效条目没法在 SQL 里判（文件系统状态），直接拉全量再过滤；
             # 这类视图本来就是给「清理」用的，不需要翻页
-            rows = [r for r in history.search(q, 10000, kind, date_from, date_to, order)
-                    if not os.path.exists(r[1])]
+            rows = history.search(q, HIST_MISSING_SCAN, kind, date_from, date_to, order)
+            if len(rows) > HIST_MISSING_SYNC:
+                # 上千条逐条 os.path.exists：网络盘上能把窗口冻住十几秒。
+                # 超过阈值就挪到后台，算完从队列回来再填。
+                self._hist_missing_seq = getattr(self, "_hist_missing_seq", 0) + 1
+                seq = self._hist_missing_seq
+                self._hist_total = len(rows)
+                self._fill_hist_rows([])
+                self.lb_hist_info.configure(text=t("msg_hist_checking") % len(rows))
+                threading.Thread(target=self._hist_missing_worker,
+                                 args=(rows, seq), daemon=True).start()
+                return
+            rows = [r for r in rows if not os.path.exists(r[1])]
             self._hist_total = len(rows)
+        self._fill_hist_rows(rows, missing_only=missing_only)
+
+    def _hist_missing_worker(self, rows, seq):
+        """后台判断哪些条目的文件已经不在，算完交回界面线程。"""
+        try:
+            missing = [r for r in rows if not os.path.exists(r[1])]
+        except Exception:
+            missing = []
+        self.q.put(("hist_missing_rows", (seq, missing)))
+
+    def _apply_hist_missing(self, seq, rows):
+        """后台结果回来：请求已经旧了（用户改了筛选）就直接丢掉。"""
+        if seq != getattr(self, "_hist_missing_seq", 0):
+            return
+        self._hist_total = len(rows)
+        self._fill_hist_rows(rows, missing_only=True)
+
+    def _fill_hist_rows(self, rows, missing_only=False):
         self.lb_hist.delete(0, "end")
         self._hist_paths = []
         self._hist_texts = []
@@ -4128,6 +4159,8 @@ class Studio:
                 self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(val, 70))
             except Exception:
                 pass
+        elif kind == "hist_missing_rows":
+            self._apply_hist_missing(*val)
         elif kind == "gallery_reload":
             self._load_gallery()
         elif kind == "show_gal":

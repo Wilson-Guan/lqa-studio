@@ -4212,3 +4212,47 @@ def test_audio_page_keeps_meter_and_state_at_min_window(studio_app):
         root.update_idletasks()
         root.update()
     assert int(studio.audio_list.cget("height")) == 7, studio.audio_list.cget("height")
+
+
+def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path, monkeypatch):
+    """条目多时失效扫描要挪到后台：算完从队列回来，旧请求的结果直接丢掉。"""
+    import os
+    import time
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    p1 = tmp_path / "alive.png"
+    p1.write_bytes(b"x")
+    p2 = tmp_path / "gone.png"
+    p2.write_bytes(b"y")
+    L.history.add("shot", str(p1))
+    L.history.add("shot", str(p2))
+    os.remove(str(p2))
+
+    # 阈值压到 1，逼它走后台上报
+    monkeypatch.setattr(L, "HIST_MISSING_SYNC", 1)
+    studio.sw_hist_missing.set(True)
+    studio._do_history_search()
+    # 还没算完：列表是空的，但已经告诉用户在检查
+    assert studio.lb_hist.size() == 0
+    assert "正在检查" in studio.lb_hist_info.cget("text")
+
+    deadline = time.time() + 10
+    while time.time() < deadline and studio.lb_hist.size() == 0:
+        try:
+            item = studio.q.get_nowait()
+        except Exception:
+            item = None
+        if item:
+            studio._handle(item)
+        root.update()
+        time.sleep(0.02)
+
+    assert studio.lb_hist.size() == 1
+    assert "gone.png" in studio.lb_hist.get(0)
+
+    # 旧请求的结果不能覆盖新筛选：seq 对不上就丢掉
+    studio._apply_hist_missing(getattr(studio, "_hist_missing_seq", 0) - 1, [])
+    assert studio.lb_hist.size() == 1
+    root.update()
