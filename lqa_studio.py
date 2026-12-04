@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import wave
+import tkinter.font as tkfont
 
 import numpy as np
 import tkinter as tk
@@ -2988,16 +2989,21 @@ class Studio:
         c1.pack(fill="x")
         info = tk.Frame(c1.inner, bg=T.surface)
         info.pack(fill="x")
-        tk.Label(info, text=APP_NAME, bg=T.surface, fg=T.text,
-                 font=(T.f_ui, 13, "bold")).pack(anchor="w")
+        identity = tk.Frame(info, bg=T.surface)
+        identity.pack(fill="x", pady=(0, 8))
+        brand = tk.Frame(identity, bg=T.surface)
+        brand.pack(side="left", fill="x", expand=True)
+        tk.Label(brand, text=APP_NAME, bg=T.surface, fg=T.text,
+                 font=(T.f_ui, T.fs_display, "bold")).pack(anchor="w")
+        tk.Label(brand, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_body)).pack(anchor="w", pady=(1, 0))
         # 体检要跑 ffmpeg/tesseract 子进程（本机 3.5s），不能在启动路径上等
-        self.lb_env = tk.Label(info, text=t("env_checking"), bg=T.surface, fg=T.dim2,
-                               font=(T.f_ui, T.fs_label, "bold"))
-        self.lb_env.pack(anchor="w", pady=(2, 0))
-        tk.Label(info, text=t("msg_local_only") % APP_VER, bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(anchor="w", pady=(2, 10))
+        self.lb_env = tk.Label(info, text=t("env_checking"), bg=T.accent_soft, fg=T.dim2,
+                               font=(T.f_ui, T.fs_label, "bold"),
+                               padx=10, pady=5)
+        self.lb_env.pack(side="right", anchor="n", padx=(12, 0), pady=(2, 0))
         urow = tk.Frame(info, bg=T.surface)
-        urow.pack(fill="x", pady=(0, 4))
+        urow.pack(fill="x", pady=(0, 6))
         Button(urow, t("btn_check_update"), "ghost", self._do_update, width=110, height=28).pack(side="left")
         Button(urow, t("btn_open_releases"), "ghost", self._open_releases,
                width=118, height=28).pack(side="left", padx=8)
@@ -3005,7 +3011,10 @@ class Studio:
         self.lb_update.pack(side="left", padx=8)
         # 更新源写出来：以后换仓库/排查 404 时，不用去翻代码常量
         tk.Label(info, text=t("msg_update_source") % (self.st.get("update_repo") or DEFAULT_UPDATE_REPO),
-                 bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(anchor="w", pady=(0, 6))
+                 bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption),
+                 wraplength=650, justify="left").pack(anchor="w", pady=(0, 7))
+        tk.Label(info, text=t("label_dependencies"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption, "bold")).pack(anchor="w", pady=(0, 4))
         self.deps_box = tk.Frame(info, bg=T.surface)
         self.deps_box.pack(fill="x")
         cached_env = getattr(self, "_about_env", None)
@@ -3013,6 +3022,27 @@ class Studio:
             self._apply_about_env(cached_env)
         else:
             self.root.after(120, self._about_env_async)
+
+        c3 = Card(p, t("card_quick_access"))
+        c3.pack(fill="x", pady=(10, 0))
+        access_row = tk.Frame(c3.inner, bg=T.surface)
+        access_row.pack(fill="x")
+        Button(access_row, t("btn_open_dir"), "ghost",
+               lambda: open_path(self.st["out_root"]),
+               width=140, icon=I_FOLDER, height=32).pack(side="left")
+        Button(access_row, t("btn_open_settings"), "ghost",
+               self._open_settings_file, width=140, height=32).pack(side="left", padx=8)
+        Button(access_row, t("btn_repo"), "ghost",
+               lambda: open_path("https://github.com/Wilson-Guan/lqa-studio"),
+               width=140, height=32).pack(side="left", padx=8)
+        Button(access_row, t("btn_onboard"), "ghost",
+               self._show_onboarding, width=120, height=32).pack(side="left")
+        tk.Frame(c3.inner, bg=T.border, height=1).pack(fill="x", pady=(10, 7))
+        tk.Label(c3.inner, text=t("card_license"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption, "bold")).pack(anchor="w", pady=(0, 2))
+        tk.Label(c3.inner, text=t("msg_license"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption), wraplength=620,
+                 justify="left").pack(anchor="w")
 
         ck = Card(p, t("card_selfcheck"), t("hint_selfcheck"))
         ck.pack(fill="x", pady=(10, 0))
@@ -3032,7 +3062,8 @@ class Studio:
         check_wrap = tk.Frame(ck.inner, bg=T.surface)
         check_wrap.pack(fill="x", pady=(10, 0))
         self.txt_check = tk.Text(check_wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                                 font=(T.f_num, 8), padx=10, pady=8, wrap="none", height=8)
+                                 font=(T.f_num, T.fs_caption), padx=10, pady=8,
+                                 wrap="word", height=6)
         ThinScroll(check_wrap, self.txt_check).pack(side="right", fill="y", padx=(6, 0))
         self.txt_check.pack(side="left", fill="x", expand=True)
         self.txt_check.configure(state="disabled")
@@ -3050,47 +3081,69 @@ class Studio:
             feats.append((t("nav_lang"), t("feat_lang")))
         feats += [(t("nav_history"), t("feat_history")),
                   ("LQA Studio", t("feat_global_lite") if self.is_lite else t("feat_global"))]
+        feature_font = tkfont.Font(root=self.root, family=T.f_ui, size=T.fs_label)
+        feature_key_width = max((feature_font.measure(k) for k, _ in feats), default=0)
+        feature_descriptions = []
         for k, v in feats:
             row = tk.Frame(c0.inner, bg=T.surface)
-            row.pack(fill="x", pady=1)
-            tk.Label(row, text=k, width=10, anchor="w", bg=T.surface, fg=T.accent,
-                     font=(T.f_ui, T.fs_label)).pack(side="left", anchor="n")
-            tk.Label(row, text=v, bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label),
-                     wraplength=560, justify="left").pack(side="left", anchor="w")
-        if self.is_lite:
-            tk.Label(c0.inner, text=t("hint_lite_upgrade"), bg=T.surface, fg=T.dim2,
-                     font=(T.f_ui, T.fs_caption), wraplength=600, justify="left").pack(anchor="w", pady=(6, 0))
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=k, anchor="w", bg=T.surface, fg=T.accent,
+                     font=(T.f_ui, T.fs_label)).pack(side="left", anchor="n",
+                                                    padx=(0, 14))
+            desc = tk.Label(row, text=v, bg=T.surface, fg=T.dim,
+                            font=(T.f_ui, T.fs_label), wraplength=560,
+                            justify="left", anchor="w")
+            desc.pack(side="left", anchor="w", fill="x", expand=True)
+            feature_descriptions.append(desc)
 
-        clic = Card(p, t("card_license"))
-        clic.pack(fill="x", pady=(10, 0))
-        tk.Label(clic.inner, text=t("msg_license"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_caption), wraplength=600, justify="left").pack(anchor="w")
+        def resize_feature_copy(event):
+            # Measure names in the active script instead of reserving a fixed number
+            # of characters; CJK and Latin labels share the same clean column.
+            width = max(260, event.width - feature_key_width - 48)
+            try:
+                for desc in feature_descriptions:
+                    if desc.winfo_exists():
+                        desc.configure(wraplength=width)
+            except tk.TclError:
+                pass
+
+        c0.inner.bind("<Configure>", resize_feature_copy, add="+")
+        if self.is_lite:
+            lite_hint = tk.Label(c0.inner, text=t("hint_lite_upgrade"),
+                                 bg=T.surface, fg=T.dim2,
+                                 font=(T.f_ui, T.fs_caption), wraplength=600,
+                                 justify="left", anchor="w")
+            lite_hint.pack(anchor="w", fill="x", pady=(7, 0))
+
+            def resize_lite_hint(event):
+                try:
+                    if lite_hint.winfo_exists():
+                        lite_hint.configure(wraplength=max(300, event.width - 32))
+                except tk.TclError:
+                    pass
+
+            c0.inner.bind("<Configure>", resize_lite_hint, add="+")
 
         c2 = Card(p, t("card_shortcuts"))
         c2.pack(fill="x", pady=10)
-        for k, key in self.SHORTCUT_ROWS:
-            row = tk.Frame(c2.inner, bg=T.surface)
-            row.pack(fill="x", pady=2)
-            tk.Label(row, text=k, width=14, anchor="w", bg=T.surface, fg=T.accent,
-                     font=(T.f_num, 9)).pack(side="left")
-            tk.Label(row, text=t(key), bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, T.fs_label)).pack(side="left")
+        shortcut_font = tkfont.Font(root=self.root, family=T.f_num, size=T.fs_caption)
+        shortcut_key_width = max((shortcut_font.measure(k) for k, _ in self.SHORTCUT_ROWS),
+                                 default=0)
+        shortcut_grid = tk.Frame(c2.inner, bg=T.surface)
+        shortcut_grid.pack(fill="x")
+        shortcut_grid.grid_columnconfigure(0, minsize=shortcut_key_width + 20)
+        shortcut_grid.grid_columnconfigure(1, weight=1)
+        for row_index, (k, key) in enumerate(self.SHORTCUT_ROWS):
+            tk.Label(shortcut_grid, text=k, anchor="w", bg=T.accent_soft, fg=T.accent,
+                     font=(T.f_num, T.fs_caption), padx=8, pady=3).grid(
+                         row=row_index, column=0, sticky="w", pady=2)
+            tk.Label(shortcut_grid, text=t(key), bg=T.surface, fg=T.dim,
+                     font=(T.f_ui, T.fs_label), anchor="w").grid(
+                         row=row_index, column=1, sticky="ew", padx=(8, 0), pady=2)
         self.lb_hotkeys = tk.Label(c2.inner, text=self._hotkey_text(), bg=T.surface,
                                   fg=T.dim2, font=(T.f_ui, T.fs_caption))
         self.lb_hotkeys.pack(anchor="w", pady=(8, 0))
         self._bind_keys()
-
-        c3 = Card(p, t("card_quick_access"))
-        c3.pack(fill="x", pady=10)
-        Button(c3.inner, t("btn_open_dir"), "ghost", lambda: open_path(self.st["out_root"]),
-               width=140, icon=I_FOLDER, height=32).pack(side="left")
-        Button(c3.inner, t("btn_open_settings"), "ghost", self._open_settings_file,
-               width=140, height=32).pack(side="left", padx=8)
-        Button(c3.inner, t("btn_repo"), "ghost",
-               lambda: open_path("https://github.com/Wilson-Guan/lqa-studio"),
-               width=140, height=32).pack(side="left", padx=8)
-        Button(c3.inner, t("btn_onboard"), "ghost", self._show_onboarding,
-               width=120, height=32).pack(side="left")
         tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
 
     def _show_onboarding(self):
@@ -3312,9 +3365,43 @@ class Studio:
             return
         for child in box.winfo_children():
             child.destroy()
-        for line in env.get("deps") or []:
-            tk.Label(box, text=line, bg=T.surface, fg=T.dim2,
-                     font=(T.f_num, 8)).pack(anchor="w")
+        deps = env.get("deps") or []
+        for col in range(3):
+            box.grid_columnconfigure(col, weight=1, uniform="dependency")
+        dep_labels = []
+        for index, line in enumerate(deps):
+            label = tk.Label(box, text=line, bg=T.surface2, fg=T.dim,
+                             font=(T.f_num, T.fs_caption), anchor="w",
+                             justify="left", padx=8, pady=4, wraplength=220)
+            label.grid(row=index // 3, column=index % 3, sticky="ew",
+                       padx=(0, 6), pady=(0, 4))
+            dep_labels.append(label)
+
+        def resize_dependencies(event):
+            width = max(140, (event.width - 18) // 3 - 8)
+            try:
+                for label in dep_labels:
+                    if label.winfo_exists():
+                        label.configure(wraplength=width)
+            except tk.TclError:
+                pass
+
+        box.bind("<Configure>", resize_dependencies, add="+")
+        # Dependency versions arrive after the About card's first layout pass.
+        # Re-measure its content once the grid has settled so the last row stays
+        # inside the card instead of being clipped at the old first-frame height.
+        card = box.master
+        while card is not None and not isinstance(card, Card):
+            card = getattr(card, "master", None)
+        if card is not None:
+            def sync_about_card():
+                try:
+                    if card.winfo_exists():
+                        card._sync_inner()
+                except tk.TclError:
+                    pass
+
+            self.root.after_idle(sync_about_card)
 
     def _warn_out_root(self):
         err = getattr(self, "_out_root_error", "")
