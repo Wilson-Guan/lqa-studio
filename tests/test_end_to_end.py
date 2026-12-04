@@ -13,14 +13,6 @@ import time
 import pytest
 
 
-def _have_tesseract():
-    try:
-        r = subprocess.run(["tesseract", "--version"], capture_output=True, timeout=10)
-        return r.returncode == 0
-    except Exception:
-        return False
-
-
 def _make_pack(path):
     con = sqlite3.connect(path)
     con.executescript("CREATE TABLE lp (idx TEXT, en TEXT);")
@@ -46,9 +38,8 @@ def _make_shot(path):
     img.save(path)
 
 
+@pytest.mark.needs_tesseract
 def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path):
-    if not _have_tesseract():
-        pytest.skip("没有 tesseract")
     import tkinter as tk
 
     import lqa_studio as L

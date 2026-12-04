@@ -121,6 +121,11 @@
 
 **现测（2026-12-05）**：`test_lite_pages_fit_min_window` 在 1000×700 通过（12 秒）；录屏页短屏已改为滚动（见下一条升级记录），等美学线在 768 高真机复测。
 
+## 最近一次升级（2026-12-06 05:00）
+- 主题：把上一轮的「依赖统一标记化」做完整。OCR 端到端用例还在自己判 tesseract（`_have_tesseract()`），和 ffmpeg 一样属于「本机有、CI 没有」的隐式依赖。
+- 改法：`conftest.py` 增加 `needs_tesseract` 标记与统一的跳过逻辑（共用一个 `_have_tool()`），OCR 端到端用例改打标记；删掉用例文件里已没人调用的 `_have_tesseract()`。
+- 验证：`test_end_to_end` 16 项全过（本机有 tesseract，标记不触发）；现在两类外部工具都只需一行标记，不必各写判断。版本 1.8.247。
+
 ## 最近一次升级（2026-12-06 04:20）
 - 主题：「没装 ffmpeg 就跳过」这件事每个用例自己写一遍，已经漏过两次（v1.8.177、v1.8.244 都红在这上面）。漏写的用例在本机能过、到 CI 就失败，排查成本远高于写这一行。
 - 改法：`tests/conftest.py` 注册 `needs_ffmpeg` 标记并在 `pytest_runtest_setup` 里统一跳过；两个语录体检用例改成打标记，删掉各自内联的 `shutil.which` 判断与多余 import。以后写需要 ffmpeg 的用例只加一行 `@pytest.mark.needs_ffmpeg`。

@@ -8,13 +8,24 @@ r"""测试隔离：绝不让用例写进仓库里的真实状态文件。
 """
 import importlib
 import shutil
+import subprocess
 
 import pytest
+
+
+def _have_tool(cmd):
+    try:
+        return subprocess.run([cmd, "--version"], capture_output=True,
+                              timeout=10).returncode == 0
+    except Exception:
+        return False
 
 
 def pytest_configure(config):
     config.addinivalue_line(
         "markers", "needs_ffmpeg: 用例会真的调 ffmpeg；没装就跳过")
+    config.addinivalue_line(
+        "markers", "needs_tesseract: 用例会真的调 tesseract；没装就跳过")
 
 
 def pytest_runtest_setup(item):
@@ -25,6 +36,8 @@ def pytest_runtest_setup(item):
     """
     if "needs_ffmpeg" in item.keywords and not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg 未安装（CI test job 不一定装）")
+    if "needs_tesseract" in item.keywords and not _have_tool("tesseract"):
+        pytest.skip("tesseract 未安装（CI test job 不一定装）")
 
 
 @pytest.fixture(autouse=True)
