@@ -428,74 +428,11 @@ class Studio:
         body = tk.Frame(self.root, bg=T.bg)
         body.pack(fill="both", expand=True)
 
-        # 左侧导航
-        rail = tk.Frame(body, bg=T.surface, width=int(212 * S))
-        rail.pack(side="left", fill="y")
-        rail.pack_propagate(False)
-
-        logo = tk.Frame(rail, bg=T.surface)
-        logo.pack(fill="x", padx=int(18 * S), pady=(int(20 * S), int(22 * S)))
-        badge = tk.Canvas(logo, width=int(34 * S), height=int(34 * S), bg=T.surface, highlightthickness=0)
-        badge.pack(side="left")
-        round_rect(badge, 1, 1, int(34 * S) - 1, int(34 * S) - 1, int(9 * S), fill=T.accent, outline="")
-        badge.create_text(int(17 * S), int(17 * S), text="L", fill="#08101E",
-                          font=(T.f_num, 14, "bold"))
-        box = tk.Frame(logo, bg=T.surface)
-        box.pack(side="left", padx=int(10 * S))
-        tk.Label(box, text=APP_NAME, bg=T.surface, fg=T.text,
-                 font=(T.f_ui, T.fs_body, "bold")).pack(anchor="w")
-        tk.Label(box, text=t("app_subtitle"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_micro)).pack(anchor="w")
-
-        for key, icon, label in (("shot", I_SHOT, t("nav_shot")), ("audio", I_MIC, t("nav_audio")),
-                                 ("screen", I_VIDEO, t("nav_screen")), ("text", I_DOC, t("nav_text")),
-                                 ("lang", I_SEARCH, t("nav_lang")),
-                                 ("history", I_HISTORY, t("nav_history"))):
-            if self.is_lite and key == "lang":
-                continue  # Lite 模式隐藏语言包判读页
-            item = NavItem(rail, icon, label, lambda k=key: self.select(k))
-            item.pack(padx=16, pady=3)
-            self.nav[key] = item
-
-        tk.Frame(rail, bg=T.border, height=1).pack(fill="x", padx=18, pady=12)
-
-        for key, icon, label in (("settings", I_GEAR, t("nav_settings")), ("about", I_INFO, t("nav_about"))):
-            item = NavItem(rail, icon, label, lambda k=key: self.select(k))
-            item.pack(padx=16, pady=3)
-            self.nav[key] = item
-
-        tk.Label(rail, text="v%s" % APP_VER, bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(side="bottom", pady=14)
-
+        self._build_rail(body)
         tk.Frame(body, bg=T.border, width=max(1, int(round(S)))).pack(side="left", fill="y")
-
-        # 右侧
         right = tk.Frame(body, bg=T.bg)
         right.pack(side="left", fill="both", expand=True)
-
-        head = tk.Frame(right, bg=T.bg, height=int(64 * S))
-        head.pack(fill="x", padx=(0, int(22 * S)), pady=(int(16 * S), 0))
-        head.pack_propagate(False)
-        title_stack = tk.Frame(head, bg=T.bg)
-        title_stack.pack(side="left", padx=(4, 0), expand=True, anchor="w")
-        self.lb_title = tk.Label(title_stack, text="", bg=T.bg, fg=T.text,
-                                 font=(T.f_ui, T.fs_display, "bold"))
-        self.lb_title.pack(anchor="w")
-        self.lb_sub = tk.Label(title_stack, text="", bg=T.bg, fg=T.dim,
-                               font=(T.f_ui, T.fs_body))
-        self.lb_sub.pack(anchor="w", pady=(2, 0))
-
-        self.host = tk.Frame(right, bg=T.bg)
-        self.host.pack(fill="both", expand=True, padx=(0, int(22 * S)), pady=(int(6 * S), 0))
-
-        bar = tk.Frame(right, bg=T.bg, height=int(34 * S))
-        bar.pack(fill="x", padx=(0, int(22 * S)), pady=(0, int(10 * S)))
-        bar.pack_propagate(False)
-        self.lb_status = tk.Label(bar, text=t("label_ready"), bg=T.bg, fg=T.dim2, font=(T.f_ui, T.fs_caption))
-        self.lb_status.pack(side="left", padx=4)
-        self.lb_out = tk.Label(bar, text="", bg=T.bg, fg=T.dim2, font=(T.f_ui, T.fs_caption))
-        self.lb_out.pack(side="right", padx=4)
-        self.lb_out.configure(text=tr("输出  ") + shorten(self.st.get("out_root"), 46))
+        self._build_workspace(right)
 
         self.toast = Toast(self.root)
         # 截图页左右方向键切换画廊图片（焦点在输入框里时不抢键）
@@ -520,6 +457,104 @@ class Studio:
         self._apply_watch_setting()
         self._update_root_size()
 
+    def _build_rail(self, parent):
+        scale = T.scale
+        inset = round(12 * scale)
+        rail = tk.Frame(parent, bg=T.rail, width=round(200 * scale))
+        rail.pack(side="left", fill="y")
+        rail.pack_propagate(False)
+
+        brand = tk.Frame(rail, bg=T.rail)
+        brand.pack(fill="x", padx=inset, pady=(round(15 * scale), round(13 * scale)))
+        mark_size = round(36 * scale)
+        mark = tk.Canvas(brand, width=mark_size, height=mark_size, bg=T.rail,
+                         highlightthickness=0, bd=0)
+        mark.pack(side="left", padx=(0, round(9 * scale)))
+        round_rect(mark, 1, 1, mark_size - 1, mark_size - 1, round(11 * scale),
+                   fill=T.accent, outline="")
+        mark.create_text(mark_size / 2, mark_size / 2, text=I_SHOT, fill=T.on_accent,
+                         font=(T.f_icon, T.fs_heading))
+        identity = tk.Frame(brand, bg=T.rail)
+        identity.pack(side="left", fill="x", expand=True)
+        tk.Label(identity, text=APP_NAME, bg=T.rail, fg=T.text, padx=0, pady=0,
+                 font=(T.f_ui, T.fs_heading, "bold")).pack(anchor="w")
+        tk.Label(identity, text=t("app_subtitle"), bg=T.rail, fg=T.dim2, padx=0, pady=0,
+                 font=(T.f_ui, T.fs_caption)).pack(anchor="w")
+
+        footer = tk.Frame(rail, bg=T.rail)
+        footer.pack(side="bottom", fill="x", padx=inset, pady=(0, round(12 * scale)))
+        tk.Frame(footer, bg=T.border, height=max(1, round(scale))).pack(fill="x", pady=(0, round(10 * scale)))
+        tk.Label(footer, text="LITE" if self.is_lite else "PRO",
+                 bg=T.accent_soft, fg=T.accent, padx=round(7 * scale), pady=round(2 * scale),
+                 font=(T.f_ui, T.fs_caption, "bold")).pack(side="left")
+        tk.Label(footer, text="v%s" % APP_VER, bg=T.rail, fg=T.dim2, padx=0,
+                 font=(T.f_num, T.fs_caption)).pack(side="right")
+
+        for caption, entries in (
+            (t("nav_group_workflow"), (("shot", I_SHOT, t("nav_shot")),
+                                       ("audio", I_MIC, t("nav_audio")),
+                                       ("screen", I_VIDEO, t("nav_screen")),
+                                       ("text", I_DOC, t("nav_text")))),
+            (t("nav_group_library"), (("lang", I_SEARCH, t("nav_lang")),
+                                      ("history", I_HISTORY, t("nav_history")))),
+            (t("nav_group_studio"), (("settings", I_GEAR, t("nav_settings")),
+                                     ("about", I_INFO, t("nav_about")))),
+        ):
+            tk.Label(rail, text=caption, bg=T.rail, fg=T.dim2, padx=0, pady=0,
+                     font=(T.f_ui, T.fs_caption, "bold")).pack(
+                         anchor="w", padx=inset + round(8 * scale),
+                         pady=(round(10 * scale), round(4 * scale)))
+            for key, icon, label in entries:
+                if self.is_lite and key == "lang":
+                    continue
+                item = NavItem(rail, icon, label, lambda k=key: self.select(k),
+                               width=176, height=36)
+                item.pack(padx=inset, pady=(0, round(3 * scale)))
+                self.nav[key] = item
+
+    def _build_workspace(self, parent):
+        scale = T.scale
+        gutter = round(16 * scale)
+        stroke = max(1, round(scale))
+        head = tk.Frame(parent, bg=T.bg)
+        head.pack(fill="x", padx=gutter, pady=(round(12 * scale), round(8 * scale)))
+        title_size = round(44 * scale)
+        self.page_mark = tk.Canvas(head, width=title_size, height=title_size, bg=T.bg,
+                                   highlightthickness=0, bd=0)
+        self.page_mark.pack(side="left", padx=(0, round(12 * scale)))
+        round_rect(self.page_mark, 1, 1, title_size - 1, title_size - 1,
+                   round(12 * scale), fill=T.accent_soft, outline="")
+        self._page_mark_icon = self.page_mark.create_text(
+            title_size / 2, title_size / 2, fill=T.accent, font=(T.f_icon, T.fs_heading))
+        titles = tk.Frame(head, bg=T.bg)
+        titles.pack(side="left", fill="x", expand=True)
+        self.lb_title = tk.Label(titles, text="", bg=T.bg, fg=T.text, padx=0, pady=0,
+                                 font=(T.f_ui, T.fs_display, "bold"), anchor="w")
+        self.lb_title.pack(fill="x")
+        self.lb_sub = tk.Label(titles, text="", bg=T.bg, fg=T.dim, padx=0, pady=0,
+                               font=(T.f_ui, T.fs_label), anchor="w")
+        self.lb_sub.pack(fill="x")
+
+        bar = tk.Frame(parent, bg=T.bg)
+        bar.pack(side="bottom", fill="x", padx=gutter, pady=(round(7 * scale), round(7 * scale)))
+        tk.Frame(bar, bg=T.border, height=stroke).pack(fill="x", pady=(0, round(6 * scale)))
+        status = tk.Frame(bar, bg=T.bg)
+        status.pack(fill="x")
+        output = tk.Frame(status, bg=T.bg)
+        output.pack(side="right", padx=(round(12 * scale), 0))
+        tk.Label(output, text=I_FOLDER, bg=T.bg, fg=T.dim2, padx=0, pady=0,
+                 font=(T.f_icon, T.fs_caption)).pack(side="left", padx=(0, round(6 * scale)))
+        self.lb_out = tk.Label(output, text=tr("输出  ") + shorten(self.st.get("out_root"), 46),
+                               bg=T.bg, fg=T.dim2, padx=0, pady=0,
+                               font=(T.f_ui, T.fs_caption))
+        self.lb_out.pack(side="left")
+        self.lb_status = tk.Label(status, text=t("label_ready"), bg=T.bg, fg=T.dim,
+                                  padx=0, pady=0, font=(T.f_ui, T.fs_caption), anchor="w")
+        self.lb_status.pack(side="left", fill="x", expand=True)
+
+        self.host = tk.Frame(parent, bg=T.bg)
+        self.host.pack(fill="both", expand=True, padx=gutter)
+
     # ---------- 页面切换 ----------
     def select(self, key):
         if self.cur == key:
@@ -536,13 +571,14 @@ class Studio:
         sub = t("sub_" + key)
         self.lb_title.configure(text=title)
         self.lb_sub.configure(text=sub)
+        self.page_mark.itemconfigure(self._page_mark_icon, text=self.nav[key]._icon)
 
     # ---------- 截图页 ----------
     def _page_shot(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["shot"] = p
 
-        c1 = Card(p, t("card_shot_mode"))
+        c1 = Card(p, t("card_shot_mode"), prominent=True)
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -603,11 +639,11 @@ class Studio:
                               lambda e: self.st.__setitem__("shot_format", self.cb_shot_fmt.get().lower()))
 
         c2 = Card(p, t("card_preview"), t("hint_preview"))
-        c2.pack(fill="both", expand=True, pady=10)
-        # height 给个很小的自然值：卡片按剩余空间伸缩，不会把下面的画廊/按钮挤掉
-        self.shot_prev = tk.Canvas(c2.inner, bg=T.surface2, highlightthickness=0, bd=0,
-                                   cursor="arrow", height=120)
-        self.shot_prev.pack(fill="both", expand=True)
+        c2.pack(fill="both", expand=True, pady=(10, 0))
+        stage = tk.Frame(c2.inner, bg=T.surface)
+        # 预览只申请少量高度，把剩下的空间留给会随内容增长的缩略图和操作。
+        self.shot_prev = tk.Canvas(stage, bg=T.surface2, highlightthickness=0, bd=0,
+                                   cursor="arrow", height=round(48 * T.scale))
         empty_lines = [line for line in t("ph_shot_empty").splitlines() if line.strip()]
         empty_title = empty_lines[0] if empty_lines else ""
         empty_hint = "\n".join(empty_lines[1:])
@@ -635,13 +671,11 @@ class Studio:
         self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
 
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
-        self.gal_frame.pack(fill="x", pady=(10, 0))
 
         # Lite 不需要整行判读按钮：复制路径/复制报告并入底部行，省一行高度
         # Pro 判读按钮太多，拆两行，否则 1000px 宽时右侧按钮被卡片裁掉
         self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
         if not self.is_lite:
-            self.ocr_bar.pack(fill="x", pady=(10, 0))
             # 第一行：OCR 引擎 + 判读主操作
             rowA = tk.Frame(self.ocr_bar, bg=T.surface)
             rowA.pack(fill="x")
@@ -670,19 +704,27 @@ class Studio:
             Button(rowB, t("btn_diff"), "ghost", self._do_diff, width=70, height=30).pack(side="left", padx=6)
 
         if not self.is_lite:
-            self.txt_ocr = tk.Text(c2.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
-                                   font=(T.f_num, 8), padx=12, pady=8, wrap="word", height=3)
-            self.txt_ocr.pack(fill="x", pady=(8, 0))
+            result = tk.Frame(stage, bg=T.surface2, width=round(254 * T.scale))
+            result.pack(side="right", fill="y", padx=(round(8 * T.scale), 0))
+            result.pack_propagate(False)
+            tk.Label(result, text="OCR", bg=T.surface2, fg=T.dim2,
+                     padx=0, pady=0, font=(T.f_ui, T.fs_caption, "bold")).pack(
+                         anchor="w", padx=10, pady=(6, 0))
+            self.txt_ocr = tk.Text(result, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
+                                   font=(T.f_num, T.fs_caption), padx=10, pady=5,
+                                   wrap="word", width=1, height=1)
+            self.txt_ocr.pack(fill="both", expand=True)
             self.txt_ocr.configure(state="disabled")
             self._placeholder(self.txt_ocr, t("ph_ocr"))
-            # 3 行高的结果框读整屏 OCR 不现实：双击放大到独立窗口
+            # 双击放大到独立窗口查看完整 OCR 结果
             self.txt_ocr.bind("<Double-Button-1>", self._enlarge_ocr)
             self.txt_ocr.bind("<Control-Return>", self._enlarge_ocr)
 
         foot = tk.Frame(c2.inner, bg=T.surface)
-        foot.pack(fill="x", pady=(10, 0))
-        self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label))
-        self.lb_shot.pack(side="left")
+        self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption),
+                                width=1, anchor="w", justify="left", padx=0)
+        self.lb_shot.bind("<Configure>", lambda e: self.lb_shot.configure(
+            wraplength=max(1, e.width)), add="+")
         tk.Label(foot, text=t("label_buglist_row"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="right")
         self.var_feishu_row = tk.StringVar()
         tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
@@ -698,6 +740,15 @@ class Studio:
                    width=80, height=32).pack(side="right", padx=4)
             Button(foot, t("btn_copy_path"), "ghost", self._copy_shot_path,
                    width=86, height=32).pack(side="right", padx=4)
+        self.lb_shot.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        # 先给底部操作留位置，再让预览使用剩余空间。
+        foot.pack(side="bottom", fill="x", pady=(8, 0))
+        if not self.is_lite:
+            self.ocr_bar.pack(side="bottom", fill="x", pady=(8, 0))
+        self.gal_frame.pack(side="bottom", fill="x", pady=(8, 0))
+        stage.pack(fill="both", expand=True)
+        self.shot_prev.pack(fill="both", expand=True)
         self._refresh_windows()
 
     # ---------- 录音页 ----------
@@ -705,7 +756,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["audio"] = p
 
-        left = Card(p, t("card_record"))
+        left = Card(p, t("card_record"), prominent=True)
         left.pack(side="left", fill="y")
         dev_row = tk.Frame(left.inner, bg=T.surface)
         dev_row.pack(fill="x", pady=(0, 6))
@@ -728,43 +779,48 @@ class Studio:
 
         mid = tk.Frame(left.inner, bg=T.surface)
         S = T.scale
-        self.btn_rec = tk.Canvas(mid, width=int(104 * S), height=int(104 * S), bg=T.surface,
+        record_size = round(88 * S)
+        self.btn_rec = tk.Canvas(mid, width=record_size, height=record_size, bg=T.surface,
                                  highlightthickness=0, cursor="hand2")
-        self.btn_rec.pack(pady=(6, 8))
+        self.btn_rec.pack(pady=(0, 4))
         self.btn_rec.bind("<Button-1>", lambda e: self.toggle_audio())
         self.btn_rec.bind("<Enter>", lambda e: self._rec_hover(True))
         self.btn_rec.bind("<Leave>", lambda e: self._rec_hover(False))
         self._draw_rec_button(False)
 
         self.lb_atimer = tk.Label(mid, text="00:00", bg=T.surface, fg=T.text,
-                                  font=(T.f_num, 20, "bold"))
+                                  font=(T.f_num, T.fs_display, "bold"))
         self.lb_atimer.pack()
         tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(pady=(2, 10))
-        self.meter = LevelMeter(mid, width=int(170 * S), height=8, bg=T.surface)
-        self.meter.pack(side="left", pady=(0, 6))
-        self.lb_level = tk.Label(mid, text="0%", bg=T.surface, fg=T.dim,
-                                 font=(T.f_num, 8))
-        self.lb_level.pack(side="left", padx=(8, 0), pady=(0, 6))
-        self.wave = tk.Canvas(mid, width=int(210 * S), height=int(40 * S), bg=T.surface, highlightthickness=0)
-        self.wave.pack(pady=(0, 12))
+                 font=(T.f_ui, T.fs_caption)).pack(pady=(0, 8))
+        meter_row = tk.Frame(mid, bg=T.surface)
+        meter_row.pack(pady=(0, 4))
+        self.meter = LevelMeter(meter_row, width=int(170 * S), height=8, bg=T.surface)
+        self.meter.pack(side="left")
+        self.lb_level = tk.Label(meter_row, text="0%", bg=T.surface, fg=T.dim,
+                                 padx=0, pady=0, font=(T.f_num, T.fs_caption))
+        self.lb_level.pack(side="left", padx=(8, 0))
+        self.wave = tk.Canvas(mid, width=int(210 * S), height=int(40 * S), bg=T.surface2, highlightthickness=0)
+        self.wave.pack(pady=(0, 4))
         self._wave = [0.0] * 105
+        self._draw_wave()
         self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
                                 font=(T.f_ui, T.fs_caption), wraplength=int(210 * S), justify="center")
         self.lb_adev.pack()
 
-        # 底部固定区先 pack(side="bottom")，录音区（mid）再吃剩下的高度。
-        # 反过来 pack 时 mid 会先把高度抢光，最小窗口里「最近录音」的列表
-        # 和「打开 / 重新转写」会掉出卡片。
+        # 先留出底部操作和录音监视区，再让列表使用余下的高度。
         abtn = tk.Frame(left.inner, bg=T.surface)
         abtn.pack(side="bottom", fill="x", pady=(8, 0))
         Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
         Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
+        mid.pack(fill="x", pady=(4, 0))
+        ttk.Separator(left.inner, orient="horizontal").pack(fill="x", pady=(8, 6))
+        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption)).pack(anchor="w")
         self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                      highlightthickness=0, selectbackground=T.accent,
-                                     selectforeground="#FFFFFF", font=(T.f_ui, T.fs_label), height=7,
+                                     selectforeground=T.on_accent, font=(T.f_ui, T.fs_label), height=1,
                                      activestyle="none")
-        self.audio_list.pack(side="bottom", fill="x")
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
         self.audio_list.bind("<Button-3>", self._audio_menu)
         self.var_audio_q = tk.StringVar()
@@ -1036,15 +1092,19 @@ class Studio:
     def _draw_rec_button(self, recording):
         cv = self.btn_rec
         cv.delete("all")
+        side = cv.winfo_reqwidth()
+        center = side / 2
+        inset = max(1, round(2 * T.scale))
+        radius = round(side * 0.18)
         hov = getattr(self, "_rec_hovered", False)
-        base = T.surface2 if not recording else "#2A1519"
-        if hov:
-            base = T.surface3 if not recording else "#3A2530"
-        cv.create_oval(2, 2, 102, 102, fill=base, outline=T.border)
+        base = T.surface3 if hov else T.surface2
+        cv.create_oval(inset, inset, side - inset, side - inset,
+                       fill=base, outline=T.red if recording else T.border)
+        bounds = (center - radius, center - radius, center + radius, center + radius)
         if recording:
-            round_rect(cv, 36, 36, 68, 68, 6, fill=T.red, outline="")
+            round_rect(cv, *bounds, round(5 * T.scale), fill=T.red, outline="")
         else:
-            cv.create_oval(34, 34, 70, 70, fill=T.red, outline="")
+            cv.create_oval(*bounds, fill=T.red, outline="")
 
     # ---------- 录屏页 ----------
     def _page_screen(self):
@@ -1143,7 +1203,7 @@ class Studio:
         tk.Label(wrow, text=tr("选窗口则优先录窗口，不选则按上方区域"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
-        c2 = Card(p, t("card_record"))
+        c2 = Card(p, t("card_record"), prominent=True)
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
         row2.pack(fill="x")
@@ -1165,7 +1225,7 @@ class Studio:
         c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
         self.txt_v = tk.Text(c3.inner, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
-                             font=(T.f_num, 9), padx=12, pady=10, wrap="word")
+                             font=(T.f_num, T.fs_caption), padx=12, pady=10, wrap="word", height=1)
         self.txt_v.pack(fill="both", expand=True)
         self.txt_v.configure(state="disabled")
         self._placeholder(self.txt_v, t("ph_screen_log"))
@@ -1176,7 +1236,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["text"] = p
 
-        c1 = Card(p, t("card_pick_media"), t("hint_pick_media"))
+        c1 = Card(p, t("card_pick_media"), t("hint_pick_media"), prominent=True)
         c1.pack(fill="x")
 
         row = tk.Frame(c1.inner, bg=T.surface)
@@ -1296,7 +1356,7 @@ class Studio:
         p = sc.inner
 
         c1 = Card(p, t("card_search_lang"), t("hint_search_lang"),
-                  padding=6, header_gap=6)
+                  padding=6, header_gap=6, prominent=True)
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -2404,7 +2464,7 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["history"] = p
 
-        c1 = Card(p, t("title_history"), t("sub_history"))
+        c1 = Card(p, t("title_history"), t("sub_history"), prominent=True)
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
@@ -3156,7 +3216,7 @@ class Studio:
         tk.Label(r3, text=tr("默认截图列 I"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
-        c3 = Card(p, t("card_save"))
+        c3 = Card(p, t("card_save"), prominent=True)
         c3.pack(fill="x")
         Button(c3.inner, t("btn_save"), "primary", self.save_st, width=130).pack(side="left")
         Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
@@ -3182,7 +3242,7 @@ class Studio:
         sc.pack(fill="both", expand=True)
         self.sc_about = sc
         p = sc.inner
-        c1 = Card(p, t("card_version"))
+        c1 = Card(p, t("card_version"), prominent=True)
         c1.pack(fill="x")
         info = tk.Frame(c1.inner, bg=T.surface)
         info.pack(fill="x")
@@ -4051,6 +4111,25 @@ class Studio:
             return
         s = T.scale
         cx, cy = event.width / 2, event.height / 2
+        compact = event.height < round(96 * s)
+        for item in (self._shot_empty_badge, self._shot_empty_icon):
+            self.shot_prev.itemconfigure(item, state="hidden" if compact else "normal")
+        margin = round(24 * s)
+        text_width = max(1, event.width - 2 * margin)
+        self.shot_prev.itemconfigure(self._shot_empty_title, width=text_width)
+        if self._shot_empty_hint is not None:
+            self.shot_prev.itemconfigure(self._shot_empty_hint, width=text_width)
+        if compact:
+            if self._shot_empty_hint is None:
+                self.shot_prev.coords(self._shot_empty_title, cx, cy)
+            else:
+                title_box = self.shot_prev.bbox(self._shot_empty_title)
+                hint_box = self.shot_prev.bbox(self._shot_empty_hint)
+                gap = round(4 * s)
+                self.shot_prev.coords(self._shot_empty_title, cx, cy - (hint_box[3] - hint_box[1] + gap) / 2)
+                self.shot_prev.coords(self._shot_empty_hint, cx, cy + (title_box[3] - title_box[1] + gap) / 2)
+            return
+
         radius = max(1, int(17 * s))
         icon_y = cy - int(18 * s)
         self.shot_prev.coords(self._shot_empty_badge,
@@ -4060,8 +4139,6 @@ class Studio:
         self.shot_prev.coords(self._shot_empty_title, cx, cy + int(7 * s))
         if self._shot_empty_hint is not None:
             self.shot_prev.coords(self._shot_empty_hint, cx, cy + int(29 * s))
-            self.shot_prev.itemconfigure(
-                self._shot_empty_hint, width=max(1, event.width - int(48 * s)))
 
     def _append(self, w, text):
         start_line = 1
@@ -4528,18 +4605,28 @@ class Studio:
             from PIL import Image, ImageTk
             im = Image.open(path)
             orig_w, orig_h = im.size
+            note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
+            name = os.path.basename(path)
+            label = ("%s%s" % (shorten(name, 30), note) if self.is_lite else
+                     "%s · %dx%d%s" % (shorten(name, 26), orig_w, orig_h, note))
+            self.lb_shot.configure(text=label)
             z = getattr(self, "_gal_zoom", 1.0)
-            w = int((max(320, self.host.winfo_width() - 80)) * z)
-            h = int((max(180, self.host.winfo_height() - 320)) * z)
+            # 缩略图行和底部文件名都可能改变预览区高度，等布局后再按画布大小适配。
+            # 在别的页面用热键截图时画布可能还没布局，先用工作区尺寸估算。
+            cv = self.shot_prev
+            cv.update_idletasks()
+            if cv.winfo_viewable() and cv.winfo_width() > 1 and cv.winfo_height() > 1:
+                w, h = cv.winfo_width(), cv.winfo_height()
+            else:
+                w = max(320, self.host.winfo_width() - 80)
+                h = max(180, self.host.winfo_height() - 320)
+            w, h = int(w * z), int(h * z)
             im.thumbnail((max(1, w), max(1, h)))
             self._gal_big = ImageTk.PhotoImage(im)
             self._gal_scale = (im.size[0] / max(1, orig_w), im.size[1] / max(1, orig_h))
             self._gal_orig = (orig_w, orig_h)
             self.shot_prev.delete("all")
             self.shot_prev.create_image(0, 0, anchor="nw", image=self._gal_big)
-            note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
-            label = ("%s%s" % (shorten(os.path.basename(path), 30), note)) if self.is_lite else                 ("%s · %dx%d%s" % (shorten(os.path.basename(path), 26), orig_w, orig_h, note))
-            self.lb_shot.configure(text=label)
         except Exception as e:
             self.shot_prev.delete("all")
             self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
@@ -6652,11 +6739,12 @@ def apply_ttk_style(root):
               foreground=[("readonly", T.text)])
     # 下拉展开后是个 tk Listbox，系统默认白底，深浅两套都得单独指定
     for opt, col in (("background", T.surface2), ("foreground", T.text),
-                     ("selectBackground", T.accent), ("selectForeground", T.bg)):
+                     ("selectBackground", T.accent), ("selectForeground", T.on_accent)):
         try:
             root.option_add("*TCombobox*Listbox.%s" % opt, col)
         except Exception:
             pass
+    style.configure("TSeparator", background=T.border)
     style.layout("Dark.Vertical.TScrollbar", [
         ("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
             ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])

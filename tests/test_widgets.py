@@ -70,7 +70,8 @@ def test_card_inner_follows_when_squeezed():
     except tk.TclError:
         pytest.skip("no display available")
     root.geometry("400x200+50+50")
-    card = widgets.Card(root, "t")
+    padding = 16
+    card = widgets.Card(root, "t", padding=padding)
     card.pack(fill="both", expand=True)
     card.inner.pack_propagate(True)
     tk.Frame(card.inner, height=600).pack(fill="both", expand=True)
@@ -80,7 +81,7 @@ def test_card_inner_follows_when_squeezed():
         root.after(15)
 
     assert card.winfo_height() <= 210
-    pad = 2 * 16
+    pad = 2 * round(padding * T.scale)
     assert abs(card.inner.winfo_height() - (card.winfo_height() - pad)) <= 2, (
         "内层高度应跟随卡片，实测 %d / 卡片 %d" % (card.inner.winfo_height(), card.winfo_height()))
     root.destroy()
