@@ -4093,7 +4093,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
 
     offenders = []
     squashed = []
-    client_h = {"h": 0}
+    client_h = {"h": 0, "where": "?"}      # 报出是哪一页/哪种语言，否则看日志只知道控件名
 
     def walk(w):
         for child in w.winfo_children():
@@ -4110,7 +4110,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
                     and child.winfo_height() > 1
                     and child.winfo_height() < child.winfo_reqheight() * 0.75):
                 # 带上实际/请求高度：只报控件名的话，看日志的人不知道「压掉 3px」还是「压掉一半」
-                squashed.append((child.winfo_class(),
+                squashed.append((client_h["where"], child.winfo_class(),
                                  str(child.cget("text"))[:20]
                                  if child.winfo_class() == "Label" else "",
                                  child.winfo_height(), child.winfo_reqheight()))
@@ -4127,6 +4127,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
                 root.update_idletasks()
                 root.update()
                 client_h["h"] = max(client_h["h"], root.winfo_height())
+                client_h["where"] = "%s/%s" % (lang, page)
                 offenders.extend(_layout_offenders(
                     app.pages[page], "%s/%s" % (lang, page)))
                 walk(app.pages[page])
