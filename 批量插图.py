@@ -207,14 +207,18 @@ def main():
     if dry:
         return 0
 
+    miss = []
     if do_verify:
         miss = [row for row in ok_rows if not verify(row)]
         print("回读: %d/%d 格确认有图" % (len(ok_rows) - len(miss), len(ok_rows)))
         if miss:
             print("回读不到图的行: %s" % miss)
 
-    print("成功 %d，失败 %d" % (len(ok_rows), len(bad_rows)))
-    return 0 if not bad_rows else 2
+    print("成功 %d，失败 %d%s" % (len(ok_rows), len(bad_rows),
+                                 ("，回读不到 %d" % len(miss)) if miss else ""))
+    # 回读不到 = 表格那边实际没有图：接口说 OK 也不能算成功，
+    # 否则脚本/caller 会把「写了但没落地」当成跑完了
+    return 0 if not bad_rows and not miss else 2
 
 
 if __name__ == "__main__":

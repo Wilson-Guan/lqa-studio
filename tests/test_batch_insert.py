@@ -39,3 +39,27 @@ def test_unsorted_rows_only_warn(tmp_path):
     fatal, notes = mod.check_items([(96, str(img)), (95, str(img))])
     assert fatal == []
     assert notes and "递增" in notes[0]
+
+
+def test_verify_miss_is_a_failure_exit_code(tmp_path, monkeypatch, capsys):
+    """回读不到图（表格里其实没有）= 失败：退出码不能是 0。"""
+    mod = _load()
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+    tsv = tmp_path / "m.tsv"
+    tsv.write_text("95\t%s\n" % img, encoding="utf-8")
+
+    monkeypatch.setattr(mod, "TOKEN", "tok")
+    monkeypatch.setattr(mod, "SHEET", "sheet")
+    monkeypatch.setattr(mod, "set_image", lambda row, path: {"ok": True, "data": {"file_token": "ft"}})
+    monkeypatch.setattr(mod, "verify", lambda row: False)
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv), "--verify"])
+
+    assert mod.main() == 2
+    out = capsys.readouterr().out
+    assert "回读不到" in out
+
+    # 回读正常时仍然是 0
+    monkeypatch.setattr(mod, "verify", lambda row: True)
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv), "--verify"])
+    assert mod.main() == 0
