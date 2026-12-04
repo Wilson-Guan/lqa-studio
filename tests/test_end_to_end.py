@@ -470,14 +470,18 @@ def test_cli_prune_history_dry_run_is_safe(tmp_path):
     import sys
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # CI 的控制台是 cp1252，中文会被替换成 ?；这里显式让子进程用 UTF-8 输出
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
                           "--prune-history", "30", "--dry-run"],
-                         cwd=root, capture_output=True, text=True, timeout=240)
+                         cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=240, env=env)
     assert out.returncode == 0, out.stderr[-400:]
     assert "将删除" in out.stdout and "--dry-run" in out.stdout
 
     bad = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
                           "--prune-history", "abc"],
-                         cwd=root, capture_output=True, text=True, timeout=240)
+                         cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=240, env=env)
     assert bad.returncode == 2
     assert "用法" in bad.stdout
