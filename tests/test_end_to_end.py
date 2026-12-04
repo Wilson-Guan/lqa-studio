@@ -526,6 +526,13 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert pct.returncode == 0
     assert "19551501_02" in pct.stdout
 
+    # --count：只给个数，不打印整页
+    cnt = run("--lang-search", "Hello", "--db", db, "--count")
+    assert cnt.returncode == 0
+    assert cnt.stdout.strip() == "1", cnt.stdout
+    assert run("--lang-search", "Hello", "--db", db, "--count",
+               "--col", "zh").stdout.strip() == "0"
+
     # 无结果、参数错误、库不存在分别给明确结论
     none = run("--lang-search", "nothing-here", "--db", db)
     assert none.returncode == 0 and "没有匹配" in none.stdout

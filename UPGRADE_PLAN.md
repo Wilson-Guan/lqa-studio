@@ -121,6 +121,11 @@
 
 **现测（2026-12-05）**：`test_lite_pages_fit_min_window` 在 1000×700 通过（12 秒）；录屏页短屏已改为滚动（见下一条升级记录），等美学线在 768 高真机复测。
 
+## 最近一次升级（2026-12-06 05:40）
+- 主题：`--lang-search` 只能「打印整页」。脚本核对「这批术语在不在库里」时，只想拿一个数字，却被整页 TSV 刷屏。
+- 改法：抽出 `langpack_count(db, words, col)`（只数不取），`--lang-search` 加 `--count`：命中几条就输出几个数字，按列选择照旧生效；README 用法同步。
+- 验证：端到端用例加断言——`--count` 输出 `1`、切到 `--col zh` 时为 `0`；本机手测三条路径（列表 / count / count+col）都正确。`lang_search` 用例通过。版本 1.8.248。
+
 ## 最近一次升级（2026-12-06 05:00）
 - 主题：把上一轮的「依赖统一标记化」做完整。OCR 端到端用例还在自己判 tesseract（`_have_tesseract()`），和 ffmpeg 一样属于「本机有、CI 没有」的隐式依赖。
 - 改法：`conftest.py` 增加 `needs_tesseract` 标记与统一的跳过逻辑（共用一个 `_have_tool()`），OCR 端到端用例改打标记；删掉用例文件里已没人调用的 `_have_tesseract()`。

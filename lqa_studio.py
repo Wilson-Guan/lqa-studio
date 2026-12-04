@@ -224,6 +224,18 @@ def langpack_filter(words, col="all"):
     return where, args
 
 
+def langpack_count(db, words, col="all"):
+    """当前条件下的命中总数（只数不取，脚本判断覆盖率时用）。"""
+    import sqlite3
+    where, args = langpack_filter(words, col)
+    con = sqlite3.connect(db)
+    try:
+        return int(con.execute("select count(*) from lp where " + " and ".join(where),
+                               list(args)).fetchone()[0])
+    finally:
+        con.close()
+
+
 def langpack_page(db, words, col="all", offset=0, limit=200):
     """按关键词取一页语言包条目（idx, key, zh, en）。"""
     import sqlite3
@@ -7114,7 +7126,7 @@ def main():
         q = sys.argv[pos + 1] if len(sys.argv) > pos + 1 else ""
         if not q.strip():
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
-                       "[--limit N] [--db 语言包.sqlite]")
+                       "[--limit N] [--count] [--db 语言包.sqlite]")
             raise SystemExit(2)
         db = ""
         if "--db" in sys.argv:
@@ -7143,6 +7155,14 @@ def main():
             _cli_print("找不到语言包数据库：请用 --db 指定（或先在设置里选好）")
             raise SystemExit(2)
         words = [w for w in q.split() if w] or [q]
+        if "--count" in sys.argv:
+            # 只要个数：脚本核对「这批术语在不在库里」时不必打印整页
+            try:
+                _cli_print(str(langpack_count(db, words, col)))
+            except Exception as e:
+                _cli_print("查询失败：%s" % e)
+                raise SystemExit(1)
+            raise SystemExit(0)
         try:
             rows = langpack_page(db, words, col, 0, limit)
         except Exception as e:
