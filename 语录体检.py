@@ -154,6 +154,30 @@ def writable_path(path):
     return path          # 都写不了就照原路径试，让异常按原样报出来
 
 
+def merge_segments(rows, best_match, max_merge=3):
+    """把相邻的语音段拼成「一条语录」，返回条目列表。
+
+    一条长台词常被切成 2–3 段，所以每步都试着拼 1..max_merge 段，取分数最高的。
+    长句被切成 4 段以上时，默认的上限就够不着了——用 --max-merge 放宽。
+    """
+    max_merge = max(1, int(max_merge or 1))
+    items, i = [], 0
+    while i < len(rows):
+        cand = None
+        for k in range(1, max_merge + 1):
+            if i + k > len(rows):
+                break
+            text = " ".join(r["asr"] for r in rows[i:i + k])
+            sc, idx, en = best_match(text)
+            if cand is None or sc > cand[0] + 0.02:
+                cand = (sc, idx, en, k, text)
+        sc, idx, en, k, text = cand
+        items.append(dict(idx=idx, score=round(sc, 3), k=k, asr=text.strip(),
+                          start=rows[i]["start"], end=rows[i + k - 1]["end"]))
+        i += k
+    return items
+
+
 def load_quotes(prefix, db=None):
     conn = sqlite3.connect(db or DB)
     rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
@@ -194,6 +218,8 @@ def main():
     ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
     ap.add_argument("--dry-run", action="store_true",
                     help="只打印会切出多少段/有多少候选台词，不加载模型、不写报告")
+    ap.add_argument("--max-merge", type=int, default=3,
+                    help="一条语录最多拼接几段（长句被切成 4 段以上时调大，默认 3）")
     ap.add_argument("--json", action="store_true",
                     help="额外输出机器可读的汇总（报告旁 <名>_summary.json；"
                          "配合 --dry-run 时直接打到 stdout）")
@@ -276,20 +302,7 @@ def main():
         ranked = sorted(((score(n, normalize(en)), idx, en) for idx, _zh, en in quotes), reverse=True)
         return (ranked[0][0], ranked[0][1], ranked[0][2]) if ranked else (0.0, "", "")
 
-    items, i = [], 0
-    while i < len(rows):
-        cand = None
-        for k in (1, 2, 3):
-            if i + k > len(rows):
-                break
-            text = " ".join(r["asr"] for r in rows[i:i + k])
-            sc, idx, en = best_match(text)
-            if cand is None or sc > cand[0] + 0.02:
-                cand = (sc, idx, en, k, text)
-        sc, idx, en, k, text = cand
-        items.append(dict(idx=idx, score=round(sc, 3), k=k, asr=text.strip(),
-                          start=rows[i]["start"], end=rows[i + k - 1]["end"]))
-        i += k
+    items = merge_segments(rows, best_match, args.max_merge)
 
     print(""); print("===== 条目级 =====")
     for it in items:

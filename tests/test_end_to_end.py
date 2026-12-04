@@ -562,3 +562,43 @@ def test_cli_print_survives_windowed_stdout():
         mod._cli_print("中文也不能炸")
     finally:
         _sys.stdout = real
+
+
+def test_quote_check_accepts_max_merge_option(tmp_path):
+    """`--max-merge` 是正式参数：能在 dry-run 里解析、不因取值奇怪而崩。"""
+    import json
+    import sqlite3
+    import subprocess
+    import sys
+    import wave
+
+    import numpy as np
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sr = 16000
+    audio = np.concatenate([np.ones(int(sr * 0.8), dtype="float32") * 0.2,
+                            np.zeros(int(sr * 0.9), dtype="float32"),
+                            np.ones(int(sr * 0.8), dtype="float32") * 0.2])
+    wav = str(tmp_path / "speech.wav")
+    with wave.open(wav, "wb") as fh:
+        fh.setnchannels(1)
+        fh.setsampwidth(2)
+        fh.setframerate(sr)
+        fh.writeframes((audio * 32767).astype("<i2").tobytes())
+
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, zh text, en text, key text)")
+    con.execute("insert into lp values ('19551501_01','你好','Hello','k')")
+    con.commit()
+    con.close()
+
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    out = subprocess.run([sys.executable, os.path.join(root, "语录体检.py"), wav,
+                          "--prefix", "19551501", "--db", db, "--dry-run",
+                          "--json", "--max-merge", "5"],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=180, env=env)
+    assert out.returncode == 0, out.stderr[-400:]
+    data = json.loads(out.stdout[out.stdout.index("{"):])
+    assert data["segments"] >= 1
