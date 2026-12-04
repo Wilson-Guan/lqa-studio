@@ -237,3 +237,48 @@ def test_scan_all_terms_optimized_matches_naive_reference(tmp_path):
         return out
 
     assert terminology.scan_all_terms(terms, db) == naive()
+
+
+def test_local_terms_write_is_atomic(tmp_path, monkeypatch):
+    """写本地术语必须是「先写 .tmp 再替换」：中途失败时原文件仍完整。"""
+    import json
+    import os
+
+    path = tmp_path / "local_terms.json"
+    monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(path))
+    monkeypatch.setattr(terminology, "LAST_LOAD_ERROR", "", raising=False)
+
+    terminology.add_local_term("金融城", "Financial District")
+    terminology.add_local_term("联合矿业", "United Mining")
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "金融城": "Financial District", "联合矿业": "United Mining"}
+    assert not os.path.exists(str(path) + ".tmp"), "写完不该留下 .tmp"
+
+    # 替换那一步失败：旧内容必须原样还在，而不是变成半份 JSON
+    real_replace = terminology.os.replace
+
+    def boom(src, dst):
+        raise OSError("磁盘满了")
+
+    monkeypatch.setattr(terminology.os, "replace", boom)
+    try:
+        terminology.add_local_term("新词", "New Term")
+    except OSError:
+        pass
+    finally:
+        monkeypatch.setattr(terminology.os, "replace", real_replace)
+
+    assert json.loads(path.read_text(encoding="utf-8"))["金融城"] == "Financial District"
+    assert terminology.load_local_terms().get("新词") is None
+    assert not os.path.exists(str(path) + ".tmp"), "失败后要清掉半成品的 .tmp"
+
+
+def test_clear_local_terms_leaves_valid_empty_file(tmp_path, monkeypatch):
+    import json
+
+    path = tmp_path / "local_terms.json"
+    monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(path))
+    monkeypatch.setattr(terminology, "LAST_LOAD_ERROR", "", raising=False)
+    terminology.add_local_term("甲", "A")
+    assert terminology.clear_local_terms() is True
+    assert json.loads(path.read_text(encoding="utf-8")) == {}

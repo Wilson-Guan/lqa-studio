@@ -112,6 +112,31 @@ def load_local_terms():
         return {}
 
 
+def _write_json_atomic(path, data):
+    """先写 .tmp 再 os.replace：中途断电/被杀进程不会留下半份 JSON。
+
+    本地术语是用户一条条攒出来的，写一半的残文件在下次读取时解析失败、
+    被备份成 .bad 之后就等于全部作废——不值得为一个写文件的动作冒这个险。
+    """
+    tmp = path + ".tmp"
+    try:
+        with io.open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except Exception:
+                pass
+        os.replace(tmp, path)
+    except Exception:
+        # 失败就把半成品的 .tmp 清掉，别在目录里留个看不懂的残留
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
+        raise
+
+
 def add_local_term(zh, en):
     """新增/覆盖一条本地术语。返回本地术语总数。"""
     local = load_local_terms()
@@ -119,8 +144,7 @@ def add_local_term(zh, en):
         # 读不出来就写回 = 把旧术语清空，宁可让调用方看到失败
         raise RuntimeError(LAST_LOAD_ERROR + "；请修好或删掉该文件后再添加")
     local[zh] = en
-    with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
-        json.dump(local, fh, ensure_ascii=False, indent=2)
+    _write_json_atomic(LOCAL_TERMS_PATH, local)
     return len(local)
 
 
@@ -133,16 +157,14 @@ def remove_local_term(zh):
     if LAST_LOAD_ERROR:
         raise RuntimeError(LAST_LOAD_ERROR + "；请修好或删掉该文件后再操作")
     local.pop(zh, None)
-    with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
-        json.dump(local, fh, ensure_ascii=False, indent=2)
+    _write_json_atomic(LOCAL_TERMS_PATH, local)
     return len(local)
 
 
 def clear_local_terms():
     """清空本地术语。返回是否成功。"""
     try:
-        with io.open(LOCAL_TERMS_PATH, 'w', encoding='utf-8') as fh:
-            json.dump({}, fh)
+        _write_json_atomic(LOCAL_TERMS_PATH, {})
         return True
     except Exception:
         return False
@@ -168,8 +190,7 @@ def load_terms(force_refresh=False):
         if fresh:
             terms = fresh
             try:
-                with io.open(CACHE_PATH, 'w', encoding='utf-8') as fh:
-                    json.dump(terms, fh, ensure_ascii=False, indent=2)
+                _write_json_atomic(CACHE_PATH, terms)
             except Exception:
                 pass
     local = load_local_terms()
