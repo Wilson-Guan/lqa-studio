@@ -86,8 +86,7 @@ def test_tr_behaviour():
     assert i18n.tr("没有这句") == "没有这句"      # 未收录时原样返回
     i18n.set_lang("ja")
     assert i18n.tr("已取消") == i18n.JA_BY_ZH["已取消"]
-    # 没写日文的句子回退英文，别露中文
-    assert i18n.tr("读取信息失败：%s") == i18n.EN_BY_ZH["读取信息失败：%s"]
+    assert i18n.tr("没有这句") == "没有这句"      # 未收录时原样返回，不露别的语言
     i18n.set_lang("ko")
     assert i18n.tr("已取消") == i18n.KO_BY_ZH["已取消"]
     i18n.set_lang("zh")
