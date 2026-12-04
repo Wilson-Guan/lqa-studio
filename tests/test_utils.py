@@ -652,3 +652,20 @@ def test_text_out_path_avoids_overwriting_other_content(tmp_path):
     # 输出目录不存在时落在媒体旁边
     assert text_out_path(media_a, str(tmp_path / "nope"), "x") == str(
         tmp_path / "a" / "audio_1.txt")
+
+
+def test_like_literal_escapes_wildcards():
+    """搜索关键词里的 % 和 _ 要当字面字符，不然搜「100%」会搜出所有 100 开头的。
+
+    LQA 文案里 %s/%d/{0}、player_name 这类串很常见，误命中会让人以为
+    「库里根本没有精确那条」。
+    """
+    from utils import like_literal
+
+    assert like_literal("100%") == "%100!%%"
+    assert like_literal("player_name") == "%player!_name%"
+    assert like_literal("bang!") == "%bang!!%"
+    assert like_literal("") == "%%"
+    assert like_literal(None) == "%%"
+    # 普通词不改变
+    assert like_literal("魔法") == "%魔法%"

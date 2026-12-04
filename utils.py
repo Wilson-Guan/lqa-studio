@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.182"
+APP_VER = "1.8.183"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -775,6 +775,20 @@ def redact_secrets(text, values):
         if len(v) >= 6 and v in out:
             out = out.replace(v, v[:4] + "***")
     return out
+
+
+def like_literal(text):
+    """把用户输入变成 LIKE 的字面匹配模式（% 与 _ 不当通配符）。
+
+    LQA 文案里 `%s`/`%d`/`{0}` 和 `player_name` 这类串很常见：直接拼成
+    `%查询%` 会把 % 和 _ 当通配符——搜「100%」能搜出所有以 100 开头的，
+    搜「player_name」也会命中「playerXname」。
+    拼接后的模式要配合 `LIKE ? ESCAPE '!'` 使用（转义符用 ! 不用反斜杠：
+    SQL 与 Python 字符串各要再转义一次，反斜杠写错会被静默吞掉）。
+    """
+    s = str(text or "")
+    s = s.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return "%" + s + "%"
 
 
 def human_size(n):

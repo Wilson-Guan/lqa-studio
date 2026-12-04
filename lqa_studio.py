@@ -31,7 +31,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    decode_16k, virtual_screen, enum_monitors, enum_windows, grab_all, copy_image, copy_text,
                    get_clipboard_text,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
-                   parse_date_range,
+                   parse_date_range, like_literal,
                    sibling_with_suffix, text_out_path, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
@@ -1353,15 +1353,17 @@ class Studio:
         where, args = [], []
         col = lang_col_value(self.cb_lang_col.get())
         for w in words:
-            like = "%" + w + "%"
+            # % 和 _ 按字面匹配：查「100%」「player_name」时别当成通配符
+            like = like_literal(w)
             if col == "zh":
-                where.append("(zh like ?)")
+                where.append("(zh like ? escape '!')")
                 args += [like]
             elif col == "en":
-                where.append("(en like ?)")
+                where.append("(en like ? escape '!')")
                 args += [like]
             else:
-                where.append("(key like ? or zh like ? or en like ?)")
+                where.append("(key like ? escape '!' or zh like ? escape '!'"
+                             " or en like ? escape '!')")
                 args += [like, like, like]
         self._lang_db = db
         self._lang_where = (where, args)

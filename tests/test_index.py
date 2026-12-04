@@ -455,3 +455,19 @@ def test_delete_all_reclaims_space(db, tmp_path):
     assert index.count() == 0
     assert free == 0, "VACUUM 之后不应残留空闲页"
     assert os.path.getsize(index.DB_PATH) <= size_before
+
+
+def test_search_treats_wildcards_as_literal(db, tmp_path):
+    """搜「100%」「player_name」不能把 % / _ 当通配符（LQA 文案里很常见）。"""
+    _mk(tmp_path, "a.png", text="100% done")
+    _mk(tmp_path, "b.png", text="1000 done")
+    _mk(tmp_path, "c.png", text="player_name here")
+    _mk(tmp_path, "d.png", text="playerXname here")
+
+    assert [os.path.basename(r[1]) for r in index.search("100%")] == ["a.png"]
+    assert index.count_matches("100%") == 1
+    assert sorted(os.path.basename(r[1]) for r in index.search("100")) == ["a.png", "b.png"]
+
+    assert [os.path.basename(r[1]) for r in index.search("player_name")] == ["c.png"]
+    assert index.count_matches("player_name") == 1
+    assert len(index.search("player")) == 2

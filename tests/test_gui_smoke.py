@@ -2960,6 +2960,46 @@ def test_lang_search_can_filter_hit_column(studio_app, tmp_path, monkeypatch):
     root.update()
 
 
+def test_lang_search_treats_wildcards_as_literal(studio_app, tmp_path, monkeypatch):
+    """语言包搜索同样按字面匹配 % 和 _。
+
+    术语表里「100%」「player_name」这种串很多；把 % / _ 当通配符时
+    搜「100%」会把所有含 100 的都列出来，看起来像「精确匹配坏了」。
+    """
+    import sqlite3
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("1", "k1", "命中 100%", "100% off"),
+        ("2", "k2", "100 items", "100 things"),
+        ("3", "k3", "player_name", "player_name"),
+        ("4", "k4", "playerXname", "playerXname"),
+    ])
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+    studio.cb_lang_col.set(L.t("label_all"))
+
+    studio.var_lang.set("100%")
+    studio._do_lang_search()
+    assert [r[0] for r in studio._lang_rows] == ["1"], "100% 只该命中带百分号那条"
+
+    studio.var_lang.set("100")
+    studio._do_lang_search()
+    assert sorted(r[0] for r in studio._lang_rows) == ["1", "2"]
+
+    studio.var_lang.set("player_name")
+    studio._do_lang_search()
+    assert [r[0] for r in studio._lang_rows] == ["3"]
+    root.update()
+
+
 def test_crash_log_rotates_when_large(tmp_path):
     """崩溃日志超过 1MB 要轮转，不能无限增长。"""
     import lqa_studio as L

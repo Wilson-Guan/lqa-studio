@@ -4,7 +4,7 @@ import os
 import sqlite3
 import time
 
-from utils import HERE
+from utils import HERE, like_literal
 
 DB_PATH = os.path.join(HERE, "history.db")
 
@@ -230,8 +230,9 @@ def _read(fn, default, attempts=3):
 
 def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
            offset=0):
-    like = "%" + (query or "") + "%"
-    conds = ["(name LIKE ? OR text LIKE ?)"]
+    # 关键词里的 % 和 _ 要当字面字符（LQA 文案里 %s、player_name 很常见）
+    like = like_literal(query)
+    conds = ["(name LIKE ? ESCAPE '!' OR text LIKE ? ESCAPE '!')"]
     args = [like, like]
     if kind:
         conds.append("kind=?")
@@ -253,8 +254,8 @@ def search(query, limit=100, kind=None, date_from=None, date_to=None, order="cre
 
 def count_matches(query, kind=None, date_from=None, date_to=None):
     """当前条件下总共有多少条（用来区分「只显示了前 N 条」）。"""
-    like = "%" + (query or "") + "%"
-    conds = ["(name LIKE ? OR text LIKE ?)"]
+    like = like_literal(query)
+    conds = ["(name LIKE ? ESCAPE '!' OR text LIKE ? ESCAPE '!')"]
     args = [like, like]
     if kind:
         conds.append("kind=?")
