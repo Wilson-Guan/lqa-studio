@@ -102,6 +102,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（2026-12-05 13:10）
+- 主题：修 v1.8.227 的 CI 失败。新用例为验证「没写脏真实设置」，直接 `open()` 仓库里的 `settings.json`——而 CI 是干净检出、根本没有这个文件，于是 `FileNotFoundError`。功能没问题，是断言没考虑文件不存在的情形。
+- 改法：文件存在才读内容比对；不存在本身就说明用例没往那儿写。
+- 验证：本机该用例通过；`test_utils` 全量不受影响。版本 1.8.228。
+
 ## 最近一次升级（2026-12-05 12:20）
 - 主题：测试会把真实的 `settings.json` 写脏。`tests/conftest.py` 早就隔离了 `history.db` 与术语缓存，唯独漏了 `utils.SETTINGS_PATH`——任何用例里调用 `save_settings()` 都会直接覆盖主人的主题、路径、语言包。本机实测后果：`langpack_db` 被写成 `%TEMP%\pytest-of-…` 里的三行测试库，自检里显示「语言包条目 3 条」，普通使用时语言包页几乎查不到东西。
 - 改法：conftest 增加 `SETTINGS_PATH` / `SECRETS_PATH` 重定向到每个用例的 tmp 目录（注释写明这次事故）；新增用例断言「用例里的 save_settings 不会落到仓库里的 settings.json」。另把被写脏的 `langpack_db` 恢复为空（原值已备份为 `settings.json.bak-<时间戳>`，等主人在设置页重新选一次语言包库）。

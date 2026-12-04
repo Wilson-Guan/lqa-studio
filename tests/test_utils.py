@@ -897,5 +897,6 @@ def test_settings_writes_stay_inside_tmp():
     st = dict(utils.default_settings())
     st["langpack_db"] = "D:/should-not-leak.db"
     assert utils.save_settings(st) is True
-    with open(real, encoding="utf-8") as fh:
-        assert "should-not-leak" not in fh.read(), "真实设置被用例写脏了"
+    if os.path.exists(real):      # CI 的干净检出里没有这个文件，那就已经说明没写进去
+        with open(real, encoding="utf-8") as fh:
+            assert "should-not-leak" not in fh.read(), "真实设置被用例写脏了"
