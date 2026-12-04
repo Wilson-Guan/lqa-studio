@@ -545,3 +545,24 @@ def test_prune_backs_up_before_deleting(db, tmp_path):
 
     # 显式关掉备份也不行留残留
     assert index.prune(0, backup=False) >= 0
+
+
+def test_trim_backups_keeps_newest(tmp_path, monkeypatch):
+    """备份只留最近几份：不然每次清理都攒一份，库本身没多大、备份反占盘。"""
+    import os
+
+    db = tmp_path / "history.db"
+    db.write_bytes(b"x")
+    monkeypatch.setattr(index, "DB_PATH", str(db))
+    for stamp in ("20260101_010101", "20260102_010101", "20260103_010101",
+                  "20260104_010101", "20260105_010101"):
+        (tmp_path / ("history.db.bak-" + stamp)).write_bytes(b"y")
+
+    removed = index.trim_backups(keep=3)
+    assert removed == ["history.db.bak-20260101_010101", "history.db.bak-20260102_010101"]
+    left = sorted(f for f in os.listdir(str(tmp_path)) if f.startswith("history.db.bak-"))
+    assert len(left) == 3
+    assert left[-1] == "history.db.bak-20260105_010101", "最新那份必须留着"
+
+    # 没有备份 / 目录不可读也不能抛
+    assert index.trim_backups(keep=3) == []

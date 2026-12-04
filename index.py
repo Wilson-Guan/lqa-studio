@@ -322,6 +322,28 @@ def count_missing(paths=None):
 
 
 LAST_PRUNE_BACKUP = ""
+BACKUP_KEEP = 3          # 只留最近几份 history.db.bak-*，否则备份本身也会把盘塞满
+
+
+def trim_backups(keep=BACKUP_KEEP):
+    """只留最近 keep 份 `history.db.bak-*`，删掉更早的。返回删掉的文件名列表。
+
+    每次清理都整库备份一份，备份文件名带时间戳、按字典序即时间序，所以
+    排序后从尾部留 keep 份即可。
+    """
+    try:
+        d = os.path.dirname(os.path.abspath(DB_PATH)) or "."
+        prefix = os.path.basename(DB_PATH) + ".bak-"
+        baks = sorted(f for f in os.listdir(d) if f.startswith(prefix))
+        doomed = baks[:-keep] if keep > 0 else baks
+        for f in doomed:
+            try:
+                os.remove(os.path.join(d, f))
+            except Exception:
+                pass
+        return doomed
+    except Exception:
+        return []
 
 
 def prune(days, dry_run=False, backup=True):
@@ -354,6 +376,7 @@ def prune(days, dry_run=False, backup=True):
                     try:
                         shutil.copyfile(DB_PATH, bak)
                         LAST_PRUNE_BACKUP = bak
+                        trim_backups()
                     except Exception:
                         pass
                 con.execute("DELETE FROM items WHERE created < ?", (cutoff,))
