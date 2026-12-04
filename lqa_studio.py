@@ -813,28 +813,27 @@ class Studio:
         abtn.pack(side="bottom", fill="x", pady=(8, 0))
         Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
         Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
-        mid.pack(fill="x", pady=(4, 0))
-        ttk.Separator(left.inner, orient="horizontal").pack(fill="x", pady=(8, 6))
-        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_caption)).pack(anchor="w")
-        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                                     highlightthickness=0, selectbackground=T.accent,
-                                     selectforeground=T.on_accent, font=(T.f_ui, T.fs_label), height=1,
-                                     activestyle="none")
-        self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
-        self.audio_list.bind("<Button-3>", self._audio_menu)
+        # 底部先按 bottom 钉住（搜索框 / 「最近录音」标题 / 分隔线），列表最后
+        # 用余下高度填满；反过来 pack 时列表会把高度抢光，最小窗口里电平条、
+        # 波形和状态行会被挤出卡片。
         self.var_audio_q = tk.StringVar()
-        self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
         q_entry = tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
                            insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                            highlightthickness=1, highlightbackground=T.border)
         q_entry.pack(side="bottom", fill="x", pady=(4, 6), ipady=3)
-        lb_recent = tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
-                             font=(T.f_ui, T.fs_caption))
-        lb_recent.pack(side="bottom", anchor="w")
-        sep = ttk.Separator(left.inner, orient="horizontal")
-        sep.pack(side="bottom", fill="x", pady=(14, 8))
-        mid.pack(expand=True)
+        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption)).pack(side="bottom", anchor="w")
+        ttk.Separator(left.inner, orient="horizontal").pack(side="bottom", fill="x", pady=(14, 8))
+
+        self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+                                     highlightthickness=0, selectbackground=T.accent,
+                                     selectforeground=T.on_accent, font=(T.f_ui, T.fs_label),
+                                     height=1, activestyle="none")
+        self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        self.audio_list.bind("<Button-3>", self._audio_menu)
+        self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
+        mid.pack(fill="x", pady=(4, 0))
+        self.audio_list.pack(fill="both", expand=True, pady=(4, 0))
 
         def fit_audio_list(_e=None):
             """按剩余高度决定「最近录音」列表显示几行（3–7 行）。
