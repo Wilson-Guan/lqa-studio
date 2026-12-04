@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """loopback 音频采集（录音后端）：Windows 用 WASAPI loopback，Mac 用 BlackHole 等虚拟声卡。"""
+import os
 import sys
 import threading
 import time
@@ -7,13 +8,19 @@ import wave
 
 import numpy as np
 
-from utils import SR
+from utils import SR, disk_free
 
 IS_MAC = sys.platform == "darwin"
 
+# 采集时磁盘剩余低于这个值就收手（每分钟约 11MB，留够收尾与转写产物的余量）
+DISK_FLOOR_BYTES = 200 * 1024 * 1024
+# 磁盘剩余不足时发给界面的标记：文案由界面按当前语言渲染
+DISK_FULL = "disk_full"
+
 
 class AudioCapture:
-    def __init__(self, on_level, on_tick, on_error=None):
+    def __init__(self, on_level, on_tick, on_error=None,
+                 min_free_bytes=DISK_FLOOR_BYTES, disk_check_every=5.0):
         self.on_level, self.on_tick = on_level, on_tick
         self.on_error = on_error
         self.stop_evt = threading.Event()
@@ -23,6 +30,40 @@ class AudioCapture:
         self.device_name = ""
         self.error = ""
         self.frames = 0        # 已采集的帧数；长时间为 0 说明端点没出声
+        self.min_free_bytes = min_free_bytes
+        self.disk_check_every = disk_check_every
+        self.error_kind = ""   # 中途停下来的原因（disk / 设备异常）
+        self._wav = None
+        self._wav_lock = threading.Lock()
+
+    def _write(self, payload):
+        """边录边写盘：长录音不能全塞内存。
+
+        以前把所有分片攒进 list、停止时再一次性写 wav：2 小时 48kHz 立体声
+        就是约 2.7GB，加上 concatenate 的副本与 int16 转换会撞上 3–4GB
+        内存，表现为录到后半程直接 MemoryError / 系统卡死，录音还没了。
+        """
+        with self._wav_lock:
+            if self._wav is None:
+                return
+            self._wav.writeframes(payload)
+
+    def _open_wav(self):
+        with self._wav_lock:
+            self._wav = wave.open(self.path, "wb")
+            self._wav.setnchannels(2)
+            self._wav.setsampwidth(2)
+            self._wav.setframerate(SR)
+
+    def _close_wav(self):
+        # 与 _write 互斥：停止时的 join 超时后线程可能还在写
+        with self._wav_lock:
+            w, self._wav = self._wav, None
+        if w is not None:
+            try:
+                w.close()
+            except Exception:
+                pass
 
     def _fail(self, msg, notify=True):
         self.error = msg
@@ -75,11 +116,18 @@ class AudioCapture:
             self._fail(str(e) or e.__class__.__name__, notify=False)
             return None
 
+        self.error_kind = ""
+        try:
+            self._open_wav()
+        except Exception as e:
+            self._fail(str(e) or e.__class__.__name__, notify=False)
+            self.capturing = False
+            return None
         self.stop_evt.clear()
         self.capturing = True
 
         def run():
-            chunks, t0 = [], time.time()
+            t0 = time.time()
             err = ""
             # WASAPI 在本线程里需要 COM：不初始化会偶发
             # "Error 0x800401f0 (CO_E_NOTINITIALIZED)"
@@ -88,29 +136,38 @@ class AudioCapture:
                 pythoncom.CoInitialize()
             except Exception:
                 pass
+            last_disk = t0
             try:
                 with mic.recorder(samplerate=SR, channels=2) as rec:
                     while not self.stop_evt.is_set():
                         d = rec.record(numframes=4800)
-                        chunks.append(d)
+                        if d is None or len(d) == 0:
+                            continue
+                        pcm = (np.clip(d, -1, 1) * 32767).astype("<i2")
+                        self._write(pcm.tobytes())
                         self.frames += len(d)
                         self.on_level(float(np.abs(d).max()))
                         self.on_tick(time.time() - t0)
+                        now = time.time()
+                        if now - last_disk >= self.disk_check_every:
+                            # 录音是一直往盘上写的：写满之前收手，已录部分才是完整的
+                            last_disk = now
+                            free = disk_free(os.path.dirname(self.path) or ".")
+                            if free is not None and free < self.min_free_bytes:
+                                err = DISK_FULL
+                                self.stop_evt.set()
             except Exception as e:
-                # 设备被拔掉/被独占时会走到这里：已录到的先落盘，再告诉界面
+                # 设备被拔掉/被独占时会走到这里：已录到的已经在盘上，再告诉界面
                 err = str(e) or e.__class__.__name__
-            data = np.concatenate(chunks) if chunks else np.zeros((0, 2), "float32")
-            pcm = (np.clip(data, -1, 1) * 32767).astype("<i2")
-            try:
-                with wave.open(self.path, "wb") as w:
-                    w.setnchannels(2)
-                    w.setsampwidth(2)
-                    w.setframerate(SR)
-                    w.writeframes(pcm.tobytes())
-            except Exception as e:
-                err = err or str(e)
-            if err:
-                self._fail(err)
+            finally:
+                close_err = ""
+                try:
+                    self._close_wav()
+                except Exception as e:
+                    close_err = str(e) or e.__class__.__name__
+            if err or close_err:
+                self.error_kind = "disk" if err == DISK_FULL else "device"
+                self._fail(err or close_err)
             else:
                 self.capturing = False
 
@@ -122,3 +179,6 @@ class AudioCapture:
         self.stop_evt.set()
         if self.thread:
             self.thread.join(timeout=timeout)
+        # join 超时（端点卡在 record 里）也别把未关闭的文件留在盘上：
+        # _write 会看到 _wav 为 None 而跳过，收尾照常
+        self._close_wav()

@@ -50,7 +50,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
                      Card, Toast, ScrollArea)
 
 
-from audio import AudioCapture
+from audio import AudioCapture, DISK_FULL
 from i18n import t, tr, set_lang
 from osutil import IS_MAC
 import index as history
@@ -64,6 +64,10 @@ SECRET_KEYS = ("feishu_token", "llm_api_key", "hf_token")
 VID_MIN_FREE = 3 * GB
 VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
+
+# 录音是边录边写盘：1 小时 48kHz 立体声约 690MB
+AUDIO_DISK_MIN = 400 * 1024 * 1024      # 低于它直接拒录
+AUDIO_DISK_WARN = 3 * 1024 * 1024 * 1024  # 低于它提示但不拦
 
 # 界面缩放档位（设置里存 "auto" / "1.0" / "1.25" / "1.5"）
 # 标签要跟界面语言走：以前英文界面里这一项仍显示中文「自动（跟随系统）」
@@ -3865,11 +3869,13 @@ class Studio:
         elif kind == "hotkey":
             self._on_hotkey(val)
         elif kind == "audio_err":
-            # 录制中途出错（设备被拔/被独占）：已录部分已落盘，交给转写流水线
+            # 录制中途出错（设备被拔/被独占/磁盘写满）：已录部分已落盘，交给转写流水线
+            # 磁盘那条别把 "disk_full" 直接摆给用户看
+            shown = t("msg_audio_disk_stop") if val == DISK_FULL else val
             self._draw_rec_button(False)
-            self.lb_adev.configure(text=t("msg_audio_interrupted") % val)
+            self.lb_adev.configure(text=t("msg_audio_interrupted") % shown)
             self.status(t("status_rec_failed"))
-            self.toast.show(t("msg_audio_interrupted") % val, "err")
+            self.toast.show(t("msg_audio_interrupted") % shown, "err")
             path = getattr(self, "cap_path", None)
             if path and os.path.exists(path) and os.path.getsize(path) > 1024:
                 # 已录到的部分还有内容，才值得走一遍切段+转写
@@ -5414,6 +5420,16 @@ class Studio:
             return
         if self.cap and self.cap.capturing:
             return
+        # 录音是边录边写盘的：先看一眼剩余空间。1 小时 48kHz 立体声约 690MB，
+        # 写满了才发现就晚了（录到一半停、还占着盘）
+        free = disk_free(self.out_audio)
+        if free is not None:
+            if free < AUDIO_DISK_MIN:
+                self.toast.show(t("msg_audio_disk_full") % human_size(free), "err")
+                self.status(t("status_rec_failed"))
+                return
+            if free < AUDIO_DISK_WARN:
+                self.toast.show(t("msg_audio_disk_low") % human_size(free), "warn")
         self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                 lambda t: self.q.put(("atime", t)),
                                 lambda m: self.q.put(("audio_err", m)))
@@ -5499,6 +5515,36 @@ class Studio:
         finally:
             self._audio_pipeline(path, auto_copy, auto_open)
 
+    @staticmethod
+    def _mono_chunk(raw, ch):
+        """一段原始 int16 PCM → 单声道 float（-1..1）。"""
+        a = np.frombuffer(raw, dtype="<i2")
+        usable = (len(a) // ch) * ch if ch > 0 else 0
+        if usable <= 0:
+            return np.zeros(0, "float32")
+        return a[:usable].reshape(-1, ch).mean(axis=1) / 32768.0
+
+    def _cut_audio(self, src_path, dst_path, start_sec, end_sec, ch):
+        """按秒区间把 src 的 [start, end) 写成单声道 wav，按块拷，不整段入内存。"""
+        with wave.open(src_path) as src, wave.open(dst_path, "wb") as o:
+            rate = src.getframerate() or SR
+            o.setnchannels(1)
+            o.setsampwidth(2)
+            o.setframerate(rate)
+            src.setpos(min(int(start_sec * rate), src.getnframes()))
+            remaining = max(0, int(end_sec * rate) - int(start_sec * rate))
+            step = max(int(rate), 1)
+            while remaining > 0:
+                raw = src.readframes(min(step, remaining))
+                if not raw:
+                    break
+                mono = self._mono_chunk(raw, ch)
+                if len(mono):
+                    pcm = (np.clip(mono, -1, 1) * 32767).astype("<i2")
+                    o.writeframes(pcm.tobytes())
+                remaining -= len(raw) // (2 * ch)
+        return dst_path
+
     def _audio_pipeline(self, path, auto_copy=False, auto_open=False):
         try:
             w = wave.open(path)
@@ -5506,11 +5552,24 @@ class Studio:
             rate = w.getframerate() or SR
             nf = w.getnframes()
             self.q.put(("log_a", tr("采样率 %dHz · %d 声道 · %.1fs") % (rate, ch, nf / rate)))
-            data = np.frombuffer(w.readframes(nf), dtype="<i2").reshape(-1, ch)
-            mono = data.mean(axis=1) / 32768.0
-            secs = int(len(mono) / SR)
-            rms = [float(np.sqrt((mono[i * SR:(i + 1) * SR] ** 2).mean())) for i in range(secs)]
-            pk = [float(np.abs(mono[i * SR:(i + 1) * SR]).max()) for i in range(secs)]
+            rms, pk = [], []
+            peak = 0.0
+            try:
+                # 按秒读：2 小时录音整段读进内存要 1.3GB，读一次就翻一倍，
+                # 长会话正好撞在内存最紧的时候。
+                while True:
+                    raw = w.readframes(rate)
+                    if not raw:
+                        break
+                    a = self._mono_chunk(raw, ch)
+                    if not len(a):
+                        break
+                    rms.append(float(np.sqrt((a ** 2).mean())))
+                    pk.append(float(np.abs(a).max()))
+                    peak = max(peak, pk[-1])
+            finally:
+                w.close()
+            secs = len(rms)
             cut = path
             if rms:
                 floor = float(np.percentile(rms, 25))
@@ -5525,14 +5584,9 @@ class Studio:
                     b = secs - 1 - loud[::-1].index(True)
                     a, b = max(0, a - 1), min(secs, b + 2)
                     cut = path.replace(".wav", "_seg.wav")
-                    seg = (np.clip(mono[a * SR:b * SR], -1, 1) * 32767).astype("<i2")
-                    with wave.open(cut, "wb") as o:
-                        o.setnchannels(1)
-                        o.setsampwidth(2)
-                        o.setframerate(SR)
-                        o.writeframes(seg.tobytes())
+                    self._cut_audio(path, cut, a, b, ch)
                     self.q.put(("log_a", tr("切出语音段 %d–%ds") % (a, b)))
-                elif frac <= 0.05 and (not len(mono) or float(np.abs(mono).max()) < 0.05):
+                elif frac <= 0.05 and peak < 0.05:
                     self.q.put(("log_a", tr("几乎全程静音：设备不对或当时没声音")))
                     self.q.put(("toast", (tr("没有检测到声音"), "warn")))
                     return

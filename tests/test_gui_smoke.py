@@ -3655,3 +3655,125 @@ def test_lang_page_fits_min_window_without_squeeze(studio_app):
     assert not sc.scrollable(), (
         "语言包页在最小窗口就出现滚动条：内容 %.0f > 视口 %.0f" % (
             sc.inner.winfo_reqheight(), sc.canvas.winfo_height()))
+
+
+def _write_test_wav(path, segments, rate=48000):
+    """按 [(秒数, 幅度)] 拼一段双声道 wav（幅度 0 = 静音）。"""
+    import wave as _wave
+    import numpy as _np
+
+    blocks = []
+    for secs, amp in segments:
+        n = int(secs * rate)
+        if amp:
+            t = _np.arange(n) / float(rate)
+            mono = (amp * _np.sin(2 * _np.pi * 440 * t) * 32767).astype("<i2")
+        else:
+            mono = _np.zeros(n, "<i2")
+        blocks.append(_np.repeat(mono, 2).reshape(-1, 2))
+    data = _np.concatenate(blocks) if blocks else _np.zeros((0, 2), "<i2")
+    with _wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(data.tobytes())
+    return str(path)
+
+
+def test_audio_pipeline_reads_long_recording_in_blocks(studio_app, tmp_path, monkeypatch):
+    """长录音按秒读、切段结果正确：2 小时录音整段读进内存要 1.3GB。"""
+    import wave as wave_mod
+    import lqa_studio as L
+
+    studio, root = studio_app
+    path = _write_test_wav(tmp_path / "long.wav",
+                           [(2, 0.0), (3, 0.3), (2, 0.0)])
+
+    calls = []
+    monkeypatch.setattr(studio, "_transcribe",
+                        lambda p, box, **k: calls.append(p))
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: None)
+
+    real_open = wave_mod.open
+    reads = []
+
+    class _Tracked:
+        def __init__(self, w):
+            self._w = w
+
+        def __enter__(self):
+            self._w.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._w.__exit__(*exc)
+
+        def __getattr__(self, name):
+            return getattr(self._w, name)
+
+        def readframes(self, n):
+            reads.append(n)
+            return self._w.readframes(n)
+
+    monkeypatch.setattr(wave_mod, "open", lambda *a, **k: _Tracked(real_open(*a, **k)))
+    studio._audio_pipeline(path)
+
+    cut = str(path).replace(".wav", "_seg.wav")
+    assert calls == [cut], "应该用切出来的片段转写：%r" % (calls,)
+    with wave_mod.open(cut) as w:
+        assert w.getnchannels() == 1, "切段产物是单声道"
+        secs = w.getnframes() / float(w.getframerate())
+    assert 4.5 <= secs <= 6.0, "切段区间不对：%.2fs" % secs
+    assert reads and max(reads) <= 48000, "读盘要按秒分块，不能整段读：%r" % (max(reads),)
+
+
+def test_audio_pipeline_reports_full_silence(studio_app, tmp_path, monkeypatch):
+    """全程静音就别送去转写：白跑一遍模型还多一条空历史。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    path = _write_test_wav(tmp_path / "silent.wav", [(3, 0.0)])
+    calls = []
+    monkeypatch.setattr(studio, "_transcribe", lambda p, box, **k: calls.append(p))
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: calls.append("hist"))
+    studio._audio_pipeline(path)
+    assert not calls, "全程静音不该转写、也不该登记历史"
+
+
+def test_start_audio_refuses_when_disk_is_nearly_full(studio_app, monkeypatch):
+    """磁盘放不下就别开始录：录到一半写满，1 小时的会也回不来。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show",
+                        lambda text, kind="ok": shown.append((text, kind)))
+    monkeypatch.setattr(L, "disk_free", lambda p: 120 * 1024 * 1024)
+    studio.cap = None
+    studio.start_audio()
+    root.update()
+    assert studio.cap is None, "磁盘不够时不该开始录音"
+    assert shown and shown[-1][1] == "err", shown
+
+    # 余量偏低但够录：只提示，不拦
+    shown.clear()
+    monkeypatch.setattr(L, "disk_free", lambda p: 1024 * 1024 * 1024)
+    started = []
+    monkeypatch.setattr(L, "AudioCapture",
+                        lambda *a, **k: started.append(1) or _NoCap())
+    studio.start_audio()
+    root.update()
+    assert started, "余量偏低时应该允许录音"
+    assert any(kind == "warn" for _text, kind in shown), shown
+
+
+class _NoCap:
+    """只用于确认走到「开始采集」这一步的假采集器。"""
+    capturing = False
+    error = ""
+
+    def start(self, path, speaker_name=None):
+        return ""
+
+    def stop(self, timeout=0):
+        return None
