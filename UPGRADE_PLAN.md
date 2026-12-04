@@ -101,6 +101,11 @@
 ## 运行状态（2026-12-03 09:40）
 无限开发任务已恢复（`*/10 * * * *`，Asia/Shanghai，无截止）。下面按时间倒序记最近的升级。
 
+## 最近一次升级（美学分线 8：About 页信息层级，v1.8.179）
+- 主题：About 页原来是一串等宽度的标签+说明，依赖版本和快捷键挤成散列，找不到重点。
+- 改法：功能说明改「左侧彩色模块名 + 右侧说明」两列；依赖版本改三列卡片；快捷入口与许可证分组；快捷键统一成键帽标签列（F1 F2 F3 F4 这类合并成一枚）。
+- 验证：分线实拍四语 × 深浅 × Pro/Lite；本机核 1000×700 下 About 页 req 1889（在滚动区里，正常滚动）、零控件被压扁；页面构造/切页/重建/主题切换 5 例 + i18n 10 例全绿。全量由自主循环下一轮覆盖。
+
 ## 最近一次升级（语录体检缺 ffmpeg 给一句人话，v1.8.178）
 - 问题：`语录体检.py` 直接 `subprocess.run([FFMPEG, ...])`，机器上没装 ffmpeg 时抛的是 `FileNotFoundError` 一屏 traceback；端到端用例也没有 ffmpeg 就整条失败。
 - 改法：解码处捕获 `FileNotFoundError` 给「请先安装并加入 PATH」、其它异常给「ffmpeg 解码失败：路径（原因）」；`test_quote_check_dry_run_needs_no_model` 在 `shutil.which("ffmpeg")` 为空时 skip（CI test job 不保证装 ffmpeg）。
