@@ -138,6 +138,8 @@ def main():
     ap.add_argument("--min-gap", type=float, default=0.60)
     ap.add_argument("--out", default=None)
     ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="只打印会切出多少段/有多少候选台词，不加载模型、不写报告")
     try:
         from utils import APP_VER as _ver
     except Exception:
@@ -164,6 +166,16 @@ def main():
     if not segs:
         print("没切出任何语音段：确认录音不是全程静音（或调大 --min-gap 之前的阈值）")
         return 2
+
+    if args.dry_run:
+        # 先看切段/候选是否合理，避免跑了十分钟模型才发现 --min-gap 切错
+        print("切段预览（前 20 段）：")
+        for k, (s0, e0) in enumerate(segs[:20], 1):
+            print("  [%2d] %6.2f-%6.2f  %.2fs" % (k, s0, e0, e0 - s0))
+        if len(segs) > 20:
+            print("  …… 其余 %d 段省略" % (len(segs) - 20))
+        print("dry-run：未加载模型、未写报告")
+        return 0
 
     from faster_whisper import WhisperModel
     model = WhisperModel(args.model, device="cpu", compute_type="int8")

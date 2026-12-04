@@ -259,3 +259,43 @@ def test_standalone_clis_report_version_and_config(tmp_path):
         assert mod.main() == 2
     finally:
         sys.argv = old_argv
+
+
+def test_quote_check_dry_run_needs_no_model(tmp_path):
+    """`--dry-run` 只报切段与候选数：不加载模型、不写报告。"""
+    import os
+    import subprocess
+    import sys
+    import wave
+
+    import numpy as np
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # 造两段「说话」（440Hz 音调 + 静音间隔），保证能切出语音段
+    sr = 16000
+    audio = np.zeros(int(sr * 2.6), dtype="float32")
+    t = np.arange(int(sr * 0.4)) / sr
+    tone = (0.3 * np.sin(2 * np.pi * 440 * t)).astype("float32")
+    audio[int(sr * 0.5):int(sr * 0.5) + len(tone)] = tone
+    audio[int(sr * 1.7):int(sr * 1.7) + len(tone)] = tone
+    wav = str(tmp_path / "speech.wav")
+    with wave.open(wav, "wb") as fh:
+        fh.setnchannels(1)
+        fh.setsampwidth(2)
+        fh.setframerate(sr)
+        fh.writeframes((audio * 32767).astype("<i2").tobytes())
+
+    db = str(tmp_path / "lp.db")
+    import sqlite3
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, zh text, en text, key text)")
+    con.execute("insert into lp values ('19551501_01','你好','Hello','k')")
+    con.commit()
+    con.close()
+
+    out = subprocess.run([sys.executable, os.path.join(root, "语录体检.py"), wav,
+                          "--prefix", "19551501", "--db", db, "--dry-run"],
+                         cwd=root, capture_output=True, text=True, timeout=180)
+    assert out.returncode == 0, out.stderr[-400:]
+    assert "dry-run" in out.stdout
+    assert not os.path.exists(str(wav).replace(".wav", "_体检.csv"))
