@@ -385,6 +385,7 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
         check = json.loads(z.read("selfcheck.json").decode("utf-8"))
     assert check["items"], "selfcheck.json 至少要有一项"
     assert all(it["level"] in ("ok", "warn", "missing") for it in check["items"])
+    assert "db_size=" in meta and "db_last_error=" in meta
     assert "selfcheck_missing=%d" % len(check["missing"]) in meta
     assert "selfcheck_warnings=%d" % len(check["warnings"]) in meta
 
