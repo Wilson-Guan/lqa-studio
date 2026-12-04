@@ -162,3 +162,57 @@ def test_capture_device_error_keeps_recorded_part(fake_soundcard, tmp_path, monk
     assert errors, "界面要收到一条错误"
     with wave.open(path) as w:
         assert w.getnframes() > 0
+
+
+def test_wav_sink_patches_header_while_recording(tmp_path):
+    """录到一半也要是一个「能读、长度对」的 wav：崩溃后录音不至于全丢。
+
+    旧实现（wave.Wave_write）只在 close() 补长度：进程被强杀后文件里全是
+    数据、头上写着 0 帧，播放器和 wave.open 都当它空文件。
+    """
+    path = str(tmp_path / "live.wav")
+    sink = _capture_sink(path)
+    payload = np.full((4800, 2), 0.25, dtype="float32")
+    pcm = (np.clip(payload, -1, 1) * 32767).astype("<i2").tobytes()
+    try:
+        for _ in range(5):
+            sink.write(pcm)
+            time.sleep(0.06)          # patch_every=0.02 → 每次写都会回写长度
+        # 不 close，直接按「崩溃后」的样子去读
+        with wave.open(path) as w:
+            assert w.getnchannels() == 2
+            assert w.getframerate() == audio.SR
+            assert w.getnframes() == sink.frames == 5 * 4800, (
+                "录制中文件头没更新，崩溃后这 1 秒录音就读不出来了")
+            data = w.readframes(w.getnframes())
+            assert len(data) == 5 * 4800 * 2 * 2
+    finally:
+        sink.close()
+    with wave.open(path) as w:
+        assert w.getnframes() == 5 * 4800, "close 之后长度要收尾一致"
+
+
+def _capture_sink(path):
+    return audio.WavSink(path, rate=audio.SR, channels=2, patch_every=0.02)
+
+
+def test_capture_partial_file_readable_after_hard_stop(fake_soundcard, tmp_path):
+    """模拟进程被强杀：不调用 stop()，文件也必须已经能读。"""
+    path = str(tmp_path / "crash.wav")
+    cap = audio.AudioCapture(lambda v: None, lambda t: None, None, patch_every=0.02)
+    cap.start(path, speaker_name="Fake Speaker")
+    try:
+        assert _wait(lambda: cap.frames >= 4800 * 2, timeout=5)
+
+        def readable_frames():
+            try:
+                with wave.open(path) as w:
+                    return w.getnframes()
+            except Exception:
+                return 0
+
+        # 回写按 patch_every 计（真实 15 秒一次），这里 0.02 秒一次
+        assert _wait(lambda: readable_frames() > 0, timeout=3),             "录制中的文件头没写长度，崩溃后读不出帧数"
+        assert readable_frames() <= cap.frames
+    finally:
+        cap.stop()      # 测试收尾，别留线程

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """loopback 音频采集（录音后端）：Windows 用 WASAPI loopback，Mac 用 BlackHole 等虚拟声卡。"""
 import os
+import struct
 import sys
 import threading
 import time
-import wave
 
 import numpy as np
 
@@ -18,9 +18,89 @@ DISK_FLOOR_BYTES = 200 * 1024 * 1024
 DISK_FULL = "disk_full"
 
 
+class WavSink:
+    """自己写 WAV 头，好在录到一半时回写长度。
+
+    `wave.Wave_write` 只在 `close()` 里补 RIFF/data 长度：进程被强杀、蓝屏、
+    或系统直接回收内存之后，文件里躺着一整场会议的数据、头上却写着 0 帧，
+    播放器和我们自己的 `wave.open()` 都会把它当空文件——录音等于没有。
+    这里每 `patch_every` 秒回写一次长度，崩了最多丢最后十几秒。
+    """
+
+    HEADER_BYTES = 44
+
+    def __init__(self, path, rate=SR, channels=2, sampwidth=2, patch_every=15.0):
+        self.path = path
+        self.rate = int(rate)
+        self.channels = int(channels)
+        self.sampwidth = int(sampwidth)
+        self.patch_every = float(patch_every)
+        self.frames = 0
+        self.closed = False
+        self._last_patch = 0.0
+        self._fh = open(path, "wb")
+        try:
+            self._write_header(0)
+            self._fh.flush()
+            self._last_patch = time.time()
+        except Exception:
+            try:
+                self._fh.close()
+            finally:
+                self._fh = None
+            raise
+
+    # ---- 内部：44 字节标准 PCM 头 ----
+    def _header(self, frames):
+        block_align = self.channels * self.sampwidth
+        data_bytes = int(frames) * block_align
+        fmt = struct.pack("<HHIIHH", 1, self.channels, self.rate,
+                          self.rate * block_align, block_align, 8 * self.sampwidth)
+        return (b"RIFF" + struct.pack("<I", 36 + data_bytes) + b"WAVE"
+                + b"fmt " + struct.pack("<I", 16) + fmt
+                + b"data" + struct.pack("<I", data_bytes))
+
+    def _write_header(self, frames):
+        self._fh.seek(0)
+        self._fh.write(self._header(frames))
+        self._fh.seek(0, os.SEEK_END)
+
+    def write(self, payload):
+        """追加 PCM 数据；到时间就把长度回写一次（崩溃时文件仍是可播的）。"""
+        if self.closed or self._fh is None:
+            return
+        self._fh.write(payload)
+        self.frames += len(payload) // (self.channels * self.sampwidth)
+        if time.time() - self._last_patch >= self.patch_every:
+            self.patch()
+
+    def patch(self):
+        """把当前长度写回头里（不关闭文件）。"""
+        if self.closed or self._fh is None:
+            return
+        self._write_header(self.frames)
+        self._fh.flush()
+        self._last_patch = time.time()
+
+    def close(self):
+        if self.closed:
+            return
+        try:
+            self.patch()
+        finally:
+            self.closed = True
+            fh, self._fh = self._fh, None
+            if fh is not None:
+                try:
+                    fh.close()
+                except Exception:
+                    pass
+
+
 class AudioCapture:
     def __init__(self, on_level, on_tick, on_error=None,
-                 min_free_bytes=DISK_FLOOR_BYTES, disk_check_every=5.0):
+                 min_free_bytes=DISK_FLOOR_BYTES, disk_check_every=5.0,
+                 patch_every=15.0):
         self.on_level, self.on_tick = on_level, on_tick
         self.on_error = on_error
         self.stop_evt = threading.Event()
@@ -33,7 +113,8 @@ class AudioCapture:
         self.min_free_bytes = min_free_bytes
         self.disk_check_every = disk_check_every
         self.error_kind = ""   # 中途停下来的原因（disk / 设备异常）
-        self._wav = None
+        self.patch_every = patch_every
+        self._sink = None
         self._wav_lock = threading.Lock()
 
     def _write(self, payload):
@@ -44,26 +125,21 @@ class AudioCapture:
         内存，表现为录到后半程直接 MemoryError / 系统卡死，录音还没了。
         """
         with self._wav_lock:
-            if self._wav is None:
+            if self._sink is None:
                 return
-            self._wav.writeframes(payload)
+            self._sink.write(payload)
 
     def _open_wav(self):
         with self._wav_lock:
-            self._wav = wave.open(self.path, "wb")
-            self._wav.setnchannels(2)
-            self._wav.setsampwidth(2)
-            self._wav.setframerate(SR)
+            self._sink = WavSink(self.path, rate=SR, channels=2,
+                                 patch_every=self.patch_every)
 
     def _close_wav(self):
         # 与 _write 互斥：停止时的 join 超时后线程可能还在写
         with self._wav_lock:
-            w, self._wav = self._wav, None
-        if w is not None:
-            try:
-                w.close()
-            except Exception:
-                pass
+            sink, self._sink = self._sink, None
+        if sink is not None:
+            sink.close()
 
     def _fail(self, msg, notify=True):
         self.error = msg
