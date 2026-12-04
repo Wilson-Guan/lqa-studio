@@ -121,6 +121,11 @@
 
 **现测（2026-12-05）**：`test_lite_pages_fit_min_window` 在 1000×700 通过（12 秒）；录屏页短屏已改为滚动（见下一条升级记录），等美学线在 768 高真机复测。
 
+## 最近一次升级（2026-12-06 04:20）
+- 主题：「没装 ffmpeg 就跳过」这件事每个用例自己写一遍，已经漏过两次（v1.8.177、v1.8.244 都红在这上面）。漏写的用例在本机能过、到 CI 就失败，排查成本远高于写这一行。
+- 改法：`tests/conftest.py` 注册 `needs_ffmpeg` 标记并在 `pytest_runtest_setup` 里统一跳过；两个语录体检用例改成打标记，删掉各自内联的 `shutil.which` 判断与多余 import。以后写需要 ffmpeg 的用例只加一行 `@pytest.mark.needs_ffmpeg`。
+- 验证：`test_end_to_end` 16 项全过（本机有 ffmpeg，标记不触发；CI 上没有时会跳过而不是失败）。版本 1.8.246。
+
 ## 最近一次升级（2026-12-06 03:50）
 - 主题：修 v1.8.244 的 CI 失败。新加的 `--max-merge` 端到端用例会真的调 ffmpeg 解码合成音频，而 CI 的 test job 没装 ffmpeg——和之前那条语录体检用例一样，忘了加跳过条件。
 - 改法：用例开头 `shutil.which("ffmpeg")` 为空就 `pytest.skip`，与既有做法一致。

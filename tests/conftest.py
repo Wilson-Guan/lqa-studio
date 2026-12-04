@@ -7,8 +7,24 @@ r"""测试隔离：绝不让用例写进仓库里的真实状态文件。
 术语缓存/本地术语同理。这里统一重定向到每个用例自己的临时目录。
 """
 import importlib
+import shutil
 
 import pytest
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "needs_ffmpeg: 用例会真的调 ffmpeg；没装就跳过")
+
+
+def pytest_runtest_setup(item):
+    """没装 ffmpeg 就跳过标了 needs_ffmpeg 的用例。
+
+    以前每个用例自己写一遍 `shutil.which("ffmpeg")` 判断，漏过一次就红一次
+    （v1.8.244 就红在忘了加）。改成标记，写用例时只需 `@pytest.mark.needs_ffmpeg`。
+    """
+    if "needs_ffmpeg" in item.keywords and not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg 未安装（CI test job 不一定装）")
 
 
 @pytest.fixture(autouse=True)
