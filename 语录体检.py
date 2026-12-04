@@ -16,6 +16,8 @@
     无匹配 —— 有声但转写为空 / 整段静音里没有语音。
 - 已知盲区：BGM 没关时信噪比低，短句容易被听成别的词；"某个条目完全没声"仅靠音频
   无法定位到具体条目，需要在报告里按"没匹配上的条目"反推再人工确认。
+- 报告写在录音旁边；那个目录不可写（只读共享盘/权限）时依次退到设置里的输出目录、
+  用户目录，并打印真正写入的位置——不能转写十几分钟后在最后一步崩掉。
 """
 import argparse
 import csv
@@ -104,6 +106,44 @@ def segment(audio, sr=SR, min_seg=0.28, min_gap=0.60, pad=0.10):
         else:
             i += 1
     return segs
+
+
+def writable_path(path):
+    """找一个真能写的位置：原目录 > 设置里的输出目录 > 用户目录 > 临时目录。
+
+    转写十几分钟才写报告，最后一步因为目录只读（共享盘/权限/U 盘拔出）失败
+    等于白跑，所以这里退让而不是抛异常。
+    """
+    def usable(p):
+        d = os.path.dirname(os.path.abspath(p)) or "."
+        try:
+            if not os.path.isdir(d):
+                return False
+            probe = os.path.join(d, ".lqa_write_probe")
+            with open(probe, "w") as fh:
+                fh.write("x")
+            os.remove(probe)
+            return True
+        except Exception:
+            return False
+
+    if usable(path):
+        return path
+    base = os.path.basename(path)
+    cands = []
+    try:
+        import utils
+        root = utils.load_settings().get("out_root") or ""
+        if root:
+            cands.append(os.path.join(root, base))
+    except Exception:
+        pass
+    cands.append(os.path.join(os.path.expanduser("~"), base))
+    cands.append(os.path.join(__import__("tempfile").gettempdir(), base))
+    for c in cands:
+        if usable(c):
+            return c
+    return path          # 都写不了就照原路径试，让异常按原样报出来
 
 
 def load_quotes(prefix, db=None):
@@ -240,7 +280,10 @@ def main():
         if idx not in hit2:
             print("   ", idx, "|", (zh or "")[:20], "|", (en or "")[:52])
 
-    out_path = args.out or (os.path.splitext(args.wav)[0] + "_体检.csv")
+    out_path = writable_path(args.out or (os.path.splitext(args.wav)[0] + "_体检.csv"))
+    if os.path.abspath(out_path) != os.path.abspath(args.out or
+                                                   (os.path.splitext(args.wav)[0] + "_体检.csv")):
+        print("录音所在目录不可写，报告改写到：%s" % out_path)
     with open(out_path, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.DictWriter(fh, fieldnames=["seg", "start", "end", "asr", "best_score",
                                            "best_idx", "best_en", "alt1", "alt2", "verdict"])

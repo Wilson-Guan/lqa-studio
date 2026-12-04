@@ -303,3 +303,23 @@ def test_quote_check_dry_run_needs_no_model(tmp_path):
     assert out.returncode == 0, out.stderr[-400:]
     assert "dry-run" in out.stdout
     assert not os.path.exists(str(wav).replace(".wav", "_体检.csv"))
+
+
+def test_quote_check_report_falls_back_to_writable_dir(tmp_path):
+    """录音目录不可写时报告要退到能写的地方，而不是转写完才崩。"""
+    import importlib.util
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "quotecheck", os.path.join(root, "语录体检.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    good = tmp_path / "ok" / "a_体检.csv"
+    good.parent.mkdir()
+    assert mod.writable_path(str(good)) == str(good)
+
+    # Windows 上不存在的盘符目录必然不可写
+    written = mod.writable_path("Z:/definitely/not/here/a_体检.csv")
+    assert os.path.basename(written) == "a_体检.csv"
+    assert os.path.isdir(os.path.dirname(written))
