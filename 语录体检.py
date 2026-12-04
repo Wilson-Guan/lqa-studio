@@ -154,6 +154,15 @@ def writable_path(path):
     return path          # 都写不了就照原路径试，让异常按原样报出来
 
 
+def verdict_for(score, min_score=0.55, has_text=True):
+    """段/条目判定：「一致」用可调阈值，向下依次是「部分」「存疑」「无匹配」。"""
+    if score >= min_score:
+        return "一致"
+    if score >= max(0.3, min_score * 0.58):
+        return "部分"
+    return "存疑" if has_text else "无匹配"
+
+
 def merge_segments(rows, best_match, max_merge=3):
     """把相邻的语音段拼成「一条语录」，返回条目列表。
 
@@ -238,6 +247,8 @@ def main():
     ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
     ap.add_argument("--dry-run", action="store_true",
                     help="只打印会切出多少段/有多少候选台词，不加载模型、不写报告")
+    ap.add_argument("--min-score", type=float, default=0.55,
+                    help="判定「一致」的相似度阈值（0.3–1.0，默认 0.55；BGM 干净的项目可调高）")
     ap.add_argument("--max-merge", type=int, default=3,
                     help="一条语录最多拼接几段（长句被切成 4 段以上时调大，默认 3）")
     ap.add_argument("--json", action="store_true",
@@ -250,6 +261,10 @@ def main():
     ap.add_argument("--version", action="version",
                     version="LQA Studio quote-check v%s" % _ver)
     args = ap.parse_args()
+
+    if not 0.3 <= args.min_score <= 1.0:
+        print("--min-score 需要在 0.3 到 1.0 之间（默认 0.55）")
+        return 2
 
     db = resolve_db(args.db)
     if not db:
@@ -307,7 +322,7 @@ def main():
         ranked = sorted(((score(n, normalize(en)), idx, en) for idx, _zh, en in quotes),
                         reverse=True)[:3]
         best = ranked[0] if ranked else (0.0, "", "")
-        verdict = ("一致" if best[0] >= 0.55 else ("部分" if best[0] >= 0.3 else ("存疑" if text else "无匹配")))
+        verdict = verdict_for(best[0], args.min_score, bool(text))
         rows.append(dict(seg=k, start=round(s, 2), end=round(e, 2), asr=text,
                          best_score=best[0], best_idx=best[1], best_en=best[2],
                          alt1=(ranked[1][1] if len(ranked) > 1 else ""),
@@ -326,7 +341,7 @@ def main():
 
     print(""); print("===== 条目级 =====")
     for it in items:
-        tag = "一致" if it["score"] >= 0.55 else ("部分" if it["score"] >= 0.32 else "存疑")
+        tag = verdict_for(it["score"], args.min_score)
         print("%-12s %-4s %.2f (%d段) | %s" % (it["idx"] or "-", tag, it["score"], it["k"], it["asr"][:76]))
     hit2 = {it["idx"] for it in items if it["score"] >= 0.32}
     print(""); print("覆盖 %d 条；未覆盖：" % len(hit2))

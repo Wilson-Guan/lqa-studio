@@ -99,3 +99,15 @@ def test_write_csv_falls_back_when_target_is_locked(tmp_path):
     free = tmp_path / "ok.csv"
     assert mod.write_csv(str(free), ["a"], [{"a": 2}]) == str(free)
     assert "2" in free.read_text(encoding="utf-8-sig")
+
+
+def test_verdict_threshold_is_adjustable():
+    """「一致」的阈值可按项目调：默认 0.55，调高后同样的分数会降级。"""
+    mod = _load()
+    assert mod.verdict_for(0.60) == "一致"
+    assert mod.verdict_for(0.60, 0.75) == "部分", "阈值调高后 0.60 不再算一致"
+    assert mod.verdict_for(0.90, 0.75) == "一致"
+    assert mod.verdict_for(0.10, 0.55, has_text=False) == "无匹配"
+    assert mod.verdict_for(0.10, 0.55, has_text=True) == "存疑"
+    # 阈值越高，「部分」的下限也跟着抬，避免出现「部分」比「一致」还难
+    assert mod.verdict_for(0.45, 0.9) == "存疑"

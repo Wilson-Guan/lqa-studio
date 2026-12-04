@@ -567,6 +567,22 @@ def test_cli_print_survives_windowed_stdout():
 
 
 @pytest.mark.needs_ffmpeg
+def test_quote_check_rejects_out_of_range_min_score(tmp_path):
+    """`--min-score` 越界要直接说清楚，不要带着荒谬阈值跑完几分钟。"""
+    import subprocess
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    out = subprocess.run([sys.executable, os.path.join(root, "语录体检.py"), "x.wav",
+                          "--prefix", "1", "--min-score", "2"],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=120, env=env)
+    assert out.returncode == 2
+    assert "0.3" in out.stdout and "1.0" in out.stdout
+
+
+@pytest.mark.needs_ffmpeg
 def test_quote_check_accepts_max_merge_option(tmp_path):
     """`--max-merge` 是正式参数：能在 dry-run 里解析、不因取值奇怪而崩。"""
     import json
