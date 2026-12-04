@@ -4093,6 +4093,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
 
     offenders = []
     squashed = []
+    client_h = {"h": 0}
 
     def walk(w):
         for child in w.winfo_children():
@@ -4100,13 +4101,19 @@ def test_lite_pages_fit_min_window(monkeypatch):
                 continue
             # Text 本来就靠 fill 伸缩（请求 1 行、实际吃掉剩余高度），不算压扁；
             # ttk 控件（Combobox 等）自己管内部布局，差两三像素不是被裁
+            # 判「明显被裁」而不是差几像素：小屏/不同 DPI 下整页矮十几像素，
+            # 长提示被修掉两三个像素属正常降级；丢了四分之一以上才是真问题
+            # （录音页那次就是 269→185，被压掉 31%）。
             squashable = (tk.Label, tk.Button, tk.Entry)
             if (isinstance(child, squashable)
                     and not isinstance(child, ttk.Widget)
-                    and child.winfo_reqheight() > child.winfo_height() + 2
-                    and child.winfo_height() > 1):
-                squashed.append((child.winfo_class(), str(child.cget("text"))[:20]
-                                 if child.winfo_class() == "Label" else ""))
+                    and child.winfo_height() > 1
+                    and child.winfo_height() < child.winfo_reqheight() * 0.75):
+                # 带上实际/请求高度：只报控件名的话，看日志的人不知道「压掉 3px」还是「压掉一半」
+                squashed.append((child.winfo_class(),
+                                 str(child.cget("text"))[:20]
+                                 if child.winfo_class() == "Label" else "",
+                                 child.winfo_height(), child.winfo_reqheight()))
             walk(child)
 
     try:
@@ -4119,6 +4126,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
                 app.select(page)
                 root.update_idletasks()
                 root.update()
+                client_h["h"] = max(client_h["h"], root.winfo_height())
                 offenders.extend(_layout_offenders(
                     app.pages[page], "%s/%s" % (lang, page)))
                 walk(app.pages[page])
@@ -4126,7 +4134,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
         set_lang("zh")
         root.destroy()
     assert not offenders, "Lite 版有控件被挤出容器：%r" % offenders[:6]
-    assert not squashed, "Lite 版有控件被压扁：%r" % squashed[:6]
+    assert not squashed, "Lite 版有控件被压扁（实际/请求高度）：%r" % squashed[:6]
 
 
 def test_audio_page_keeps_meter_and_state_at_min_window(studio_app):
@@ -4141,9 +4149,10 @@ def test_audio_page_keeps_meter_and_state_at_min_window(studio_app):
     root.deiconify()
     studio.select("audio")
     root.geometry("1000x700")
-    for _ in range(10):
+    for _ in range(24):
         root.update_idletasks()
         root.update()
+        time.sleep(0.02)
 
     assert studio.meter.winfo_ismapped(), "电平条被挤没了"
     assert studio.meter.winfo_height() >= 6, studio.meter.winfo_height()
@@ -4160,7 +4169,14 @@ def test_audio_page_keeps_meter_and_state_at_min_window(studio_app):
     assert hint.winfo_height() + 2 >= hint.winfo_reqheight(), (
         "「点击圆钮开始 / 停止」被压扁：%d < %d" % (
             hint.winfo_height(), hint.winfo_reqheight()))
-    assert int(studio.audio_list.cget("height")) >= 2, "最近录音至少要留 2 行"
+    rows = int(studio.audio_list.cget("height"))
+    assert rows >= 2, "最近录音至少要留 2 行"
+    # 声明的行数要和实际高度对得上：固定 7 行时列表被压到 47px，
+    # 显示成两行半还带半截行——行数要跟着可用高度走
+    per_row = studio.audio_list.winfo_reqheight() / float(max(rows, 1))
+    assert studio.audio_list.winfo_height() + 8 >= rows * per_row, (
+        "列表高度与声明的行数不符：h=%d rows=%d per_row=%.1f" % (
+            studio.audio_list.winfo_height(), rows, per_row))
 
     # 窗口放开后列表回到 7 行
     root.geometry("1220x900")
