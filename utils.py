@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.208"
+APP_VER = "1.8.209"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -893,6 +893,20 @@ def quick_check():
     return (not issues, issues)
 
 
+def primary_screen_size():
+    """主屏物理像素 (宽, 高)；拿不到返回 (0, 0)。不依赖 Tk，自检/脚本可用。"""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            u = ctypes.windll.user32
+            return int(u.GetSystemMetrics(0)), int(u.GetSystemMetrics(1))
+        from osutil import virtual_screen
+        _x, _y, w, h = virtual_screen()
+        return int(w), int(h)
+    except Exception:
+        return 0, 0
+
+
 def self_check_items(st, out_dirs=None):
     """环境自检的结构化版本：返回 [{key, value, level}]，level ∈ ok/warn/missing。
 
@@ -909,6 +923,17 @@ def self_check_items(st, out_dirs=None):
         add("运行环境", "%s, %d-bit, %s" % (
             sys.platform, 64 if sys.maxsize > 2 ** 32 else 32,
             "打包 exe" if getattr(sys, "frozen", False) else "python"))
+    except Exception:
+        pass
+    # 屏幕高度决定窗口能不能按 1000×700 摆开：<780 的机器（1366×768 笔记本很常见）
+    # 上录屏页会挤压。把这件事变成自检里能读到的一行，比让用户描述「窗口怪怪的」快
+    try:
+        sw, sh = primary_screen_size()
+        if sw and sh:
+            short = sh < 780
+            add("屏幕", "%d×%d%s" % (sw, sh, "（短屏：窗口摆不开 1000×700，录屏页会挤压；"
+                                            "建议 900 高以上）" if short else ""),
+                "warn" if short else "ok")
     except Exception:
         pass
 

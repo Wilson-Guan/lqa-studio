@@ -216,10 +216,13 @@ def test_cli_version_and_self_check():
 
     # 控制台编码打不出中文（CI 的 cp1252）时也要正常退出，不能被编码问题绊倒
     env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    # errors="replace"：子进程按 cp1252 输出，`×` 这类字符在 cp1252 里是真的单字节
+    # （0xD7），父进程用本地 gbk 解码会炸；这里只关心「没崩」，不关心逐字还原
     chk2 = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"), "--self-check"],
-                          cwd=root, capture_output=True, text=True, timeout=180, env=env)
+                          cwd=root, capture_output=True, text=True, timeout=180, env=env,
+                          errors="replace")
     assert chk2.returncode == 0, chk2.stderr
-    assert "LQA Studio" in chk2.stdout
+    assert "LQA Studio" in (chk2.stdout or "")
 
 
 def test_standalone_clis_report_version_and_config(tmp_path):

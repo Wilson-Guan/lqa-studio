@@ -730,3 +730,24 @@ def test_self_check_marks_missing_pieces_as_missing(monkeypatch):
     assert items["faster-whisper"]["level"] == "missing"
     assert items["soundcard"]["level"] == "missing"
     assert "未安装" in items["faster-whisper"]["value"]
+
+
+def test_self_check_flags_short_screen(monkeypatch):
+    """短屏要能在自检里被看见：1366×768 笔记本上录屏页摆不开，是真实退化。"""
+    st = dict(utils.default_settings())
+
+    monkeypatch.setattr(utils, "primary_screen_size", lambda: (1366, 768))
+    items = {it["key"]: it for it in utils.self_check_items(st)}
+    assert items["屏幕"]["level"] == "warn"
+    assert "1366×768" in items["屏幕"]["value"]
+    assert "短屏" in items["屏幕"]["value"]
+
+    monkeypatch.setattr(utils, "primary_screen_size", lambda: (2560, 1440))
+    items = {it["key"]: it for it in utils.self_check_items(st)}
+    assert items["屏幕"]["level"] == "ok"
+    assert "短屏" not in items["屏幕"]["value"]
+
+    # 拿不到屏幕尺寸就不写这一项，不能瞎报
+    monkeypatch.setattr(utils, "primary_screen_size", lambda: (0, 0))
+    keys = {it["key"] for it in utils.self_check_items(st)}
+    assert "屏幕" not in keys
