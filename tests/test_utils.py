@@ -771,3 +771,26 @@ def test_self_check_flags_readonly_app_dir(monkeypatch):
     monkeypatch.setattr(utils, "can_write_dir", lambda p: True)
     items = {it["key"]: it for it in utils.self_check_items(st)}
     assert items["程序目录"]["level"] == "ok"
+
+
+def test_self_check_reports_dpi_and_privilege(monkeypatch):
+    """「界面被撑爆」「设置改了没生效」先看 DPI 与权限这两个事实。"""
+    st = dict(utils.default_settings())
+
+    monkeypatch.setattr(utils, "ui_scale_pct", lambda: 250)
+    monkeypatch.setattr(utils, "is_admin", lambda: True)
+    items = {it["key"]: it for it in utils.self_check_items(st)}
+    assert items["DPI 缩放"]["level"] == "warn"
+    assert "250%" in items["DPI 缩放"]["value"] and "高缩放" in items["DPI 缩放"]["value"]
+    assert items["权限"]["value"] == "管理员"
+
+    monkeypatch.setattr(utils, "ui_scale_pct", lambda: 100)
+    monkeypatch.setattr(utils, "is_admin", lambda: False)
+    items = {it["key"]: it for it in utils.self_check_items(st)}
+    assert items["DPI 缩放"]["level"] == "ok"
+    assert items["权限"]["value"] == "标准用户"
+
+    # 取不到缩放就不写这一项
+    monkeypatch.setattr(utils, "ui_scale_pct", lambda: 0)
+    keys = {it["key"] for it in utils.self_check_items(st)}
+    assert "DPI 缩放" not in keys

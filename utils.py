@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.215"
+APP_VER = "1.8.216"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -967,6 +967,26 @@ def quick_check():
     return (not issues, issues)
 
 
+def is_admin():
+    """当前进程是否有管理员权限（Windows）。拿不到就当没有。"""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        pass
+    return False
+
+
+def ui_scale_pct():
+    """系统 DPI 缩放百分比（150 表示 150%）；取不到返回 0。"""
+    try:
+        from osutil import screen_scale
+        return int(round(float(screen_scale()) * 100))
+    except Exception:
+        return 0
+
+
 def primary_screen_size():
     """主屏物理像素 (宽, 高)；拿不到返回 (0, 0)。不依赖 Tk，自检/脚本可用。"""
     try:
@@ -1008,6 +1028,19 @@ def self_check_items(st, out_dirs=None):
             add("屏幕", "%d×%d%s" % (sw, sh, "（短屏：窗口摆不开 1000×700，录屏页会挤压；"
                                             "建议 900 高以上）" if short else ""),
                 "warn" if short else "ok")
+    except Exception:
+        pass
+    # DPI 与权限：「界面被撑爆」「设置改了没生效」这类反馈，先看这两个事实
+    try:
+        pct = ui_scale_pct()
+        if pct:
+            add("DPI 缩放", "%d%%%s" % (pct, "（高缩放：界面元素会放大，窗口更吃屏幕）"
+                                        if pct >= 200 else ""),
+                "warn" if pct >= 200 else "ok")
+    except Exception:
+        pass
+    try:
+        add("权限", "管理员" if is_admin() else "标准用户")
     except Exception:
         pass
 
