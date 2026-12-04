@@ -1146,13 +1146,13 @@ class Studio:
         sel = self.audio_list.curselection()
         if not sel or not getattr(self, "_audio_paths", []):
             return
-        open_path(self._audio_paths[sel[0]])
+        self._open_any(self._audio_paths[sel[0]])
 
     def _audio_menu_items(self, path):
         """右键菜单项（抽出来方便测试，不用真的弹菜单）。"""
         return [
-            (t("btn_open_file"), lambda: open_path(path)),
-            (t("btn_open_dir"), lambda: reveal_in_folder(path)),
+            (t("btn_open_file"), lambda: self._open_any(path)),
+            (t("btn_open_dir"), lambda: self._open_any(path, reveal=True)),
             (t("btn_copy_path"), lambda: self._copy_audio_path(path)),
             (t("btn_retranscribe"), self._retranscribe_selected),
             (None, None),
@@ -3076,7 +3076,7 @@ class Studio:
             if path.lower().endswith((".png", ".jpg", ".jpeg")):
                 self._preview_hist()
             else:
-                open_path(path)
+                self._open_any(path)
         else:
             self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
         return "break" if e is not None else None
@@ -3088,7 +3088,7 @@ class Studio:
         if not os.path.exists(path):
             self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
             return
-        reveal_in_folder(path)
+        self._open_any(path, reveal=True)
 
     def _copy_hist_path(self):
         path = self._hist_selected_path()
@@ -3689,7 +3689,7 @@ class Studio:
             build_diagnostics(self.st, path, lite=self.is_lite)
             self.toast.show(t("msg_diag_done") % os.path.basename(path), "ok")
             try:
-                reveal_in_folder(path)
+                self._open_any(path, reveal=True)
             except Exception:
                 pass
         except Exception as e:
@@ -3705,9 +3705,9 @@ class Studio:
             return
         err = os.path.join(d, "error.log")
         if os.path.isfile(err):
-            reveal_in_folder(err)
+            self._open_any(err, reveal=True)
         else:
-            open_path(d)
+            self._open_any(d)
             self.status(t("msg_no_crash_log"))
 
     def _run_self_check(self):
@@ -4404,7 +4404,7 @@ class Studio:
     def _open_last_txt(self):
         p = self._current_txt()
         if p:
-            open_path(p)
+            self._open_any(p)
         else:
             self.toast.show(tr("还没有转写结果 txt"), "warn")
 
@@ -4491,11 +4491,9 @@ class Studio:
     def _open_txt_dir(self):
         p = self._current_txt(require_exists=False)
         if p and os.path.exists(p):
-            reveal_in_folder(p)
+            self._open_any(p, reveal=True)
         elif p:
-            try:
-                open_path(os.path.dirname(p))
-            except Exception:
+            if not self._open_any(os.path.dirname(p)):
                 self.toast.show(tr("还没有转写结果 txt"), "warn")
         else:
             self.toast.show(tr("还没有转写结果 txt"), "warn")
