@@ -790,6 +790,10 @@ def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
 
     app._load_gallery()
     first = list(app._gal_thumbs)
+    assert app._gal_tiles[app._gal_cur].itemcget("selected", "state") == "normal"
+    app._show_gal(app._gal_paths[1])
+    assert [path for path, tile in app._gal_tiles.items()
+            if tile.itemcget("selected", "state") == "normal"] == [app._gal_paths[1]]
     app._load_gallery()
     second = list(app._gal_thumbs)
     assert len(first) == 3
@@ -802,6 +806,20 @@ def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
     assert len(third) == 4
     assert set(map(id, first)) <= set(map(id, third))
     root.destroy()
+
+
+def test_centered_screenshot_annotation_keeps_image_coordinates(studio_app, monkeypatch):
+    from types import SimpleNamespace
+
+    studio, _ = studio_app
+    studio._annotate_mode = True
+    studio._gal_origin = (24, 16)
+    studio._gal_scale = (0.5, 0.5)
+    saved = []
+    monkeypatch.setattr(studio, "_save_annotation", lambda x, y: saved.append((x, y)))
+    studio._annotate_press(SimpleNamespace(x=74, y=66))
+    studio._annotate_release(SimpleNamespace(x=124, y=116))
+    assert saved == [([100, 200], [100, 200])]
 
 
 def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):

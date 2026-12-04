@@ -9,6 +9,7 @@
 """
 import io
 import json
+import math
 import os
 import queue
 import re
@@ -597,69 +598,80 @@ class Studio:
     def _page_shot(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["shot"] = p
+        scale = T.scale
+        gap = round(6 * scale)
+        action_font = tkfont.Font(root=self.root, family=T.f_ui, size=T.fs_label)
 
-        c1 = Card(p, t("card_shot_mode"), prominent=True)
+        def action_width(key, minimum=0, icon=None):
+            inset = 46 if icon else 16
+            return max(minimum, math.ceil(action_font.measure(t(key)) / scale + inset))
+
+        def action(parent, key, cmd, kind="ghost", *, width=0, icon=None):
+            return Button(parent, t(key), kind, cmd, width=action_width(key, width, icon),
+                          height=30, icon=icon)
+
+        c1 = Card(p, t("card_shot_mode"), padding=10, header_gap=8, prominent=True)
         c1.pack(fill="x")
         row = tk.Frame(c1.inner, bg=T.surface)
         row.pack(fill="x")
-        Button(row, t("btn_shot_full"), "primary", self.shot_full, width=130, icon=I_SHOT).pack(side="left")
-        Button(row, t("btn_shot_region"), "secondary", self.shot_region, width=130).pack(side="left", padx=10)
-        Button(row, t("btn_shot_delay"), "ghost", self.shot_delay, width=110).pack(side="left")
-        tk.Label(row, text=t("label_delay_sec"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(10, 4))
+        action(row, "btn_shot_full", self.shot_full, "primary", width=116, icon=I_SHOT).pack(side="left")
+        action(row, "btn_shot_region", self.shot_region, "secondary", width=102).pack(side="left", padx=gap)
+        action(row, "btn_shot_delay", self.shot_delay, width=96).pack(side="left")
+        tk.Label(row, text=t("label_delay_sec"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=(gap, 4))
         self.cb_delay = ttk.Combobox(row, values=["1", "3", "5", "10"], state="readonly", width=4)
         self.cb_delay.set("3")
         self.cb_delay.pack(side="left")
-
-        # 第二行：连拍 + 自动开关（一行放不下，拆行避免被卡片裁掉）
-        row2 = tk.Frame(c1.inner, bg=T.surface)
-        row2.pack(fill="x", pady=(8, 0))
-        Button(row2, t("btn_burst"), "ghost", self._do_burst, width=80).pack(side="left")
-        self.sw_after = Switch(
-            row2, bool(self.st.get("shot_copy_after", True)),
-            command=lambda v: (self.st.__setitem__("shot_copy_after", v), self._save_now()),
-            bg=T.surface)
-        self.sw_after.pack(side="left", padx=(18, 6))
-        tk.Label(row2, text=t("label_auto_copy"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(side="left")
-        if not self.is_lite:
-            self.sw_ocr_after = Switch(
-                row2, bool(self.st.get("auto_ocr", False)),
-                command=lambda v: (self.st.__setitem__("auto_ocr", v), self._save_now()),
-                bg=T.surface)
-            self.sw_ocr_after.pack(side="left", padx=(16, 6))
-            tk.Label(row2, text=t("label_auto_ocr"), bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, T.fs_label)).pack(side="left")
+        action(row, "btn_burst", self._do_burst, width=68).pack(side="left", padx=(2 * gap, 0))
 
         wrow = tk.Frame(c1.inner, bg=T.surface)
-        wrow.pack(fill="x", pady=(8, 0))
-        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
-        self.cb_win = ttk.Combobox(wrow, values=[], state="readonly", width=36)
-        self.cb_win.pack(side="left", padx=8)
-        Button(wrow, t("btn_shot_window"), "ghost", self.shot_window, width=96, height=30).pack(side="left", padx=8)
-        Button(wrow, t("btn_refresh"), "ghost", self._refresh_windows, width=64, height=30).pack(side="left")
-
-        mrow = tk.Frame(c1.inner, bg=T.surface)
-        mrow.pack(fill="x", pady=(8, 0))
-        tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
-        self.en_module = tk.Entry(mrow, width=22, bg=T.surface2, fg=T.text, insertbackground=T.text,
-                                  relief="flat", font=(T.f_ui, T.fs_body))
-        self.en_module.pack(side="left", padx=8, ipady=3)
-        self.en_module.insert(0, self.st.get("shot_module", ""))
-        self.en_module.bind("<KeyRelease>",
-                            lambda e: self.st.__setitem__("shot_module", self.en_module.get().strip()))
-        self.sw_watermark = Switch(mrow, self.st.get("shot_watermark", True),
-                                   command=lambda v: self.st.__setitem__("shot_watermark", v), bg=T.surface)
-        self.sw_watermark.pack(side="left", padx=(16, 6))
-        tk.Label(mrow, text=t("label_watermark"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
-        tk.Label(mrow, text=t("label_format"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(16, 4))
-        self.cb_shot_fmt = ttk.Combobox(mrow, values=["PNG", "JPG"], state="readonly", width=6)
+        wrow.pack(fill="x", pady=(gap, 0))
+        wrow.columnconfigure(1, weight=1)
+        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).grid(row=0, column=0, sticky="w")
+        self.cb_win = ttk.Combobox(wrow, values=[], state="readonly", width=1)
+        self.cb_win.grid(row=0, column=1, sticky="ew", padx=gap)
+        action(wrow, "btn_shot_window", self.shot_window, width=96).grid(row=0, column=2)
+        action(wrow, "btn_refresh", self._refresh_windows, width=60).grid(row=0, column=3, padx=gap)
+        tk.Label(wrow, text=t("label_format"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).grid(row=0, column=4, padx=(gap, 4))
+        self.cb_shot_fmt = ttk.Combobox(wrow, values=["PNG", "JPG"], state="readonly", width=6)
         self.cb_shot_fmt.set(self.st.get("shot_format", "png").upper())
-        self.cb_shot_fmt.pack(side="left")
+        self.cb_shot_fmt.grid(row=0, column=5)
         self.cb_shot_fmt.bind("<<ComboboxSelected>>",
                               lambda e: self.st.__setitem__("shot_format", self.cb_shot_fmt.get().lower()))
 
-        c2 = Card(p, t("card_preview"), t("hint_preview"))
-        c2.pack(fill="both", expand=True, pady=(10, 0))
+        mrow = tk.Frame(c1.inner, bg=T.surface)
+        mrow.pack(fill="x", pady=(gap, 0))
+        mrow.columnconfigure(1, weight=1)
+        tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).grid(row=0, column=0, sticky="w")
+        self.en_module = tk.Entry(mrow, width=1, bg=T.surface2, fg=T.text, insertbackground=T.text,
+                                  relief="flat", font=(T.f_ui, T.fs_body), highlightthickness=1,
+                                  highlightbackground=T.border)
+        self.en_module.grid(row=0, column=1, sticky="ew", padx=(gap, 2 * gap), ipady=3)
+        self.en_module.insert(0, self.st.get("shot_module", ""))
+        self.en_module.bind("<KeyRelease>",
+                            lambda e: self.st.__setitem__("shot_module", self.en_module.get().strip()))
+
+        def option(column, key, value, cmd):
+            switch = Switch(mrow, value, command=cmd, bg=T.surface)
+            switch.grid(row=0, column=column, padx=(0, gap))
+            tk.Label(mrow, text=t(key), bg=T.surface, fg=T.dim,
+                     font=(T.f_ui, T.fs_label)).grid(row=0, column=column + 1,
+                                                    padx=(0, gap), sticky="w")
+            return switch
+
+        self.sw_watermark = option(2, "label_watermark", self.st.get("shot_watermark", True),
+                                   lambda v: self.st.__setitem__("shot_watermark", v))
+        self.sw_after = option(4, "label_auto_copy", bool(self.st.get("shot_copy_after", True)),
+                               lambda v: (self.st.__setitem__("shot_copy_after", v), self._save_now()))
+        if not self.is_lite:
+            self.sw_ocr_after = option(6, "label_auto_ocr", bool(self.st.get("auto_ocr", False)),
+                                       lambda v: (self.st.__setitem__("auto_ocr", v), self._save_now()))
+
+        c2 = Card(p, t("card_preview"), t("hint_preview"), padding=10, header_gap=8)
+        c2.pack(fill="both", expand=True, pady=(gap, 0))
         stage = tk.Frame(c2.inner, bg=T.surface)
         # 预览只申请少量高度，把剩下的空间留给会随内容增长的缩略图和操作。
         self.shot_prev = tk.Canvas(stage, bg=T.surface2, highlightthickness=0, bd=0,
@@ -691,49 +703,63 @@ class Studio:
         self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
 
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
-
-        # Lite 不需要整行判读按钮：复制路径/复制报告并入底部行，省一行高度
-        # Pro 判读按钮太多，拆两行，否则 1000px 宽时右侧按钮被卡片裁掉
-        self.ocr_bar = tk.Frame(c2.inner, bg=T.surface)
+        self._gal_tiles = {}
+        self._gal_more_width = action_width("btn_more", 48)
+        copy_tools = (("btn_copy_path", self._copy_shot_path, "ghost"),
+                      ("btn_copy_report", self._copy_shot_report, "ghost"))
+        if self.is_lite:
+            tools = tuple((item,) for item in copy_tools)
+        else:
+            tools = ((("btn_full_check", self._do_full_check, "primary"),
+                      ("btn_ocr", self._do_ocr, "secondary")),
+                     (("btn_match_lang", self._match_ocr_to_lang, "ghost"),
+                      ("btn_copy_ocr", self._copy_ocr_text, "ghost")),
+                     (("btn_annotate", self._do_annotate, "ghost"),
+                      ("btn_annotate_mode", self._toggle_annotate_mode, "ghost")),
+                     copy_tools)
+        widths = [max(action_width(key, 174 if self.is_lite else 96) for key, _, _ in column)
+                  for column in zip(*tools)]
+        panel = tk.Frame(stage, bg=T.surface2, highlightbackground=T.border, highlightthickness=1)
+        panel.pack(side="right", fill="y" if not self.is_lite else "none",
+                   anchor="n", padx=(gap, 0))
+        inset = round(8 * scale)
+        tk.Label(panel, text=t("shot_current"), bg=T.surface2, fg=T.text,
+                 font=(T.f_ui, T.fs_label, "bold"), padx=0, pady=0).pack(
+                     anchor="w", padx=inset, pady=(inset, 2))
+        self.lb_shot = tk.Label(panel, text="—", bg=T.surface2, fg=T.dim,
+                                font=(T.f_ui, T.fs_caption), width=1, anchor="w",
+                                justify="left", padx=0,
+                                wraplength=round(sum(widths) * scale) + gap * (len(widths) - 1))
+        self.lb_shot.pack(fill="x", padx=inset, pady=(0, gap))
         if not self.is_lite:
-            # 第一行：OCR 引擎 + 判读主操作
-            rowA = tk.Frame(self.ocr_bar, bg=T.surface)
-            rowA.pack(fill="x")
-            tk.Label(rowA, text="OCR", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(0, 4))
-            self.cb_ocr_lang = ttk.Combobox(rowA, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
+            engine = tk.Frame(panel, bg=T.surface2)
+            engine.pack(fill="x", padx=inset, pady=(0, gap))
+            tk.Label(engine, text="OCR", bg=T.surface2, fg=T.dim,
+                     font=(T.f_ui, T.fs_label), padx=0).pack(side="left")
+            self.cb_ocr_lang = ttk.Combobox(engine, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
                                             state="readonly", width=11)
             self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
-            self.cb_ocr_lang.pack(side="left")
+            self.cb_ocr_lang.pack(side="right")
             self.cb_ocr_lang.bind("<<ComboboxSelected>>",
                                   lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
-            Button(rowA, t("btn_ocr"), "ghost", self._do_ocr, width=92, height=30).pack(side="left", padx=(8, 0))
-            Button(rowA, t("btn_match_lang"), "ghost", self._match_ocr_to_lang, width=100, height=30).pack(side="left", padx=8)
-            Button(rowA, t("btn_full_check"), "primary", self._do_full_check, width=92, height=30).pack(side="left", padx=8)
-            Button(rowA, t("btn_copy_ocr"), "ghost", self._copy_ocr_text, width=88, height=30).pack(side="left", padx=(8, 0))
-            # 第二行：复制 / 标注 / 导出 / 对比
-            rowB = tk.Frame(self.ocr_bar, bg=T.surface)
-            rowB.pack(fill="x", pady=(6, 0))
-            Button(rowB, t("btn_copy_path"), "ghost", self._copy_shot_path, width=88, height=30).pack(side="left")
-            Button(rowB, t("btn_copy_report"), "ghost", self._copy_shot_report, width=92, height=30).pack(side="left", padx=6)
-            Button(rowB, t("btn_annotate"), "ghost", self._do_annotate, width=96, height=30).pack(side="left", padx=6)
-            self.btn_ann_mode = Button(rowB, t("btn_annotate_mode"), "ghost",
-                                       self._toggle_annotate_mode, width=88, height=30)
-            self.btn_ann_mode.pack(side="left", padx=6)
-            Button(rowB, t("btn_export_match"), "ghost", self._export_match_csv, width=106, height=30).pack(side="left", padx=6)
-            Button(rowB, t("btn_export_update"), "ghost", self._export_lang_update_csv, width=96, height=30).pack(side="left", padx=6)
-            Button(rowB, t("btn_diff"), "ghost", self._do_diff, width=70, height=30).pack(side="left", padx=6)
+
+        actions = tk.Frame(panel, bg=T.surface2)
+        actions.pack(anchor="w", padx=inset, pady=(0, inset))
+        for row_index, row_tools in enumerate(tools):
+            for col, (key, cmd, kind) in enumerate(row_tools):
+                button = action(actions, key, cmd, kind, width=widths[col])
+                button.set_bg(T.surface2)
+                button.grid(row=row_index, column=col, padx=(gap if col else 0, 0),
+                            pady=(0, 4 if row_index < len(tools) - 1 else 0))
+                if key == "btn_annotate_mode":
+                    self.btn_ann_mode = button
 
         if not self.is_lite:
-            result = tk.Frame(stage, bg=T.surface2, width=round(254 * T.scale))
-            result.pack(side="right", fill="y", padx=(round(8 * T.scale), 0))
-            result.pack_propagate(False)
-            tk.Label(result, text="OCR", bg=T.surface2, fg=T.dim2,
-                     padx=0, pady=0, font=(T.f_ui, T.fs_caption, "bold")).pack(
-                         anchor="w", padx=10, pady=(6, 0))
-            self.txt_ocr = tk.Text(result, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
-                                   font=(T.f_num, T.fs_caption), padx=10, pady=5,
+            tk.Frame(panel, bg=T.border, height=max(1, round(scale))).pack(fill="x", padx=inset)
+            self.txt_ocr = tk.Text(panel, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
+                                   font=(T.f_num, T.fs_caption), padx=0, pady=gap,
                                    wrap="word", width=1, height=1)
-            self.txt_ocr.pack(fill="both", expand=True)
+            self.txt_ocr.pack(fill="both", expand=True, padx=inset)
             self.txt_ocr.configure(state="disabled")
             self._placeholder(self.txt_ocr, t("ph_ocr"))
             # 双击放大到独立窗口查看完整 OCR 结果
@@ -741,32 +767,26 @@ class Studio:
             self.txt_ocr.bind("<Control-Return>", self._enlarge_ocr)
 
         foot = tk.Frame(c2.inner, bg=T.surface)
-        self.lb_shot = tk.Label(foot, text="—", bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption),
-                                width=1, anchor="w", justify="left", padx=0)
-        self.lb_shot.bind("<Configure>", lambda e: self.lb_shot.configure(
-            wraplength=max(1, e.width)), add="+")
-        tk.Label(foot, text=t("label_buglist_row"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="right")
+        tk.Frame(foot, bg=T.border, height=max(1, round(scale))).pack(fill="x", pady=(0, gap))
+        output = tk.Frame(foot, bg=T.surface)
+        output.pack(fill="x")
+        tk.Label(output, text=t("label_buglist_row"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption)).pack(side="right")
         self.var_feishu_row = tk.StringVar()
-        tk.Entry(foot, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
+        tk.Entry(output, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
                  insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
                  highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
-        Button(foot, t("btn_push_feishu"), "ghost", self._push_to_feishu, width=80, height=32).pack(side="right", padx=3)
-        Button(foot, t("btn_batch_push"), "ghost", self._batch_push_feishu, width=80, height=32).pack(side="right", padx=3)
-        Button(foot, t("btn_open_dir"), "ghost", lambda: open_path(self.out_shot),
-               width=104, icon=I_FOLDER, height=32).pack(side="right")
-        if self.is_lite:
-            # Lite：判读行整行省掉，两个常用按钮放这里
-            Button(foot, t("btn_copy_report"), "ghost", self._copy_shot_report,
-                   width=80, height=32).pack(side="right", padx=4)
-            Button(foot, t("btn_copy_path"), "ghost", self._copy_shot_path,
-                   width=86, height=32).pack(side="right", padx=4)
-        self.lb_shot.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        action(output, "btn_push_feishu", self._push_to_feishu).pack(side="right", padx=(gap, 0))
+        action(output, "btn_batch_push", self._batch_push_feishu).pack(side="right", padx=(gap, 0))
+        action(output, "btn_open_dir", lambda: open_path(self.out_shot)).pack(side="right")
+        if not self.is_lite:
+            action(output, "btn_export_match", self._export_match_csv).pack(side="left")
+            action(output, "btn_export_update", self._export_lang_update_csv).pack(side="left", padx=gap)
+            action(output, "btn_diff", self._do_diff).pack(side="left")
 
         # 先给底部操作留位置，再让预览使用剩余空间。
-        foot.pack(side="bottom", fill="x", pady=(8, 0))
-        if not self.is_lite:
-            self.ocr_bar.pack(side="bottom", fill="x", pady=(8, 0))
-        self.gal_frame.pack(side="bottom", fill="x", pady=(8, 0))
+        foot.pack(side="bottom", fill="x", pady=(gap, 0))
+        self.gal_frame.pack(side="bottom", fill="x", pady=(gap, 0))
         stage.pack(fill="both", expand=True)
         self.shot_prev.pack(fill="both", expand=True)
         self._refresh_windows()
@@ -4513,37 +4533,46 @@ class Studio:
         files = files[:limit]
         for w in self.gal_frame.winfo_children():
             w.destroy()
+        self._gal_tiles = {}
         self._gal_thumbs = []
         self._gal_paths = [p for _, p in files]
         from PIL import Image, ImageTk
         cache = getattr(self, "_thumb_cache", {})
         new_cache = {}
+        width = int(GAL_THUMB[0] * T.scale)
+        height = round(GAL_THUMB[1] * T.scale)
+        inset = max(2, round(3 * T.scale))
+        thumb_size = (max(1, width - 2 * inset), max(1, height - 2 * inset))
         for p in self._gal_paths:
             # 缩略图缓存：2K 截图解码一次约 0.13s，12 张就是 1.6s；
             # 每次截图都重解一遍会让连拍明显卡顿
             # 时间取上面扫到的那份，别再 stat 一次；尺寸进 key，换缩放要重解
-            key = (p, mt.get(p, 0), int(72 * T.scale))
+            key = (p, mt.get(p, 0), thumb_size)
             tkimg = cache.get(key)
             new_cache[key] = tkimg
             try:
                 if tkimg is None:
-                    im = Image.open(p)
-                    S = T.scale
-                    im.thumbnail((max(48, int(72 * S)), max(27, int(40 * S))))
-                    tkimg = ImageTk.PhotoImage(im)
+                    with Image.open(p) as im:
+                        im.thumbnail(thumb_size)
+                        tkimg = ImageTk.PhotoImage(im)
                     new_cache[key] = tkimg
                 self._gal_thumbs.append(tkimg)
-                lb = tk.Label(self.gal_frame, image=tkimg, bg=T.surface2, bd=0,
-                              highlightthickness=1, highlightbackground=T.border,
-                              cursor="hand2")
-                lb.pack(side="left", padx=3)
-                lb.bind("<Button-1>", lambda e, path=p: self._show_gal(path))
-                lb.bind("<Button-3>", lambda e, path=p: self._gal_menu(e, path))
+                tile = tk.Canvas(self.gal_frame, width=width, height=height, bg=T.surface2,
+                                 bd=0, highlightthickness=0, cursor="hand2")
+                tile.create_rectangle(0, 0, width - 1, height - 1, outline=T.border)
+                tile.create_image(width / 2, height / 2, image=tkimg)
+                tile.create_rectangle(1, 1, width - 2, height - 2, outline=T.accent,
+                                      width=max(2, round(2 * T.scale)),
+                                      state="hidden", tags="selected")
+                tile.pack(side="left", padx=(0, 6))
+                tile.bind("<Button-1>", lambda e, path=p: self._show_gal(path))
+                tile.bind("<Button-3>", lambda e, path=p: self._gal_menu(e, path))
+                self._gal_tiles[p] = tile
             except Exception:
                 continue
         if len(self._gal_all) > limit:
             Button(self.gal_frame, t("btn_more"), "ghost", self._more_gallery,
-                   width=40, height=int(40 * T.scale)).pack(side="left", padx=3)
+                   width=self._gal_more_width, height=GAL_THUMB[1]).pack(side="left")
         self._thumb_cache = new_cache
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
@@ -4552,7 +4581,8 @@ class Studio:
         """每页缩略图数：按卡片实际宽度与当前界面缩放算，留出「更多」按钮的位置。"""
         try:
             # 窗口还没布局完（首次加载常见）：先用默认值，布局完成后的刷新会修正
-            return gal_page_size(self.gal_frame.winfo_width(), T.scale)
+            return gal_page_size(self.gal_frame.winfo_width(), T.scale,
+                                 more=self._gal_more_width)
         except Exception:
             return 12
 
@@ -4620,6 +4650,9 @@ class Studio:
         if getattr(self, "_gal_cur", None) != path:
             self._gal_zoom = 1.0  # 换图重置缩放
         self._gal_cur = path
+        for candidate, tile in self._gal_tiles.items():
+            tile.itemconfigure("selected", state="normal" if candidate == path else "hidden")
+        self._gal_origin = (0, 0)
         try:
             from PIL import Image, ImageTk
             im = Image.open(path)
@@ -4634,18 +4667,20 @@ class Studio:
             # 在别的页面用热键截图时画布可能还没布局，先用工作区尺寸估算。
             cv = self.shot_prev
             cv.update_idletasks()
-            if cv.winfo_viewable() and cv.winfo_width() > 1 and cv.winfo_height() > 1:
+            visible = cv.winfo_viewable() and cv.winfo_width() > 1 and cv.winfo_height() > 1
+            if visible:
                 w, h = cv.winfo_width(), cv.winfo_height()
             else:
                 w = max(320, self.host.winfo_width() - 80)
                 h = max(180, self.host.winfo_height() - 320)
-            w, h = int(w * z), int(h * z)
-            im.thumbnail((max(1, w), max(1, h)))
+            im.thumbnail((max(1, int(w * z)), max(1, int(h * z))))
+            if visible:
+                self._gal_origin = (max(0, (w - im.width) // 2), max(0, (h - im.height) // 2))
             self._gal_big = ImageTk.PhotoImage(im)
             self._gal_scale = (im.size[0] / max(1, orig_w), im.size[1] / max(1, orig_h))
             self._gal_orig = (orig_w, orig_h)
             self.shot_prev.delete("all")
-            self.shot_prev.create_image(0, 0, anchor="nw", image=self._gal_big)
+            self.shot_prev.create_image(*self._gal_origin, anchor="nw", image=self._gal_big)
         except Exception as e:
             self.shot_prev.delete("all")
             self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
@@ -5002,8 +5037,10 @@ class Studio:
         if abs(x1 - x0) < 6 or abs(y1 - y0) < 6:
             return
         sx, sy = getattr(self, "_gal_scale", (1, 1))
-        bx = sorted((int(min(x0, x1) / sx), int(max(x0, x1) / sx)))
-        by = sorted((int(min(y0, y1) / sy), int(max(y0, y1) / sy)))
+        # 鼠标坐标在画布上，标注仍按原图坐标保存。
+        ox, oy = getattr(self, "_gal_origin", (0, 0))
+        bx = sorted((int((x0 - ox) / sx), int((x1 - ox) / sx)))
+        by = sorted((int((y0 - oy) / sy), int((y1 - oy) / sy)))
         self._save_annotation(bx, by)
 
     def _save_annotation(self, bx, by):
