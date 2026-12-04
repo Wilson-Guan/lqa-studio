@@ -62,7 +62,9 @@ def init():
     全是空的，界面看起来只是「没有记录」，用户不会知道索引已经废了。
     """
     global LAST_REPAIR, _READY_PATH
-    if _READY_PATH == DB_PATH:
+    # 标记过就跳过建表；但库文件可能被用户/同步盘中途删掉，这时缓存标记是错的，
+    # 新文件里没有任何表，后续每条 INSERT 都会 "no such table" 且悄悄失败。
+    if _READY_PATH == DB_PATH and os.path.exists(DB_PATH):
         return True
     try:
         _create()
@@ -173,6 +175,10 @@ def _write_with_retry(fn, attempts=6):
         except Exception as e:
             err = e
             msg = str(e).lower()
+            if "no such table" in msg and i < attempts - 1:
+                # 库文件被删/被换掉后，缓存标记会让建表被跳过 → 重建再写
+                _READY_PATH = None
+                continue
             transient = ("locked" in msg or "readonly" in msg or "busy" in msg)
             if transient and i < attempts - 1:
                 # 0.1 / 0.2 / 0.4 / 0.8 / 1.0s（封顶）：杀毒扫描或另一个实例的
@@ -212,6 +218,7 @@ def _read(fn, default, attempts=3):
     以前读失败一律 `except: return []`，界面看起来就是「历史里什么都没有」，
     而实际上记录还在。读重试比写重试更便宜，值得多做两次。
     """
+    global _READY_PATH
     for i in range(attempts):
         try:
             init()
@@ -221,7 +228,12 @@ def _read(fn, default, attempts=3):
             finally:
                 con.close()
         except Exception as e:
-            if "locked" in str(e).lower() and i < attempts - 1:
+            msg = str(e).lower()
+            if "no such table" in msg and i < attempts - 1:
+                # 库文件被删/被换掉：缓存说建过表，实际新文件是空的。重建后再读一次。
+                _READY_PATH = None
+                continue
+            if "locked" in msg and i < attempts - 1:
                 time.sleep(0.08 * (i + 1))
                 continue
             return default

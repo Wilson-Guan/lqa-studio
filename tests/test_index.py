@@ -471,3 +471,18 @@ def test_search_treats_wildcards_as_literal(db, tmp_path):
     assert [os.path.basename(r[1]) for r in index.search("player_name")] == ["c.png"]
     assert index.count_matches("player_name") == 1
     assert len(index.search("player")) == 2
+
+
+def test_survives_db_file_deleted_underneath(db, tmp_path):
+    """库文件被删/被同步盘换掉后要自愈：不能因为「建过表」的缓存标记就永远写不进去。"""
+    import os
+
+    _mk(tmp_path, "one.png")
+    assert index.count() == 1
+
+    os.remove(index.DB_PATH)
+
+    assert index.count() == 0          # 不是 1（旧记录确实没了），也不该抛异常
+    _mk(tmp_path, "two.png")
+    assert index.count() == 1
+    assert [r[2] for r in index.search("")] == ["two.png"]
