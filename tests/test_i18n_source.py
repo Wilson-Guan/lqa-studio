@@ -85,8 +85,60 @@ def test_tr_behaviour():
     assert i18n.tr("已取消") == "Cancelled"
     assert i18n.tr("没有这句") == "没有这句"      # 未收录时原样返回
     i18n.set_lang("ja")
-    assert i18n.tr("已取消") == "Cancelled"      # 日韩回退英文
+    assert i18n.tr("已取消") == i18n.JA_BY_ZH["已取消"]
+    # 没写日文的句子回退英文，别露中文
+    assert i18n.tr("读取信息失败：%s") == i18n.EN_BY_ZH["读取信息失败：%s"]
+    i18n.set_lang("ko")
+    assert i18n.tr("已取消") == i18n.KO_BY_ZH["已取消"]
     i18n.set_lang("zh")
+
+
+def _ph(text):
+    return sorted(re.findall(r"%[-+ .0-9]*[sdfr%]", text))
+
+
+def test_ja_ko_tr_tables_are_well_formed():
+    """日/韩补充表：键必须在英文表里、两张表键集一致、占位符与中文原文一致。"""
+    ja, ko, en = i18n.JA_BY_ZH, i18n.KO_BY_ZH, i18n.EN_BY_ZH
+    assert set(ja) == set(ko), "日/韩补充表键集不一致：%r" % (
+        sorted(set(ja) ^ set(ko))[:6],)
+    missing = sorted(k for k in ja if k not in en)
+    assert not missing, "补充表里这些键在英文表里不存在（拼写错？）：%r" % missing[:5]
+    bad = [(k, ja[k]) for k in ja if _ph(k) != _ph(ja[k])]
+    bad += [(k, ko[k]) for k in ko if _ph(k) != _ph(ko[k])]
+    assert not bad, "占位符对不上（格式化会抛 TypeError）：%r" % bad[:4]
+
+
+def test_ja_ko_cover_the_visible_page_copy():
+    """页面上看得见的标签/状态必须有日韩译文：日文界面里露英文像没翻译完。"""
+    required = [
+        "待机", "秒（0=不限）", "选窗口则优先录窗口，不选则按上方区域",
+        "录音中", "录屏中", "处理中…", "计算中…", "主题", "界面缩放",
+        "设置已保存", "已复制路径", "没有历史记录", "模型加载中…",
+    ]
+    for lang, table in (("ja", i18n.JA_BY_ZH), ("ko", i18n.KO_BY_ZH)):
+        missing = [k for k in required if k not in table]
+        assert not missing, "%s 缺这些页面文案：%r" % (lang, missing)
+
+
+def test_ja_ko_translations_are_not_just_copied():
+    """补的表不能直接抄中文原文（标题/专名除外），韩文里也不该出现汉字。
+
+    日文本来就用汉字，不能用「有没有中文」来判；这里改判「有没有真译」。
+    """
+    allow = ("中文 / English / 日本語 / 한국어（立即生效）",)
+
+    def readable_same(text):
+        # 日语里「今日」这类汉字词本来就该一样：去掉占位符后只剩汉字/标点才算
+        bare = re.sub(r"%[-+ .0-9]*[sdfr%]", "", text)
+        return len(bare) <= 6 and not re.search(r"[a-zA-Z]", bare)
+
+    for name, table in (("ja", i18n.JA_BY_ZH), ("ko", i18n.KO_BY_ZH)):
+        copied = [k for k, v in table.items()
+                  if k not in allow and v == k and not readable_same(k)]
+        assert not copied, "%s 这些条目直接抄了中文：%r" % (name, copied[:5])
+    han = [k for k, v in i18n.KO_BY_ZH.items() if k not in allow and CJK.search(v)]
+    assert not han, "韩文译文里夹着汉字：%r" % han[:5]
 
 
 def test_placeholder_keys_are_always_formatted():
