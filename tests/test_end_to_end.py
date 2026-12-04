@@ -480,6 +480,20 @@ def test_cli_prune_history_dry_run_is_safe(tmp_path):
     assert out.returncode == 0, out.stderr[-400:]
     assert "将删除" in out.stdout and "--dry-run" in out.stdout
 
+    kind = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                           "--prune-history", "30", "--kind", "shot", "--dry-run"],
+                          cwd=root, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=240, env=env)
+    assert kind.returncode == 0, kind.stderr[-400:]
+    assert "shot" in kind.stdout
+
+    wrong_kind = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                                 "--prune-history", "30", "--kind", "bogus"],
+                                cwd=root, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=240, env=env)
+    assert wrong_kind.returncode == 2
+    assert "--kind" in wrong_kind.stdout
+
     bad = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
                           "--prune-history", "abc"],
                          cwd=root, capture_output=True, text=True, encoding="utf-8",

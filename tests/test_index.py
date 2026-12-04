@@ -580,3 +580,26 @@ def test_last_backup_reports_newest(tmp_path, monkeypatch):
     path, ts = index.last_backup()
     assert path.endswith("history.db.bak-20260102_010101")
     assert ts > 0
+
+
+def test_prune_can_limit_to_one_kind(db, tmp_path):
+    """只清某一类旧记录：截图清掉、录音留着。"""
+    import time as _t
+    import sqlite3
+
+    shot = _mk(tmp_path, "old_shot.png")
+    audio = _mk(tmp_path, "old_audio.wav")
+    # _mk 默认记成 shot，这里把录音那条改成 audio 且都设成 40 天前
+    con = sqlite3.connect(index.DB_PATH)
+    con.execute("UPDATE items SET created=?", (_t.time() - 40 * 86400,))
+    con.execute("UPDATE items SET kind='audio' WHERE path=?", (audio,))
+    con.commit()
+    con.close()
+
+    assert index.prune(30, kind="shot", dry_run=True) == 1
+    assert index.prune(30, kind="shot") == 1
+    left = [r[2] for r in index.search("")]
+    assert left == ["old_audio.wav"], "只该清掉截图那条"
+    # 全部类清：剩下的录音这条也走
+    assert index.prune(30) == 1
+    assert index.count() == 0

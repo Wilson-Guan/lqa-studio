@@ -364,11 +364,11 @@ def last_backup():
         return "", 0.0
 
 
-def prune(days, dry_run=False, backup=True):
+def prune(days, dry_run=False, backup=True, kind=None):
     """删掉登记时间早于 days 天的索引记录（只删索引，不动文件）。返回会删/已删的条数。
 
     长期使用后 history.db 会一直涨：老的截图/转写早被移走或不要了，记录却还在，
-    搜索越来越慢、统计也被旧数据拖着。
+    搜索越来越慢、统计也被旧数据拖着。`kind` 给了就只清这一类（shot/audio/screen/video）。
 
     真删之前先整库备份一份（`history.db.bak-时间戳`）：这是不可撤销的操作，
     而库本身只有几十 KB~几 MB，备份比事后懊悔便宜。
@@ -378,10 +378,15 @@ def prune(days, dry_run=False, backup=True):
     try:
         init()
         cutoff = time.time() - max(0.0, float(days)) * 86400
+        conds, args = ["created < ?"], [cutoff]
+        if kind:
+            conds.append("kind=?")
+            args.append(kind)
+        where = " AND ".join(conds)
         con = sqlite3.connect(DB_PATH)
         try:
-            n = con.execute("SELECT COUNT(*) FROM items WHERE created < ?",
-                            (cutoff,)).fetchone()[0]
+            n = con.execute("SELECT COUNT(*) FROM items WHERE " + where,
+                            args).fetchone()[0]
             if not dry_run and n:
                 if backup:
                     # 先把 WAL 落进主库，否则只复制主文件会漏掉最近的写入
@@ -397,7 +402,7 @@ def prune(days, dry_run=False, backup=True):
                         trim_backups()
                     except Exception:
                         pass
-                con.execute("DELETE FROM items WHERE created < ?", (cutoff,))
+                con.execute("DELETE FROM items WHERE " + where, args)
                 con.commit()
         finally:
             con.close()
