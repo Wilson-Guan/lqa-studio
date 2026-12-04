@@ -24,7 +24,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.201"
+APP_VER = "1.8.202"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1328,28 +1328,61 @@ def llm_judge(asr_text, ref_en, backend="ollama", model="qwen3.5:4b",
         return None
 
 
-def watch_directory(dir_path, on_new_file, interval=2.0):
-    """后台轮询目录，发现新文件回调 on_new_file(path)。返回 stop_event。"""
+def watch_directory(dir_path, on_new_file, interval=2.0, settle=2.0):
+    """后台轮询目录，发现新文件回调 on_new_file(path)。返回 stop_event。
+
+    只处理「已经写完」的文件：拷一个大视频进去时文件会一直变大，发现即
+    处理只会拿到半个图/半段音频——OCR 出乱码、转写直接失败，用户还以为
+    自动处理坏了。规则：
+
+    · 发现时文件的 mtime 已经比现在老 `settle` 秒：写完了，立刻处理；
+    · 否则等大小隔一次轮询没变化（或年龄过了 `settle`）再处理。
+
+    目录暂时不在（U 盘拔出、路径改名）也不算失败：下一轮继续看，线程不退出。
+    """
     import threading as _th
     stop = _th.Event()
     seen = set()
+    pending = {}          # path -> 上一次看到的字节数
     if dir_path and os.path.isdir(dir_path):
-        for fn in os.listdir(dir_path):
-            seen.add(os.path.join(dir_path, fn))
+        try:
+            for fn in os.listdir(dir_path):
+                seen.add(os.path.join(dir_path, fn))
+        except Exception:
+            pass
 
     def run():
         while not stop.is_set():
             try:
-                for fn in os.listdir(dir_path):
-                    p = os.path.join(dir_path, fn)
-                    if os.path.isfile(p) and p not in seen:
-                        seen.add(p)
-                        try:
-                            on_new_file(p)
-                        except Exception:
-                            pass
+                names = os.listdir(dir_path)
             except Exception:
-                pass
+                names = []
+            for fn in names:
+                if stop.is_set():
+                    break
+                p = os.path.join(dir_path, fn)
+                if p in seen or not os.path.isfile(p):
+                    continue
+                try:
+                    size = os.path.getsize(p)
+                    age = time.time() - os.path.getmtime(p)
+                except OSError:
+                    continue
+                if size <= 0:
+                    continue                     # 刚建出来，还没写内容
+                unchanged = pending.get(p) == size
+                if not unchanged and age < settle:
+                    pending[p] = size            # 还在写，下一轮再看
+                    continue
+                seen.add(p)
+                pending.pop(p, None)
+                try:
+                    on_new_file(p)
+                except Exception:
+                    pass                          # 单个文件失败不影响后面的
+            # 文件被移走/删掉时 pending 里别留垃圾
+            for gone in [k for k in pending if not os.path.exists(k)]:
+                pending.pop(gone, None)
             stop.wait(interval)
     _th.Thread(target=run, daemon=True).start()
     return stop
