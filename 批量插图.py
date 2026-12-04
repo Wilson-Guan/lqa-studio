@@ -10,6 +10,7 @@
     python 批量插图.py mapping.tsv                # 每行: 行号<TAB>图片绝对路径
     python 批量插图.py mapping.tsv --dry-run      # 只打印将要做什么
     python 批量插图.py mapping.tsv --verify       # 写完整格回读确认 embed-image
+    python 批量插图.py mapping.tsv --skip-existing # 已有图的格子跳过（中断后重跑）
 
 mapping.tsv 例:
     95	D:\\shot\\a.png
@@ -169,6 +170,7 @@ def main():
     path = sys.argv[1]
     dry = "--dry-run" in sys.argv
     do_verify = "--verify" in sys.argv
+    skip_existing = "--skip-existing" in sys.argv
     if not dry and (not TOKEN or not SHEET):
         print("未配置飞书表格 token/页签：请在 LQA Studio 设置页填写后重试"
               "（--dry-run 不需要配置）")
@@ -191,10 +193,15 @@ def main():
             print("  - %s" % f)
         return 3
 
-    ok_rows, bad_rows = [], []
+    ok_rows, bad_rows, skipped = [], [], []
     for row, img in items:
         if dry:
             print("[dry] %s%d <- %s" % (COL, row, img))
+            continue
+        if skip_existing and verify(row):
+            # 中断后重跑：已经插好的格子不再传一遍（每格 ~1 秒，几十格就是几分钟）
+            skipped.append(row)
+            print("SKIP %s%d 已有图" % (COL, row))
             continue
         r = set_image(row, img)
         if r.get("ok"):
@@ -214,8 +221,10 @@ def main():
         if miss:
             print("回读不到图的行: %s" % miss)
 
-    print("成功 %d，失败 %d%s" % (len(ok_rows), len(bad_rows),
-                                 ("，回读不到 %d" % len(miss)) if miss else ""))
+    print("成功 %d，失败 %d%s%s" % (
+        len(ok_rows), len(bad_rows),
+        ("，跳过 %d（已有图）" % len(skipped)) if skipped else "",
+        ("，回读不到 %d" % len(miss)) if miss else ""))
     # 回读不到 = 表格那边实际没有图：接口说 OK 也不能算成功，
     # 否则脚本/caller 会把「写了但没落地」当成跑完了
     return 0 if not bad_rows and not miss else 2

@@ -63,3 +63,45 @@ def test_verify_miss_is_a_failure_exit_code(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mod, "verify", lambda row: True)
     monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv), "--verify"])
     assert mod.main() == 0
+
+
+def test_skip_existing_avoids_reupload(tmp_path, monkeypatch, capsys):
+    """中断后重跑：已有图的格子不再传一遍，也不算失败。"""
+    mod = _load()
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+    tsv = tmp_path / "m.tsv"
+    tsv.write_text("95\t%s\n96\t%s\n" % (img, img), encoding="utf-8")
+
+    monkeypatch.setattr(mod, "TOKEN", "tok")
+    monkeypatch.setattr(mod, "SHEET", "sheet")
+    monkeypatch.setattr(mod, "verify", lambda row: row == 95)      # 95 已有图
+    written = []
+    monkeypatch.setattr(mod, "set_image",
+                        lambda row, path: (written.append(row) or
+                                           {"ok": True, "data": {"file_token": "ft"}}))
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv), "--skip-existing"])
+
+    assert mod.main() == 0
+    assert written == [96], "已有图的格子不该重传"
+    out = capsys.readouterr().out
+    assert "SKIP" in out and "跳过 1" in out
+
+
+def test_without_skip_existing_still_writes_everything(tmp_path, monkeypatch):
+    mod = _load()
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+    tsv = tmp_path / "m.tsv"
+    tsv.write_text("95\t%s\n" % img, encoding="utf-8")
+
+    monkeypatch.setattr(mod, "TOKEN", "tok")
+    monkeypatch.setattr(mod, "SHEET", "sheet")
+    monkeypatch.setattr(mod, "verify", lambda row: True)
+    written = []
+    monkeypatch.setattr(mod, "set_image",
+                        lambda row, path: (written.append(row) or
+                                           {"ok": True, "data": {"file_token": "ft"}}))
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv)])
+    assert mod.main() == 0
+    assert written == [95]
