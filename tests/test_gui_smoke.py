@@ -3615,3 +3615,49 @@ def test_lang_page_fits_min_window_without_squeeze(studio_app):
     assert not sc.scrollable(), (
         "语言包页在最小窗口就出现滚动条：内容 %.0f > 视口 %.0f" % (
             sc.inner.winfo_reqheight(), sc.canvas.winfo_height()))
+
+
+def test_list_empty_states_have_hierarchy_and_fit_short_results(studio_app):
+    """历史与语言包空状态有主次层级，矮结果区优先保留完整标题。"""
+    import i18n
+    from theme import T
+
+    studio, root = studio_app
+    root.deiconify()
+    root.geometry("1000x700")
+    for _ in range(6):
+        root.update_idletasks()
+        root.update()
+
+    # 只改当前列表视图状态，不触碰历史数据库。
+    studio.lb_hist.delete(0, "end")
+    studio._hist_flt = ("", None, None, None, "created")
+    studio.sw_hist_missing.set(False)
+    studio._update_hist_empty_state()
+    root.update()
+    assert studio.lb_hist_empty.cget("text") == i18n.t("empty_hist_title")
+    assert studio.lb_hist_empty_hint.cget("text") == i18n.t("empty_hist_hint")
+    assert "bold" in str(studio.lb_hist_empty.cget("font"))
+
+    studio._hist_flt = ("missing-name", None, None, None, "created")
+    studio._update_hist_empty_state()
+    assert studio.lb_hist_empty.cget("text") == i18n.t("empty_hist_filtered_title")
+    assert studio.lb_hist_empty_hint.cget("text") == i18n.t("empty_hist_filtered_hint")
+
+    studio.select("lang")
+    for _ in range(6):
+        root.update_idletasks()
+        root.update()
+    host = studio.lang_result_host
+    assert studio.lb_lang_empty.cget("text") == i18n.t("empty_lang_title")
+    if host.winfo_height() < int(90 * T.scale):
+        assert not studio.lb_lang_empty_hint.winfo_manager()
+    else:
+        assert studio.lb_lang_empty_hint.winfo_manager()
+    assert studio.lb_lang_empty.winfo_height() >= studio.lb_lang_empty.winfo_reqheight() - 2
+
+    no_hit = i18n.t("msg_lang_no_hit") % "sword"
+    studio._set_lang_empty_state(no_hit, i18n.t("empty_lang_nohit_hint"))
+    root.update_idletasks()
+    assert studio.lb_lang_empty.cget("text") == no_hit
+    assert studio.lb_lang_empty_hint.cget("text") == i18n.t("empty_lang_nohit_hint")

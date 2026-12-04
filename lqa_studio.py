@@ -1317,13 +1317,16 @@ class Studio:
         self._lang_hover_line = None
         self.txt_lang.configure(state="disabled")
         self._placeholder(self.txt_lang, t("ph_lang"))
-        self.lang_empty_overlay, self.lb_lang_empty = self._create_list_empty_state(
-            self.lang_result_host, I_SEARCH, t("ph_lang"))
+        self.lang_empty_overlay, self.lb_lang_empty, self.lb_lang_empty_hint = (
+            self._create_list_empty_state(
+                self.lang_result_host, I_SEARCH, t("empty_lang_title"),
+                t("empty_lang_hint")))
         # 以相对尺寸覆盖结果区，窗口缩放时空状态仍在内容区正中。
         self.lang_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.txt_lang.bind("<Motion>", self._lang_row_hover, add="+")
         self.txt_lang.bind("<Leave>", self._lang_row_leave, add="+")
-        self._lang_empty_message = t("ph_lang")
+        self._lang_empty_message = t("empty_lang_title")
+        self._lang_empty_hint_message = t("empty_lang_hint")
         self.lang_result_host.bind("<Configure>", self._lang_empty_resize, add="+")
         # 最小窗口里结果框只有 4 行：双击放大到独立窗口读全文
         self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
@@ -1377,8 +1380,9 @@ class Studio:
         self.txt_lang.delete("1.0", "end")
         self.txt_lang._ph = False
         if not rows:
-            self.txt_lang.insert("end", t("msg_lang_no_hit") % q)
-            self._set_lang_empty_state(t("msg_lang_no_hit") % q)
+            no_hit = t("msg_lang_no_hit") % q
+            self.txt_lang.insert("end", no_hit)
+            self._set_lang_empty_state(no_hit, t("empty_lang_nohit_hint"))
         else:
             self.txt_lang.insert("end", self._lang_lines(rows))
             self._set_lang_empty_state()
@@ -1398,46 +1402,64 @@ class Studio:
         finally:
             con.close()
 
-    def _create_list_empty_state(self, parent, icon, message):
+    def _create_list_empty_state(self, parent, icon, title, hint):
         overlay = tk.Frame(parent, bg=T.surface2)
         content = tk.Frame(overlay, bg=T.surface2)
         content.pack(expand=True, padx=int(24 * T.scale), pady=int(10 * T.scale))
         badge = tk.Label(content, text=icon, bg=T.surface3, fg=T.accent,
                          font=(T.f_icon, T.fs_heading), padx=int(10 * T.scale),
-                         pady=int(7 * T.scale))
+                         pady=int(7 * T.scale), bd=0)
         badge.pack(pady=(0, int(8 * T.scale)))
-        label = tk.Label(content, text=message, bg=T.surface2, fg=T.dim2,
-                         font=(T.f_ui, T.fs_body), justify="center", wraplength=0)
+        label = tk.Label(content, text=title, bg=T.surface2, fg=T.text,
+                         font=(T.f_ui, T.fs_body, "bold"), justify="center",
+                         wraplength=0)
         label.pack(fill="x")
+        hint_label = tk.Label(content, text=hint, bg=T.surface2, fg=T.dim2,
+                              font=(T.f_ui, T.fs_caption), justify="center",
+                              wraplength=0)
+        hint_label.pack(fill="x", pady=(int(4 * T.scale), 0))
 
         def _fit(e):
-            # 列表区很矮时（最小窗口的语言包结果区只有 3 行）图标会挤掉文字：
-            # 高度不够就先不要徽章，保证提示语完整显示
-            label.configure(wraplength=max(int(120 * T.scale),
-                                           e.width - int(48 * T.scale)))
-            if e.height < int(88 * T.scale):
+            # 语言包结果区在最小窗口里很矮：先收起装饰与辅助说明，
+            # 让最重要的标题完整可见；历史页空间充足时显示完整层级。
+            wrap = max(int(120 * T.scale), e.width - int(48 * T.scale))
+            label.configure(wraplength=wrap)
+            hint_label.configure(wraplength=wrap)
+            if e.height < int(152 * T.scale):
                 if badge.winfo_manager():
                     badge.pack_forget()
+                content.pack_configure(pady=int(4 * T.scale))
             elif not badge.winfo_manager():
                 badge.pack(pady=(0, int(8 * T.scale)), before=label)
+                content.pack_configure(pady=int(10 * T.scale))
+            if e.height >= int(90 * T.scale):
+                if not hint_label.winfo_manager():
+                    hint_label.pack(fill="x", pady=(int(4 * T.scale), 0))
+            elif hint_label.winfo_manager():
+                hint_label.pack_forget()
         overlay.bind("<Configure>", _fit, add="+")
-        return overlay, label
+        return overlay, label, hint_label
 
-    def _set_lang_empty_state(self, message=None):
+    def _set_lang_empty_state(self, message=None, hint=None):
         if not hasattr(self, "lang_empty_overlay"):
             return
         if message:
             self._lang_empty_message = message
+            self._lang_empty_hint_message = hint or t("empty_lang_hint")
             self.lb_lang_empty.configure(text=message)
+            self.lb_lang_empty_hint.configure(text=self._lang_empty_hint_message)
             self.lang_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
         else:
             self._lang_empty_message = ""
+            self._lang_empty_hint_message = ""
             self.lang_empty_overlay.place_forget()
 
     def _lang_empty_resize(self, event):
         if not getattr(self, "_lang_empty_message", ""):
             return
         self.lb_lang_empty.configure(
+            wraplength=max(int(120 * T.scale), event.width - int(48 * T.scale)))
+        self.lb_lang_empty_hint.configure(
             wraplength=max(int(120 * T.scale), event.width - int(48 * T.scale)))
 
     def _style_lang_result_rows(self, start_line=1):
@@ -1526,7 +1548,17 @@ class Studio:
         if self.lb_hist.size():
             self.hist_empty_overlay.place_forget()
         else:
-            self.lb_hist_empty.configure(text=t("hist_match_count") % 0)
+            q, kind, date_from, date_to, _order = getattr(
+                self, "_hist_flt", ("", None, None, None, ""))
+            missing_only = bool(getattr(self, "sw_hist_missing", None)
+                                and self.sw_hist_missing.get())
+            filtered = bool(q or kind or date_from or date_to or missing_only)
+            title_key = ("empty_hist_filtered_title" if filtered
+                         else "empty_hist_title")
+            hint_key = ("empty_hist_filtered_hint" if filtered
+                        else "empty_hist_hint")
+            self.lb_hist_empty.configure(text=t(title_key))
+            self.lb_hist_empty_hint.configure(text=t(hint_key))
             self.hist_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
 
     def _lang_lines(self, rows):
@@ -2361,8 +2393,10 @@ class Studio:
         self.lb_hist.pack(side="left", fill="both", expand=True)
         self.hist_scroll = ThinScroll(self.hist_list_host, self.lb_hist, bg=T.surface2)
         self.hist_scroll.pack(side="right", fill="y", padx=(2, 4), pady=4)
-        self.hist_empty_overlay, self.lb_hist_empty = self._create_list_empty_state(
-            self.hist_list_host, I_HISTORY, t("hist_match_count") % 0)
+        self.hist_empty_overlay, self.lb_hist_empty, self.lb_hist_empty_hint = (
+            self._create_list_empty_state(
+                self.hist_list_host, I_HISTORY, t("empty_hist_title"),
+                t("empty_hist_hint")))
         self._hist_hover_row = None
         self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
         self.lb_hist.bind("<Return>", self._open_hist_selected)
