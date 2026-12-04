@@ -62,6 +62,7 @@ import index as history
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
 GB = 1024 ** 3
 CRASH_LOG_MAX = 1024 * 1024   # 崩溃日志超过 1MB 轮转一份 .1
+SELF_CHECK_SCHEMA = 1        # --self-check --json / 诊断包 selfcheck.json 的结构版本
 HIST_MISSING_SCAN = 5000      # 「只看失效」最多扫这么多条（够覆盖正常使用）
 HIST_MISSING_SYNC = 400       # 超过这个条数就挪后台扫，别冻住界面
 # 不进导出文件/诊断包的敏感项（导出是「剔除」，诊断包是「打码」：
@@ -102,6 +103,7 @@ def build_diagnostics(st, path, lite=False):
         try:
             check_items = self_check_items(st)
             z.writestr("selfcheck.json", json.dumps({
+                "schema_version": SELF_CHECK_SCHEMA,
                 "app": APP_NAME, "version": APP_VER,
                 "mode": "lite" if lite else "pro",
                 "items": [dict(key=it["key"].strip(), value=it["value"],
@@ -7088,6 +7090,8 @@ def main():
             # 机器可读版：脚本/CI 判断「缺哪一项」，不要靠解析中文行
             items = self_check_items(_st)
             payload = {
+                # 结构版本：将来给 items 加字段/改语义时递增，消费方据此判断兼容
+                "schema_version": SELF_CHECK_SCHEMA,
                 "app": APP_NAME,
                 "version": APP_VER,
                 "platform": sys.platform,

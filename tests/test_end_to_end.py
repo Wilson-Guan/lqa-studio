@@ -383,6 +383,7 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
     # 机器可读的一份：支持方先看 missing/warnings，不用逐行读中文报告
     with zipfile.ZipFile(str(out)) as z:
         check = json.loads(z.read("selfcheck.json").decode("utf-8"))
+    assert check["schema_version"] == 1
     assert check["items"], "selfcheck.json 至少要有一项"
     assert all(it["level"] in ("ok", "warn", "missing") for it in check["items"])
     assert "db_size=" in meta and "db_last_error=" in meta
@@ -402,6 +403,7 @@ def test_cli_self_check_json_is_machine_readable(tmp_path):
                          cwd=root, capture_output=True, text=True, timeout=240)
     assert out.returncode in (0, 2), out.stderr[-500:]
     data = json.loads(out.stdout)
+    assert data["schema_version"] == 1, "结构版本要显式给出，脚本据此判断兼容"
     assert data["app"] == "LQA Studio"
     assert data["version"] and data["platform"]
     assert data["items"] and all(it["level"] in ("ok", "warn", "missing")

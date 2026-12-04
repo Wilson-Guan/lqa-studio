@@ -121,6 +121,11 @@
 
 **现测（2026-12-05）**：`test_lite_pages_fit_min_window` 在 1000×700 通过（12 秒）；录屏页短屏已改为滚动（见下一条升级记录），等美学线在 768 高真机复测。
 
+## 最近一次升级（2026-12-06 01:30）
+- 主题：自检 JSON 没有结构版本。发布冒烟和脚本消费者已经按 `items[].level`、`missing`、`warnings` 这套结构写死断言，将来加字段或改语义时无从判断兼容。
+- 改法：`--self-check --json` 与诊断包 `selfcheck.json` 都带上 `schema_version: 1`（常量 `SELF_CHECK_SCHEMA` 与代码放一起，将来改结构时一起递增）；README 的开关说明补一句。
+- 验证：CLI 用例断言 `schema_version == 1`、诊断包用例同样断言；本机跑两条路径都输出 1。`test_end_to_end` 相关 2 项通过。版本 1.8.242。
+
 ## 最近一次升级（2026-12-06 00:50）
 - 主题：冒烟只知道「缺了几项」，分不清「CI 环境少 ffmpeg」和「打包把 faster-whisper 裁掉了」。两者都算 missing，日志上看不出区别——而后者正是用户装完才发现「转写没反应」的原因。
 - 改法：冒烟步骤把自检 JSON 解析出来，对 `faster-whisper / soundcard / Pillow / numpy / pywin32` 这五个**必须打进包**的模块做硬性检查，缺任何一个直接中止发布；缺 ffmpeg/tesseract 仍然算正常（那是 CI 环境的事）。
