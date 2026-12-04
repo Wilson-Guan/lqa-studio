@@ -171,3 +171,69 @@ def test_feishu_sheet_precedence(monkeypatch):
 
     monkeypatch.setattr(utils, "load_settings", lambda: {})
     assert tm.feishu_sheet() == tm.FEISHU_SHEET_DEFAULT
+
+
+def test_scan_all_terms_optimized_matches_naive_reference(tmp_path):
+    """倒排表加速后结果必须和「逐条遍历全部术语」的朴素实现完全一致。"""
+    import sqlite3
+
+    terms = {
+        "金融博物馆": "Museum of Finance",
+        "皇家海军": "Royal Navy",
+        "联合矿业商会": "United Mining Industry",
+        "关键命中": "Critical Hits",
+        "皇家礼堂": "Royal Hall",
+        "矿业公司": "Mining Company",
+        "旧市政厅": "Old Town Hall",
+    }
+    lines = [
+        "Welcome to the Museum of Finance",          # 完全一致 → 不报
+        "The Finance Museum of Art is amazing",      # 像但不一样 → 报
+        "Royal Air Navy recruiting now",             # 共享 1 词 → 不报
+        "Meet me at the Royal Hall tonight",         # 完全一致 → 不报
+        "Critical Damage increased",                 # 共享 1 词 → 不报
+        "The Old Miner Hall is closed",              # 共享 1 词 → 不报
+        "United Mining Industries are hiring",       # 像但不一样 → 报
+        "Nothing to see here",
+    ]
+    db = str(tmp_path / "ref.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, zh text, en text)")
+    for i, en in enumerate(lines):
+        con.execute("insert into lp values (?,?,?)", (str(i), "", en))
+    con.commit()
+    con.close()
+
+    def naive():
+        en_std, en_words = {}, {}
+        for zh, en in terms.items():
+            low = en.lower()
+            en_std[low] = zh
+            seq = terminology._seq(low)
+            if len(seq) >= 2:
+                en_words[low] = (zh, seq)
+        out = []
+        for idx, en in enumerate(lines):
+            suspicious, seen = [], set()
+            for w in terminology.TERM_RE.findall(en):
+                low = w.lower()
+                if low in seen or low in terminology.STOPWORDS or len(low) < 4:
+                    continue
+                seen.add(low)
+                if low in en_std:
+                    continue
+                seq = terminology._seq(low)
+                if len(seq) < 2:
+                    continue
+                zh = ""
+                for _e, (z, e_seq) in en_words.items():
+                    if seq != e_seq and terminology._close_enough(seq, e_seq):
+                        zh = z
+                        break
+                if zh:
+                    suspicious.append((w, zh))
+            if suspicious:
+                out.append((str(idx), en, suspicious))
+        return out
+
+    assert terminology.scan_all_terms(terms, db) == naive()

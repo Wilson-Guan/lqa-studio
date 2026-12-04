@@ -243,7 +243,11 @@ def _close_enough(seq, e_seq):
     规则：共享 ≥2 词、短语不比标准译法多出 2 个词以上、标准译法至少一半的词在场。
     代价：两词术语里的单个词替换（Critical Hits vs Critical Damage）不报。
     """
-    a, b = frozenset(seq), frozenset(e_seq)
+    return _close_sets(frozenset(seq), frozenset(e_seq))
+
+
+def _close_sets(a, b):
+    """_close_enough 的集合版：批量扫描时集合已经算好，别再每条重建一遍。"""
     shared = len(a & b)
     if shared < 2:
         return False
@@ -265,18 +269,29 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
         terms = load_terms()
     en_std = {}
     en_words = {}
+    # 词 → 含该词的标准译法；`_close_enough` 要求「共享 ≥2 词」，一条候选短语只需和
+    # 「至少共享 2 个词」的标准译法比对。以前是每条短语都遍历全部术语：几千条术语 ×
+    # 几万个条目 = 上亿次 frozenset 比较，界面看起来像卡死。
+    by_word = {}
     for zh, en in terms.items():
         low = en.lower()
         en_std[low] = zh
         seq = _seq(low)
         if len(seq) >= 2:
-            en_words[low] = (zh, seq)
+            # 同一条标准译法登记两次时后者覆盖 zh，但位置仍是第一次（与旧实现一致）
+            fresh = low not in en_words
+            en_words[low] = (zh, seq, frozenset(seq))
+            if fresh:
+                for w in set(seq):
+                    by_word.setdefault(w, []).append(low)
+    term_order = {low: i for i, low in enumerate(en_words)}
     db = db_path or os.path.join(HERE, "langpack.db")
     con = sqlite3.connect(db)
     rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
     con.close()
     results = []
     total = len(rows)
+    memo = {}          # 同一个短语在成百上千条里重复出现，查一次就够
     for i, (idx, en) in enumerate(rows):
         words = TERM_RE.findall(en)
         suspicious = []
@@ -288,14 +303,27 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
             seen.add(low)
             if low in en_std:
                 continue
-            seq = _seq(low)
-            if len(seq) < 2:
-                continue
-            zh = ""
-            for e, (z, e_seq) in en_words.items():
-                if seq != e_seq and _close_enough(seq, e_seq):
-                    zh = z
-                    break
+            if low in memo:
+                zh = memo[low]
+            else:
+                zh = ""
+                seq = _seq(low)
+                if len(seq) >= 2:
+                    # 只比「共享至少 2 个词」的候选：按各词倒排表累计命中次数，
+                    # 次数 <2 的不可能通过 _close_enough，直接跳过多余的比较。
+                    pset = frozenset(seq)
+                    shared = {}
+                    for word in pset:
+                        for cand_low in by_word.get(word, ()):
+                            shared[cand_low] = shared.get(cand_low, 0) + 1
+                    for cand_low in sorted(shared, key=term_order.get):
+                        if shared[cand_low] < 2:
+                            continue
+                        cand_zh, cand_seq, cand_set = en_words[cand_low]
+                        if seq != cand_seq and _close_sets(pset, cand_set):
+                            zh = cand_zh
+                            break
+                memo[low] = zh
             if zh:
                 suspicious.append((w, zh))
         if suspicious:
