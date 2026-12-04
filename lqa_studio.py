@@ -7249,6 +7249,14 @@ def main():
         if not target:
             target = os.path.join(tempfile.gettempdir(),
                                   "LQA-diagnostics_%s.zip" % time.strftime("%Y%m%d_%H%M%S"))
+        else:
+            # 指定的目录可能不可写（只读盘、不存在的盘符、权限受限的共享盘）：
+            # 诊断包本来就是「求助用」的，宁可落到临时目录也别直接失败
+            folder = os.path.dirname(os.path.abspath(target)) or "."
+            if not can_write_dir(folder):
+                alt = os.path.join(tempfile.gettempdir(), os.path.basename(target))
+                _cli_print("目标目录不可写（%s），改写到：%s" % (folder, alt))
+                target = alt
         try:
             build_diagnostics(_st, target, lite=(_st.get("mode") == "lite"))
         except Exception as e:

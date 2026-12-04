@@ -8,6 +8,7 @@
 import os
 import sqlite3
 import subprocess
+import tempfile
 import time
 
 import pytest
@@ -623,3 +624,31 @@ def test_quote_check_accepts_max_merge_option(tmp_path):
     data = json.loads(out.stdout[out.stdout.index("{"):])
     assert data["segments"] >= 1
     assert data["max_merge"] == 5 and data["min_score"] == 0.55, "参数要回显在结果里"
+
+
+def test_cli_diag_falls_back_when_target_unwritable(tmp_path):
+    """指定的诊断包路径不可写时改写到临时目录，而不是直接失败。"""
+    import subprocess
+    import sys
+    import zipfile
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
+                          "--diag", "Z:/definitely/not/here/d.zip"],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=240, env=env)
+    assert out.returncode == 0, out.stderr[-400:]
+    assert "不可写" in out.stdout
+
+    fallback = os.path.join(tempfile.gettempdir(), "d.zip")
+    assert out.stdout.strip().splitlines()[-1] == fallback
+    try:
+        assert os.path.exists(fallback)
+        with zipfile.ZipFile(fallback) as z:
+            assert "meta.txt" in z.namelist()
+    finally:
+        try:
+            os.remove(fallback)
+        except OSError:
+            pass
