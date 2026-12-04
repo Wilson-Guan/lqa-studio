@@ -710,7 +710,10 @@ def test_self_check_items_and_report_are_the_same_source():
     assert all(it["level"] in ("ok", "warn", "missing") for it in items)
     for it, line in zip(items, lines):
         assert line.startswith(it["key"] + ":")
-        assert it["value"] in line
+        assert line.split(":", 1)[1].strip(), "每行都要有值"
+    # 值里可能有会变的项（磁盘剩余两次调用差 0.1 GB），只比不会变的那条
+    version_line = dict(zip([it["key"] for it in items], lines))["版本"]
+    assert utils.APP_VER in version_line
 
 
 def test_self_check_marks_missing_pieces_as_missing(monkeypatch):
@@ -875,3 +878,24 @@ def test_shorten_counts_display_width_for_cjk():
     assert utils.shorten("C:/a.png", 20) == "C:/a.png"
     assert utils.shorten("", 20) == "" and utils.shorten(None, 20) == ""
     assert utils.disp_width("中文") == 4 and utils.disp_width("abc") == 3
+
+
+def test_settings_writes_stay_inside_tmp():
+    """用例里的 save_settings 绝不能落到仓库里真实的 settings.json。
+
+    曾经有一次跑测把 `langpack_db` 改成了 %TEMP%\pytest-of-… 的三行测试库，
+    界面上就变成「语言包条目 3 条」。
+    """
+    import os
+
+    real = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "settings.json")
+    assert os.path.abspath(utils.SETTINGS_PATH) != os.path.abspath(real)
+    assert os.path.basename(os.path.dirname(os.path.abspath(utils.SETTINGS_PATH))).startswith(
+        ("pytest-", "tmp")) or "pytest" in utils.SETTINGS_PATH
+
+    st = dict(utils.default_settings())
+    st["langpack_db"] = "D:/should-not-leak.db"
+    assert utils.save_settings(st) is True
+    with open(real, encoding="utf-8") as fh:
+        assert "should-not-leak" not in fh.read(), "真实设置被用例写脏了"

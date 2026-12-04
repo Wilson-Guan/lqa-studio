@@ -26,6 +26,13 @@ def no_external_windows(monkeypatch):
 @pytest.fixture(autouse=True)
 def isolate_state_files(tmp_path, monkeypatch):
     """把 index / terminology 的落盘路径全部指到 tmp_path。"""
+    # settings.json / secrets.json 也是真实状态：用例里 save_settings() 一写就会
+    # 覆盖主人的主题、路径、语言包。曾经就有一次跑测后 langpack_db 被写成
+    # %TEMP%\pytest-of-… 里的三行测试库，界面「语言包条目 3 条」。
+    utils = importlib.import_module("utils")
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(utils, "SECRETS_PATH", str(tmp_path / "secrets.json"))
+
     index = importlib.import_module("index")
     monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "history.db"))
     monkeypatch.setattr(index, "LAST_REPAIR", "")
