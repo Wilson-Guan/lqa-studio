@@ -4091,6 +4091,21 @@ class Studio:
             self.txt_t.tag_add("ts", start, end)
         self.txt_t.tag_bind("ts", "<Button-1>", self._jump_ts)
 
+    def _play_from(self, seconds):
+        """从第 seconds 秒开始播放当前媒体；失败要说出来（以前是静默 pass）。"""
+        p = getattr(self, "_cur_media", None)
+        if not p or not os.path.exists(p):
+            self.toast.show(t("msg_no_media"), "warn")
+            return False
+        try:
+            popen_hidden(["ffplay", "-nodisp", "-autoexit", "-ss", str(seconds), p])
+            return True
+        except Exception as e:
+            # 常见是没装 ffplay（它随 ffmpeg 一起发行，但有的精简包只有 ffmpeg.exe）：
+            # 以前点时间戳毫无反应，看起来像按钮坏了
+            self.toast.show(t("msg_play_fail") % e, "err")
+            return False
+
     def _jump_ts(self, e=None):
         try:
             idx = self.txt_t.index("@%d,%d" % (e.x, e.y))
@@ -4099,13 +4114,9 @@ class Studio:
             m = re.match(r"\[(\d+\.\d+)-(\d+\.\d+)\]", line)
             if not m:
                 return
-            p = getattr(self, "_cur_media", None)
-            if not p or not os.path.exists(p):
-                return
-            popen_hidden(["ffplay", "-nodisp", "-autoexit",
-                          "-ss", m.group(1), p])
         except Exception:
-            pass
+            return
+        self._play_from(m.group(1))
 
     def _export_csv(self):
         self._export_csv_from(self.txt_t)

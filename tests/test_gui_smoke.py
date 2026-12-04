@@ -3813,3 +3813,49 @@ def test_export_srt_writes_subtitle_file(studio_app, tmp_path, monkeypatch):
     assert not out2.exists()
     assert shown and shown[-1][1] == "warn", shown
     root.update()
+
+
+def test_jump_timestamp_reports_playback_failure(studio_app, tmp_path, monkeypatch):
+    """点时间戳播放失败要说一句，不能静默 pass（没装 ffplay 时看起来像按钮坏了）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show",
+                        lambda text, kind="ok": shown.append((text, kind)))
+
+    # 没有当前媒体：提示，而不是什么都不做
+    studio._cur_media = None
+    assert studio._play_from("3.0") is False
+    assert shown and shown[-1][1] == "warn", shown
+
+    # 有媒体但 ffplay 起不来：给出错误原因
+    media = tmp_path / "a.wav"
+    media.write_bytes(b"x")
+    studio._cur_media = str(media)
+    shown.clear()
+
+    def boom(cmd):
+        raise FileNotFoundError("ffplay not found")
+
+    monkeypatch.setattr(L, "popen_hidden", boom)
+    assert studio._play_from("3.0") is False
+    assert shown and shown[-1][1] == "err" and "ffplay" in shown[-1][0], shown
+
+    # 正常情况：带 -ss 起播
+    calls = []
+    monkeypatch.setattr(L, "popen_hidden", lambda cmd: calls.append(cmd))
+    assert studio._play_from("3.5") is True
+    assert calls and calls[-1][calls[-1].index("-ss") + 1] == "3.5", calls
+
+    # 点时间戳走同一个入口
+    shown.clear()
+    monkeypatch.setattr(L, "popen_hidden", boom)
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "[3.00-5.00] hello")
+    studio.txt_t.configure(state="disabled")
+    root.update()
+    import types
+    studio._jump_ts(types.SimpleNamespace(x=8, y=8))
+    assert shown and shown[-1][1] == "err", shown
