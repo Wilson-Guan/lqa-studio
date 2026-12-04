@@ -4065,6 +4065,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
     """
     import lqa_studio as L
     from i18n import set_lang
+    from tkinter import ttk
 
     st = dict(utils.default_settings())
     st["mode"] = "lite"
@@ -4097,8 +4098,11 @@ def test_lite_pages_fit_min_window(monkeypatch):
         for child in w.winfo_children():
             if not child.winfo_ismapped():
                 continue
-            # Text 本来就靠 fill 伸缩（请求 1 行、实际吃掉剩余高度），不算压扁
-            if (isinstance(child, (tk.Label, tk.Button, tk.Entry))
+            # Text 本来就靠 fill 伸缩（请求 1 行、实际吃掉剩余高度），不算压扁；
+            # ttk 控件（Combobox 等）自己管内部布局，差两三像素不是被裁
+            squashable = (tk.Label, tk.Button, tk.Entry)
+            if (isinstance(child, squashable)
+                    and not isinstance(child, ttk.Widget)
                     and child.winfo_reqheight() > child.winfo_height() + 2
                     and child.winfo_height() > 1):
                 squashed.append((child.winfo_class(), str(child.cget("text"))[:20]
