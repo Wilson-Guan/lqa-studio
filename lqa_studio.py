@@ -7055,14 +7055,18 @@ def main():
             if kind not in ("shot", "audio", "screen", "video"):
                 _cli_print("--kind 只能是 shot / audio / screen / video")
                 raise SystemExit(2)
-        n = history.prune(days, dry_run=dry, kind=kind or None)
-        what = ("「%s」类" % kind) if kind else "全部"
-        if dry:
-            _cli_print("将删除 %d 条%s早于 %d 天前的索引记录（未改动任何文件；去掉 --dry-run 才真删）"
-                       % (n, what, days))
+        with_missing = "--missing" in sys.argv
+        n = history.prune(days, dry_run=dry, kind=kind or None, missing=with_missing)
+        scope = ("「%s」类" % kind) if kind else ""
+        if with_missing:
+            # 失效记录不看日期（文件都没了），措辞上不能只说「早于 N 天」
+            body = "%d 条%s索引记录（早于 %d 天的，加上指向已删文件的）" % (n, scope, days)
         else:
-            _cli_print("已删除 %d 条%s早于 %d 天前的索引记录（只删索引，文件都在原处）"
-                       % (n, what, days))
+            body = "%d 条%s早于 %d 天前的索引记录" % (n, scope, days)
+        if dry:
+            _cli_print("将删除 %s（未改动任何文件；去掉 --dry-run 才真删）" % body)
+        else:
+            _cli_print("已删除 %s（只删索引，文件都在原处）" % body)
             bak = getattr(history, "LAST_PRUNE_BACKUP", "")
             if bak:
                 _cli_print("删前已整库备份：%s（要恢复就把它复制回 history.db）" % bak)

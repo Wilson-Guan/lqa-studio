@@ -603,3 +603,26 @@ def test_prune_can_limit_to_one_kind(db, tmp_path):
     # 全部类清：剩下的录音这条也走
     assert index.prune(30) == 1
     assert index.count() == 0
+
+
+def test_prune_can_also_drop_missing_files(db, tmp_path):
+    """--missing：顺带清掉指向已删文件的记录（这类不看日期）。"""
+    import time as _t
+    import os
+    import sqlite3
+
+    alive = _mk(tmp_path, "alive.png")
+    gone = _mk(tmp_path, "gone.png")
+    con = sqlite3.connect(index.DB_PATH)
+    con.execute("UPDATE items SET created=?", (_t.time(),))     # 都是「今天」的
+    con.commit()
+    con.close()
+    os.remove(gone)
+
+    assert index.prune(30) == 0, "只看日期的话今天的不该被删"
+    assert index.prune(30, missing=True, dry_run=True) == 1
+    assert index.count() == 2, "dry-run 不真删"
+
+    assert index.prune(30, missing=True) == 1
+    assert [r[2] for r in index.search("")] == ["alive.png"]
+    assert os.path.exists(alive)
