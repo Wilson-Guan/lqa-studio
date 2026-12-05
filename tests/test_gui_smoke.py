@@ -9,6 +9,7 @@
 import os
 import time
 import tkinter as tk
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,7 +19,7 @@ PAGES = ("shot", "audio", "screen", "text", "lang", "history", "settings", "abou
 
 
 @pytest.fixture()
-def studio_app(monkeypatch):
+def studio_root(monkeypatch):
     try:
         root = tk.Tk()
     except tk.TclError:
@@ -26,8 +27,6 @@ def studio_app(monkeypatch):
     root.withdraw()
 
     import lqa_studio as L
-    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
-    monkeypatch.setattr(L, "save_settings", lambda s: True)
     # 不去抢真实全局热键、不联网查更新、不扫声卡与编码器
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
     monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
@@ -42,13 +41,35 @@ def studio_app(monkeypatch):
     monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
     monkeypatch.setattr(L.Studio, "_show_onboarding", lambda self: None)
 
-    studio = L.Studio(root)
-    root.update()
-    yield studio, root
     try:
-        root.destroy()
-    except tk.TclError:
-        pass
+        yield root
+    finally:
+        try:
+            root.destroy()
+        except tk.TclError:
+            pass
+
+
+@pytest.fixture()
+def studio_app(studio_root, monkeypatch):
+    import lqa_studio
+
+    monkeypatch.setattr(lqa_studio, "load_settings", lambda: dict(utils.default_settings()))
+    monkeypatch.setattr(lqa_studio, "save_settings", lambda settings: True)
+    studio = lqa_studio.Studio(studio_root)
+    studio_root.update()
+    return studio, studio_root
+
+
+def _open_settings(root, tmp_path, **settings):
+    from lqa_studio import Studio
+
+    assert utils.save_settings(dict(utils.default_settings(),
+                                    out_root=str(tmp_path / "captures"), **settings))
+    studio = Studio(root)
+    studio.select("settings")
+    root.update()
+    return studio
 
 
 def test_all_pages_built(studio_app):
@@ -85,6 +106,75 @@ def test_theme_switch_applies_palette(studio_app):
     studio.save_st()
     root.update()
     assert root.cget("bg").lower() == theme.LIGHT["bg"].lower()
+
+
+def test_save_lite_ui_language(studio_root, tmp_path):
+    pro_config = dict(auto_ocr=True, diarize=True, hf_token="test-hf-token",
+                      llm_judge=True, llm_backend="openai", llm_model="test-model",
+                      llm_endpoint="http://127.0.0.1:8888/v1", llm_api_key="test-llm-key",
+                      langpack_db=str(tmp_path / "langpack.db"))
+    studio = _open_settings(studio_root, tmp_path, mode="lite", ui_lang="zh", lang="zh",
+                            **pro_config)
+    old_page = studio.pages["settings"]
+    assert studio.is_lite and not hasattr(studio, "sw_diarize")
+    assert studio.lb_title.cget("text") == "设置"
+
+    studio.cb_ui_lang.set("en")
+    studio.save_st()
+    studio_root.update()
+
+    saved = utils.load_settings()
+    assert saved["ui_lang"] == "en"
+    assert saved["lang"] == "zh"
+    assert saved["mode"] == "lite"
+    assert {key: saved[key] for key in pro_config} == pro_config
+    assert not old_page.winfo_exists()
+    assert studio.cur == "settings"
+    assert studio.lb_title.cget("text") == "Settings"
+
+
+def test_save_settings_across_mode_switches(studio_root, tmp_path, monkeypatch):
+    import i18n
+
+    studio = _open_settings(studio_root, tmp_path, mode="pro")
+    pro_config = dict(auto_ocr=True, diarize=True, hf_token="test-pro-hf",
+                      llm_judge=True, llm_backend="openai", llm_model="test-pro-model",
+                      llm_endpoint="http://127.0.0.1:9999/v1", llm_api_key="test-pro-key")
+    old_ocr = studio.sw_ocr_after
+    old_backend = studio.cb_llm_backend
+    old_ocr.set(True)
+    studio.sw_diarize.set(True)
+    studio.var_hf_token.set(pro_config["hf_token"])
+    studio.sw_llm.set(True)
+    old_backend.set(pro_config["llm_backend"])
+    studio.var_llm_model.set(pro_config["llm_model"])
+    studio.var_llm_ep.set(pro_config["llm_endpoint"])
+    studio.var_llm_key.set(pro_config["llm_api_key"])
+    studio.cb_mode.set(i18n.t("mode_lite"))
+    studio.save_st()
+    studio_root.update()
+
+    saved = utils.load_settings()
+    assert studio.is_lite and saved["mode"] == "lite"
+    assert not old_backend.winfo_exists() and not old_ocr.winfo_exists()
+    assert {key: saved[key] for key in pro_config} == pro_config
+
+    stale_ocr_get = Mock(return_value=False)
+    monkeypatch.setattr(old_ocr, "get", stale_ocr_get)
+    studio.cb_mode.set(i18n.t("mode_pro"))
+    studio.save_st()
+    studio_root.update()
+
+    stale_ocr_get.assert_not_called()
+    saved = utils.load_settings()
+    assert not studio.is_lite and saved["mode"] == "pro"
+    assert {key: saved[key] for key in pro_config} == pro_config
+    assert studio.sw_ocr_after.get()
+    assert studio.cb_llm_backend.get() == "openai"
+
+    studio.var_llm_model.set("new-pro-model")
+    studio.save_st()
+    assert utils.load_settings()["llm_model"] == "new-pro-model"
 
 
 def test_about_env_filled_in_background(studio_app):

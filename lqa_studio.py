@@ -7005,11 +7005,6 @@ class Studio:
             self.st["fps"] = int(self.cb_fps.get())
         except Exception:
             pass
-        try:
-            if getattr(self, "sw_ocr_after", None) is not None:
-                self.st["auto_ocr"] = bool(self.sw_ocr_after.get())
-        except Exception:
-            pass
         self.st["keep_raw_video"] = self.sw_keep_raw.get()
         self.st["video_audio"] = self.sw_va_default.get()
         # 录屏页的点击高亮/输出选项平时靠控件回调即时写 st；这里再按当前
@@ -7038,15 +7033,16 @@ class Studio:
             self.st["trans_window"] = int(self.st.get("trans_window", 20))
         self.st["vad_filter"] = self.sw_vad.get()
         self.st["seg_sens"] = self.cb_seg.get()
-        self.st["diarize"] = self.sw_diarize.get()
-        self.st["hf_token"] = self.var_hf_token.get().strip()
-        self.st["llm_judge"] = self.sw_llm.get()
-        self.st["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
-        # 这三项原来根本没写回设置：选了后端、改了端点、填了 key 都会被丢掉
-        self.st["llm_backend"] = self.cb_llm_backend.get() or "ollama"
-        self.st["llm_endpoint"] = (self.var_llm_ep.get().strip()
-                                   or "http://localhost:11434")
-        self.st["llm_api_key"] = self.var_llm_key.get().strip()
+        if not self.is_lite:
+            self.st["auto_ocr"] = bool(self.sw_ocr_after.get())
+            self.st["diarize"] = self.sw_diarize.get()
+            self.st["hf_token"] = self.var_hf_token.get().strip()
+            self.st["llm_judge"] = self.sw_llm.get()
+            self.st["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
+            # 这三项原来根本没写回设置：选了后端、改了端点、填了 key 都会被丢掉
+            self.st["llm_backend"] = self.cb_llm_backend.get() or "ollama"
+            self.st["llm_endpoint"] = self.var_llm_ep.get().strip() or "http://localhost:11434"
+            self.st["llm_api_key"] = self.var_llm_key.get().strip()
         self.st["watch_enabled"] = self.sw_watch.get()
         self.st["video_quality"] = quality_value(self.cb_quality.get())
         old_lang = self.st.get("ui_lang", "zh")
