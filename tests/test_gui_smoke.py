@@ -4491,3 +4491,26 @@ def test_lang_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
     assert shown and shown[-1][1] == "warn"
     assert "10" in shown[-1][0] and "截断" in shown[-1][0]
     root.update()
+
+
+def test_hist_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
+    """历史导出撞上限时也要说「已截断」，与语言包导出保持一致。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    out = tmp_path / "out"
+    out.mkdir()
+    studio.out_root = str(out)
+    for i in range(3):
+        p = tmp_path / ("a%d.png" % i)      # 同一路径只留一条记录，这里要三条不同的
+        p.write_bytes(b"x")
+        L.history.add("shot", str(p))
+
+    monkeypatch.setattr(L, "HIST_EXPORT_CAP", 2)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._export_hist_csv()
+
+    assert shown and shown[-1][1] == "warn"
+    assert "2" in shown[-1][0] and "截断" in shown[-1][0]
+    root.update()

@@ -62,6 +62,7 @@ import index as history
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
 GB = 1024 ** 3
 CRASH_LOG_MAX = 1024 * 1024   # 崩溃日志超过 1MB 轮转一份 .1
+HIST_EXPORT_CAP = 100000     # 历史导出上限（条数）；超过就提示已截断
 LANG_EXPORT_CAP = 50000      # 语言包导出上限：再多就分批用筛选缩范围
 SELF_CHECK_SCHEMA = 1        # --self-check --json / 诊断包 selfcheck.json 的结构版本
 HIST_MISSING_SCAN = 5000      # 「只看失效」最多扫这么多条（够覆盖正常使用）
@@ -3143,7 +3144,8 @@ class Studio:
             return
         q, kind, date_from, date_to, order = flt
         # 导出跟随当前筛选：以前固定导出全库，筛完再导出会得到一堆无关行
-        rows = history.search(q, 100000, kind, date_from, date_to, order)
+        rows = history.search(q, HIST_EXPORT_CAP, kind, date_from, date_to, order)
+        total = history.count_matches(q, kind, date_from, date_to)
         if not rows:
             self.toast.show(tr("没有历史记录"), "warn")
             return
@@ -3159,7 +3161,11 @@ class Studio:
                     body = text or ""
                     w.writerow([kind, p, name, size or 0, body[:200], len(body),
                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
-            self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
+            if total > len(rows):
+                # 超过上限时明说：不然用户以为「筛选里的都导出来了」
+                self.toast.show(t("msg_export_truncated") % HIST_EXPORT_CAP, "warn")
+            else:
+                self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
