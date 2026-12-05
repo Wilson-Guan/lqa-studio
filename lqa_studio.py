@@ -3052,6 +3052,7 @@ class Studio:
             (t("btn_open_file"), lambda: self._open_hist_selected()),
             (t("btn_open_dir"), self._open_hist_dir),
             (t("btn_copy_path"), self._copy_hist_path),
+            (t("btn_copy_name"), lambda: self._copy_hist_name(path)),
         ]
         if path.lower().endswith((".png", ".jpg", ".jpeg")):
             items.append((t("btn_preview"), self._preview_hist))
@@ -3118,6 +3119,17 @@ class Studio:
             self.toast.show(t("msg_audio_missing") % shorten(path, 40), "err")
             return
         self._open_any(path, reveal=True)
+
+    def _copy_hist_name(self, path=None):
+        """只复制文件名：报 bug 时常常只要这个，不用把整条路径贴进去。"""
+        if path is None:
+            path = self._hist_selected_path()
+        if not path:
+            return
+        name = os.path.basename(str(path))
+        ok = copy_text(name)
+        self.toast.show(t("msg_name_copied") if ok else t("msg_copy_failed"),
+                        "ok" if ok else "err")
 
     def _copy_hist_path(self):
         path = self._hist_selected_path()

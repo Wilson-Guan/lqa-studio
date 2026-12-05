@@ -4514,3 +4514,21 @@ def test_hist_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
     assert shown and shown[-1][1] == "warn"
     assert "2" in shown[-1][0] and "截断" in shown[-1][0]
     root.update()
+
+
+def test_hist_menu_can_copy_file_name(studio_app, monkeypatch, tmp_path):
+    """右键菜单要有「复制文件名」：报 bug 时常常只要名字，不用整条路径。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda s: (copied.append(s) or True))
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+
+    path = str(tmp_path / "shot_20261205.png")
+    labels = [item[0] for item in studio._hist_menu_items(path)]
+    assert "复制文件名" in labels or "Copy name" in labels
+
+    studio._copy_hist_name(path)
+    assert copied and copied[-1] == "shot_20261205.png"
+    root.update()
