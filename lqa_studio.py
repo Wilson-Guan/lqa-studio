@@ -1515,25 +1515,20 @@ class Studio:
         self.var_lang = tk.StringVar()
         self.cb_lang_q = ttk.Combobox(row, textvariable=self.var_lang,
                                       values=self.st.get("lang_search_history", []), width=30)
-        self.cb_lang_q.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        self.cb_lang_q.pack(side="left", fill="x", expand=True, ipady=4, padx=(0, 8))
         self.cb_lang_q.bind("<Return>", lambda e: self._do_lang_search())
         # 命中列过滤：查术语时通常只关心「英文列有没有这个词」
-        self.cb_lang_col = ttk.Combobox(row, values=lang_col_labels(), state="readonly", width=9)
+        columns = lang_col_labels()
+        self.cb_lang_col = ttk.Combobox(row, values=columns, state="readonly")
+        filter_font = tkfont.Font(root=self.root, font=self.cb_lang_col.cget("font"))
+        label_width = max(map(filter_font.measure, columns))
+        digit_width = max(1, filter_font.measure("0"))
+        self.cb_lang_col.configure(width=max(9, math.ceil(label_width / digit_width) + 1))
         self.cb_lang_col.set(t("label_all"))
         self.cb_lang_col.pack(side="left", padx=(0, 8))
         self.cb_lang_col.bind("<<ComboboxSelected>>", lambda e: self._do_lang_search())
-        Button(row, t("btn_search"), "primary", self._do_lang_search, width=88,
+        Button(row, t("btn_search"), "primary", self._do_lang_search, width=88, height=34,
                icon=I_SEARCH).pack(side="left")
-        info_row = tk.Frame(c1.inner, bg=T.surface)
-        info_row.pack(fill="x", pady=(3, 0))
-        # width=1：提示文字再长也不能把「加载更多」挤出卡片
-        self.lb_lang_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
-                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
-        self.lb_lang_info.pack(side="left", fill="x", expand=True)
-        self.btn_lang_more = Button(info_row, t("btn_load_more"), "ghost",
-                                    self._load_more_lang, width=96, height=24)
-        self.btn_lang_more.pack(side="right", padx=(8, 0))
-        self.btn_lang_more.pack_forget()
         # 没有语言包库时这一页完全不能用：把路径和选择入口放在这里，
         # 不用再去设置页找（设置页那份仍然保留）
         dbrow = tk.Frame(c1.inner, bg=T.surface)
@@ -1547,8 +1542,10 @@ class Studio:
                width=76, height=24).pack(side="right")
         self._refresh_langdb_labels()
 
+        self._build_lang_results(p)
+
         c1b = Card(p, t("card_quotes_check"), t("hint_quotes_check"),
-                   padding=6, header_gap=6)
+                   padding=6, header_gap=4)
         c1b.pack(fill="x", pady=(4, 0))
         r = tk.Frame(c1b.inner, bg=T.surface)
         r.pack(fill="x")
@@ -1567,29 +1564,29 @@ class Studio:
         self.cb_q_lang = ttk.Combobox(r, values=["en", "zh", "auto"], state="readonly", width=6)
         self.cb_q_lang.set("en")
         self.cb_q_lang.pack(side="left", padx=(8, 0))
-        Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92,
+        Button(r, t("btn_quotes_check"), "primary", self._do_quotes_check, width=92, height=30,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
-        Button(r, t("btn_export_scan"), "ghost", self._export_quotes_csv, width=76).pack(side="left", padx=(8, 0))
+        Button(r, t("btn_export_scan"), "ghost", self._export_quotes_csv, width=76, height=30).pack(side="left", padx=(8, 0))
 
         c1c = Card(p, t("card_term_check"), t("hint_term_check"),
-                   padding=6, header_gap=6)
+                   padding=6, header_gap=4)
         c1c.pack(fill="x", pady=(4, 0))
         r2 = tk.Frame(c1c.inner, bg=T.surface)
         r2.pack(fill="x")
         # width=1：Text 默认请求 80 字符宽（约 570px），会把按钮挤到卡片外
         self.txt_term = tk.Text(r2, bg=T.surface2, fg=T.text, bd=0, relief="flat", width=1,
-                                font=(T.f_ui, T.fs_label), height=2, padx=6, pady=4)
+                                font=(T.f_ui, T.fs_label), height=2, padx=6, pady=3)
         self.txt_term.pack(side="left", fill="x", expand=True)
-        Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=108,
+        Button(r2, t("btn_term_check"), "primary", self._do_term_check, width=108, height=30,
                icon=I_PLAY).pack(side="left", padx=(8, 0))
-        Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96).pack(side="left", padx=(8, 0))
+        Button(r2, t("btn_term_refresh"), "ghost", self._refresh_terms, width=96, height=30).pack(side="left", padx=(8, 0))
 
         # 批量动作单独一行：和粘贴框挤一行时，最小窗口下「刷新术语」「导出 CSV」会被裁掉
         r2b = tk.Frame(c1c.inner, bg=T.surface)
         r2b.pack(fill="x", pady=(3, 0))
-        Button(r2b, t("btn_scan_all"), "ghost", self._do_scan_all, width=92).pack(side="right")
-        Button(r2b, t("btn_ph_check"), "ghost", self._do_ph_check, width=92).pack(side="right", padx=(8, 0))
-        Button(r2b, t("btn_export_scan"), "ghost", self._export_term_csv, width=70).pack(side="right", padx=(8, 0))
+        Button(r2b, t("btn_scan_all"), "ghost", self._do_scan_all, width=92, height=28).pack(side="right")
+        Button(r2b, t("btn_ph_check"), "ghost", self._do_ph_check, width=92, height=28).pack(side="right", padx=(8, 0))
+        Button(r2b, t("btn_export_scan"), "ghost", self._export_term_csv, width=70, height=28).pack(side="right", padx=(8, 0))
         self.lb_local_terms = tk.Label(r2b, text="", bg=T.surface, fg=T.dim2,
                                        font=(T.f_ui, T.fs_caption), cursor="hand2")
         self.lb_local_terms.pack(side="left", padx=6)
@@ -1611,13 +1608,27 @@ class Studio:
         Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=96, height=28).pack(side="left", padx=6)
         self._refresh_local_terms()
 
-        c2 = Card(p, t("card_result"), t("hint_dbl_click"),
-                  padding=6, header_gap=6)
-        c2.pack(fill="x", pady=4)
-        # 底部按钮行先钉住，结果框再吃剩下的高度：最小窗口里结果卡只有
-        # 一百多像素，反过来 pack 会让按钮行被裁到窗口外。
-        foot = tk.Frame(c2.inner, bg=T.surface)
-        foot.pack(side="bottom", fill="x", pady=(10, 0))
+    def _build_lang_results(self, parent):
+        # 搜索后先读结果。结果卡吃剩余高度，体检和术语工具按内容定高。
+        card = Card(parent, padding=10, prominent=True)
+        card.pack(fill="both", expand=True, pady=(6, 2))
+        header = tk.Frame(card.inner, bg=T.surface)
+        header.pack(fill="x", pady=(0, 6))
+        tk.Label(header, text=t("card_result"), bg=T.surface, fg=T.text, padx=0,
+                 font=(T.f_ui, T.fs_heading, "bold")).pack(side="left")
+        self.lb_lang_info = tk.Label(header, text="", bg=T.surface, fg=T.dim2,
+                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
+        self.lb_lang_info.pack(side="left", fill="x", expand=True, padx=(10, 4))
+        self.btn_lang_read = Button(header, t("btn_lang_read"), "secondary",
+                                    self._enlarge_lang, width=96, height=28)
+        self.btn_lang_read.pack(side="right")
+        self.btn_lang_read.configure_state("disabled")
+        self.btn_lang_more = Button(header, t("btn_load_more"), "ghost",
+                                    self._load_more_lang, width=96, height=28)
+
+        # 先分配按钮行，阅读区才能拉伸而不挤掉操作。
+        foot = tk.Frame(card.inner, bg=T.surface)
+        foot.pack(side="bottom", fill="x", pady=(6, 0))
         Button(foot, t("btn_copy_result"), "ghost", lambda: self._copy_widget(self.txt_lang),
                width=110, icon=I_COPY, height=32).pack(side="right")
         Button(foot, t("btn_copy_idx"), "ghost", self._copy_lang_idx, width=96, height=32).pack(side="right", padx=(0, 8))
@@ -1626,19 +1637,20 @@ class Studio:
         Button(foot, t("btn_export_result"), "ghost", self._export_lang_csv, width=96, height=32).pack(side="right", padx=(0, 8))
         self.prog_lang = Progress(foot, width=140)
         self.prog_lang.pack(side="left", padx=8)
-        self.lb_prog_lang = tk.Label(foot, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
+        self.lb_prog_lang = tk.Label(foot, text="", bg=T.surface, fg=T.dim,
+                                     font=(T.f_num, T.fs_caption))
         self.lb_prog_lang.pack(side="left")
 
-        # height=1：Text 默认请求 24 行，最小窗口下结果卡会被顶出窗口底部；
-        # 让它只请求一行、由 fill/expand 吃满剩余空间
-        self.lang_result_host = tk.Frame(c2.inner, bg=T.surface2,
+        # 只请求两行，由结果卡把剩余空间分给正文。
+        self.lang_result_host = tk.Frame(card.inner, bg=T.surface2,
                                          highlightbackground=T.border, highlightthickness=1)
         self.lang_result_host.pack(fill="both", expand=True)
         self.txt_lang = tk.Text(self.lang_result_host, bg=T.surface2, fg=T.text, bd=0,
                                 relief="flat", height=2,
-                                font=(T.f_num, T.fs_label), padx=12, pady=10, wrap="word",
-                                spacing1=max(2, int(round(2 * T.scale))),
-                                spacing3=max(2, int(round(2 * T.scale))),
+                                font=(T.f_ui, T.fs_body), padx=12, pady=8, wrap="word",
+                                spacing1=max(2, round(3 * T.scale)),
+                                spacing2=max(1, round(T.scale)),
+                                spacing3=max(2, round(5 * T.scale)),
                                 selectbackground=T.accent_soft, selectforeground=T.text,
                                 inactiveselectbackground=T.accent_soft, highlightthickness=0)
         self.txt_lang.pack(side="left", fill="both", expand=True)
@@ -1647,6 +1659,9 @@ class Studio:
         self.txt_lang.tag_configure("result_row_even", background=T.surface3)
         self.txt_lang.tag_configure("result_row_odd", background=T.surface2)
         self.txt_lang.tag_configure("result_row_hover", background=T.accent_soft)
+        self.txt_lang.tag_configure("result_meta", foreground=T.dim,
+                                    font=(T.f_num, T.fs_caption))
+        self.txt_lang.tag_configure("result_divider", foreground=T.accent)
         self.txt_lang.tag_raise("sel")
         self._lang_hover_line = None
         self.txt_lang.configure(state="disabled")
@@ -1662,7 +1677,6 @@ class Studio:
         self._lang_empty_message = t("empty_lang_title")
         self._lang_empty_hint_message = t("empty_lang_hint")
         self.lang_result_host.bind("<Configure>", self._lang_empty_resize, add="+")
-        # 最小窗口里结果框只有 4 行：双击放大到独立窗口读全文
         self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
         self.txt_lang.bind("<Control-Return>", self._enlarge_lang)
 
@@ -1707,7 +1721,7 @@ class Studio:
             self.txt_lang.insert("end", no_hit)
             self._set_lang_empty_state(no_hit, t("empty_lang_nohit_hint"))
         else:
-            self.txt_lang.insert("end", self._lang_lines(rows))
+            self._insert_lang_rows(rows)
             self._set_lang_empty_state()
         self.txt_lang.configure(state="disabled", fg=T.text)
         self._style_lang_result_rows()
@@ -1772,10 +1786,12 @@ class Studio:
             self.lb_lang_empty.configure(text=message)
             self.lb_lang_empty_hint.configure(text=self._lang_empty_hint_message)
             self.lang_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+            self.btn_lang_read.configure_state("disabled")
         else:
             self._lang_empty_message = ""
             self._lang_empty_hint_message = ""
             self.lang_empty_overlay.place_forget()
+            self.btn_lang_read.configure_state("normal")
 
     def _lang_empty_resize(self, event):
         if not getattr(self, "_lang_empty_message", ""):
@@ -1884,14 +1900,18 @@ class Studio:
             self.lb_hist_empty_hint.configure(text=t(hint_key))
             self.hist_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
 
-    def _lang_lines(self, rows):
+    def _insert_lang_rows(self, rows):
+        """只给元信息和双语分隔符着样式，保留原有可复制文本。"""
         words = getattr(self, "_lang_words", [])
-        out = []
+        spans = []
         for idx, key, zh, en in rows:
-            out.append("%s | %s | %s | %s" % (
-                idx, mark_matches(key, words), mark_matches(zh or "", words),
-                mark_matches(en or "", words)))
-        return chr(10).join(out)
+            if spans:
+                spans.extend(("\n", ()))
+            spans.extend(("%s | %s | " % (idx, mark_matches(key, words)), ("result_meta",),
+                          mark_matches(zh or "", words), (),
+                          " | ", ("result_divider",), mark_matches(en or "", words), ()))
+        if spans:
+            self.txt_lang.insert("end", *spans)
 
     def _lang_info(self):
         n = len(getattr(self, "_lang_rows", []))
@@ -1900,7 +1920,7 @@ class Studio:
         last_page_full = n > 0 and n % 200 == 0
         if last_page_full:
             if not self.btn_lang_more.winfo_manager():
-                self.btn_lang_more.pack(side="right", padx=(8, 0))
+                self.btn_lang_more.pack(side="right", padx=(0, 8))
         else:
             self.btn_lang_more.pack_forget()
 
@@ -1917,7 +1937,7 @@ class Studio:
         self._lang_off = len(self._lang_rows)
         start_line = int(self.txt_lang.index("end-1c").split(".")[0])
         self.txt_lang.configure(state="normal")
-        self.txt_lang.insert("end", self._lang_lines(rows))
+        self._insert_lang_rows(rows)
         self.txt_lang.configure(state="disabled", fg=T.text)
         self._set_lang_empty_state()
         self._style_lang_result_rows(start_line)
@@ -2266,12 +2286,8 @@ class Studio:
         self._text_window(t("btn_stats"), "\n".join(lines), self._export_judgment_csv,
                           extra=[(t("btn_clear_ledger"), lambda top: lambda: self._clear_ledger(top))])
 
-    def _text_window(self, title, body, export_cmd=None, extra=None):
-        """长文本单独开窗（判读台账、语言包结果放大）。
-
-        判读台账以前塞进结果框会把刚搜出来的译文顶掉；语言包结果框在
-        最小窗口只有 4 行，也需要一个能读全的地方。
-        """
+    def _text_window(self, title, body, export_cmd=None, extra=None, *, reading=False):
+        """阅读模式为长句换行，台账等窗口仍保持列对齐。"""
         top = tk.Toplevel(self.root)
         top.title(title)
         top.configure(bg=T.bg)
@@ -2326,10 +2342,13 @@ class Studio:
         tk.Frame(wrap, bg=T.border, height=1).pack(
             side="bottom", fill="x", padx=16, pady=(12, 0))
         txt = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
-                      font=(T.f_num, T.fs_caption), padx=12, pady=10, wrap="none",
+                      font=(T.f_ui, T.fs_body) if reading else (T.f_num, T.fs_caption),
+                      padx=12, pady=10, wrap="word" if reading else "none",
                       highlightthickness=1, highlightbackground=T.border,
                       highlightcolor=T.accent, insertbackground=T.text)
-        txt.pack(fill="both", expand=True, padx=16)
+        if reading:
+            ThinScroll(wrap, txt, bg=T.surface).pack(side="right", fill="y", padx=(0, 16))
+        txt.pack(fill="both", expand=True, padx=(16, 4) if reading else 16)
         txt.insert("1.0", body)
         txt.configure(state="disabled")
         top.bind("<Escape>", lambda e: top.destroy())
@@ -2354,11 +2373,11 @@ class Studio:
         self._text_window(t("btn_ocr"), text)
 
     def _enlarge_lang(self, e=None):
-        """双击结果框：把搜索结果放进大窗读（最小窗口里只有 4 行）。"""
+        """在全文窗口里按窗口宽度阅读搜索结果。"""
         text = self.txt_lang.get("1.0", "end").strip()
         if not text or getattr(self.txt_lang, "_ph", True):
             return
-        self._text_window(t("card_result"), text, self._export_lang_csv)
+        self._text_window(t("card_result"), text, self._export_lang_csv, reading=True)
 
     def _clear_ledger(self, top=None):
         """清空判读台账：只删统计，不动截图/转写与历史索引。"""
