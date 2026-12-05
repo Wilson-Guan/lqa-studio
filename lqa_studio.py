@@ -4611,8 +4611,17 @@ class Studio:
             if cjk.match(text, m.end()):
                 self.txt_t.tag_add("cjk_wrap", start + " linestart", end + " lineend")
         # Text 标签不支持 cursor 配置；用进出标签事件切换光标。
-        self.txt_t.tag_bind("ts", "<Enter>", lambda e: self.txt_t.configure(cursor="hand2"))
-        self.txt_t.tag_bind("ts", "<Leave>", lambda e: self.txt_t.configure(cursor="xterm"))
+        # 指针停在时间戳上时关窗口，<Leave> 会在控件销毁后触发：
+        # 直接 configure 会抛 TclError（全量用例里偶发一次），先探活。
+        def _set_cursor(shape):
+            try:
+                if self.txt_t.winfo_exists():
+                    self.txt_t.configure(cursor=shape)
+            except tk.TclError:
+                pass
+
+        self.txt_t.tag_bind("ts", "<Enter>", lambda e: _set_cursor("hand2"))
+        self.txt_t.tag_bind("ts", "<Leave>", lambda e: _set_cursor("xterm"))
         self.txt_t.tag_bind("ts", "<Button-1>", self._jump_ts)
 
     def _play_from(self, seconds):
