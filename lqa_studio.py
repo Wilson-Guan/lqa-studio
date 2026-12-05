@@ -921,53 +921,68 @@ class Studio:
         self.cb_a_autostop.pack(side="left", padx=6)
         tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
-        mid = tk.Frame(left.inner, bg=T.surface)
         S = T.scale
-        record_size = round(88 * S)
-        self.btn_rec = tk.Canvas(mid, width=record_size, height=record_size, bg=T.surface,
+        gap = round(8 * S)
+        mid = tk.Frame(left.inner, bg=T.surface)
+        head = tk.Frame(mid, bg=T.surface)
+        head.pack(fill="x", pady=(0, gap))
+        record_size = round(76 * S)
+        self.btn_rec = tk.Canvas(head, width=record_size, height=record_size, bg=T.surface,
                                  highlightthickness=0, cursor="hand2")
-        self.btn_rec.pack(pady=(0, 4))
+        self.btn_rec.pack(side="left", padx=(0, round(14 * S)))
         self.btn_rec.bind("<Button-1>", lambda e: self.toggle_audio())
         self.btn_rec.bind("<Enter>", lambda e: self._rec_hover(True))
         self.btn_rec.bind("<Leave>", lambda e: self._rec_hover(False))
         self._draw_rec_button(False)
 
-        self.lb_atimer = tk.Label(mid, text="00:00", bg=T.surface, fg=T.text,
-                                  font=(T.f_num, T.fs_display, "bold"))
-        self.lb_atimer.pack()
-        tk.Label(mid, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(pady=(0, 8))
-        meter_row = tk.Frame(mid, bg=T.surface)
-        meter_row.pack(pady=(0, 4))
-        self.meter = LevelMeter(meter_row, width=int(170 * S), height=8, bg=T.surface)
-        self.meter.pack(side="left")
-        self.lb_level = tk.Label(meter_row, text="0%", bg=T.surface, fg=T.dim,
-                                 padx=0, pady=0, font=(T.f_num, T.fs_caption))
-        self.lb_level.pack(side="left", padx=(8, 0))
-        self.wave = tk.Canvas(mid, width=int(210 * S), height=int(40 * S), bg=T.surface2, highlightthickness=0)
-        self.wave.pack(pady=(0, 4))
-        self._wave = [0.0] * 105
-        self._draw_wave()
-        self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
-                                font=(T.f_ui, T.fs_caption), wraplength=int(210 * S), justify="center")
-        self.lb_adev.pack()
+        clock = tk.Frame(head, bg=T.surface)
+        clock.pack(side="left", fill="x", expand=True)
+        self.lb_atimer = tk.Label(clock, text="00:00", bg=T.surface, fg=T.text,
+                                  font=(T.f_num, T.fs_display, "bold"), padx=0, pady=0)
+        self.lb_atimer.pack(anchor="w")
+        tk.Label(clock, text=t("label_click_record"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption), padx=0, pady=0).pack(anchor="w", pady=(3, 0))
 
-        # 先留出底部操作和录音监视区，再让列表使用余下的高度。
+        self.wave = tk.Canvas(mid, width=1, height=round(40 * S), bg=T.surface2,
+                              highlightthickness=1, highlightbackground=T.border,
+                              highlightcolor=T.border)
+        self.wave.pack(fill="x", pady=(0, round(4 * S)))
+        self._wave = [0.0] * 105
+        self.wave.bind("<Configure>", lambda _event: self._draw_wave())
+        meter_row = tk.Frame(mid, bg=T.surface)
+        meter_row.pack(fill="x")
+        self.lb_level = tk.Label(meter_row, text="0%", bg=T.surface, fg=T.dim,
+                                 padx=0, pady=0, width=4, anchor="e", font=(T.f_num, T.fs_caption))
+        self.lb_level.pack(side="right", padx=(gap, 0))
+        self.meter = LevelMeter(meter_row, width=170, height=8, bg=T.surface)
+        self.meter.pack(side="left", fill="x", expand=True)
+        self.lb_adev = tk.Label(mid, text=t("label_standby"), bg=T.surface, fg=T.dim2,
+                                font=(T.f_ui, T.fs_caption), justify="left", anchor="w",
+                                padx=0, pady=0)
+        self.lb_adev.pack(fill="x", pady=(round(5 * S), 0))
+
+        def wrap_device_label(event):
+            if event.width > 1 and int(self.lb_adev.cget("wraplength")) != event.width:
+                self.lb_adev.configure(wraplength=event.width)
+
+        mid.bind("<Configure>", wrap_device_label, add="+")
+
+        # 固定底部操作，并让标题和筛选贴在录音列表上方。
         abtn = tk.Frame(left.inner, bg=T.surface)
-        abtn.pack(side="bottom", fill="x", pady=(8, 0))
+        abtn.pack(side="bottom", fill="x", pady=(gap, 0))
         Button(abtn, t("btn_play_audio"), "ghost", self._open_selected_audio, width=70, height=28).pack(side="left")
         Button(abtn, t("btn_retranscribe"), "ghost", self._retranscribe_selected, width=88, height=28).pack(side="left", padx=6)
-        # 底部先按 bottom 钉住（搜索框 / 「最近录音」标题 / 分隔线），列表最后
-        # 用余下高度填满；反过来 pack 时列表会把高度抢光，最小窗口里电平条、
-        # 波形和状态行会被挤出卡片。
+        mid.pack(fill="x", pady=(round(4 * S), 0))
+        tk.Frame(left.inner, bg=T.border, height=max(1, round(S))).pack(
+            fill="x", pady=(round(12 * S), gap))
+        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption, "bold"), padx=0, pady=0).pack(anchor="w")
         self.var_audio_q = tk.StringVar()
         q_entry = tk.Entry(left.inner, textvariable=self.var_audio_q, bg=T.surface2, fg=T.text,
                            insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
-                           highlightthickness=1, highlightbackground=T.border)
-        q_entry.pack(side="bottom", fill="x", pady=(4, 6), ipady=3)
-        tk.Label(left.inner, text=t("label_recent_audio"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_caption)).pack(side="bottom", anchor="w")
-        ttk.Separator(left.inner, orient="horizontal").pack(side="bottom", fill="x", pady=(14, 8))
+                           highlightthickness=1, highlightbackground=T.border,
+                           highlightcolor=T.accent)
+        q_entry.pack(fill="x", pady=(round(4 * S), round(6 * S)), ipady=3)
 
         self.audio_list = tk.Listbox(left.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
                                      highlightthickness=0, selectbackground=T.accent,
@@ -976,17 +991,10 @@ class Studio:
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
         self.audio_list.bind("<Button-3>", self._audio_menu)
         self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
-        mid.pack(fill="x", pady=(4, 0))
-        self.audio_list.pack(fill="both", expand=True, pady=(4, 0))
+        self.audio_list.pack(fill="both", expand=True)
 
         def fit_audio_list(_e=None):
-            """按剩余高度决定「最近录音」列表显示几行（3–7 行）。
-
-            列表固定 7 行、又先按 bottom 占位时，最小窗口里录音区拿不到
-            请求高度——电平条、电平百分比、波形、状态行全被挤掉，提示文字
-            还被切掉一半（实测 mid 要 264px 只给到 185px）。把行数让出来，
-            录音区就能完整显示。
-            """
+            """按录音区和底部操作之外的高度预留 2–7 行。"""
             try:
                 avail = left.inner.winfo_height()
                 cur = int(self.audio_list.cget("height")) or 1
@@ -998,12 +1006,14 @@ class Studio:
 
             def pad_y(w):
                 try:
-                    py = w.pack_info().get("pady", 0)
-                except Exception:
+                    info = w.pack_info()
+                except tk.TclError:
                     return 0
-                if isinstance(py, (tuple, list)):
-                    return int(py[0]) + int(py[1])
-                return 2 * int(py)
+                outer = info.get("pady", 0)
+                inner = 2 * int(info.get("ipady", 0))
+                if isinstance(outer, (tuple, list)):
+                    return inner + sum(map(int, outer))
+                return inner + 2 * int(outer)
 
             used = 0
             for child in left.inner.winfo_children():
@@ -1011,10 +1021,11 @@ class Studio:
                     continue          # 列表自己吃掉剩下的高度
                 used += child.winfo_reqheight() + pad_y(child)
             rows = max(2, min(7, int((avail - used) // per_row)))
-            if str(rows) != self.audio_list.cget("height"):
+            if rows != cur:
                 self.audio_list.configure(height=rows)
 
         left.inner.bind("<Configure>", fit_audio_list, add="+")
+        mid.bind("<Configure>", fit_audio_list, add="+")
         self.root.after(160, fit_audio_list)
 
         right = Card(p, t("card_transcript"), t("hint_transcript"))
@@ -1224,13 +1235,22 @@ class Studio:
         self._draw_rec_button(bool(self.cap and self.cap.capturing))
 
     def _draw_wave(self):
-        h = 40
-        self.wave.delete("all")
+        canvas = self.wave
+        w, h = canvas.winfo_width(), canvas.winfo_height()
+        pad = max(2, round(5 * T.scale))
+        canvas.delete("all")
+        if w <= 2 * pad or h <= 2 * pad:
+            return
         data = self._wave[-105:]
-        for i, v in enumerate(data):
-            x = i * 2
-            yh = max(1.0, v * 3.2 * h)
-            self.wave.create_line(x, h // 2 - yh, x, h // 2 + yh, fill=T.accent)
+        center = h / 2
+        step = (w - 2 * pad) / max(1, len(data) - 1)
+        canvas.create_line(pad, center, w - pad, center, fill=T.border)
+        for i, value in enumerate(data):
+            if value <= 0:
+                continue
+            x = pad + i * step
+            amplitude = min(center - pad, max(1.0, value * 3.2 * h))
+            canvas.create_line(x, center - amplitude, x, center + amplitude, fill=T.accent)
 
     def _draw_rec_button(self, recording):
         cv = self.btn_rec
