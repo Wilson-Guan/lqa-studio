@@ -18,3 +18,20 @@ How to check a visual change:
 - History writes retry ~6 times over ~2.5 s; a short retry silently lost rows.
 - Startup does not decode the screenshot gallery until the screenshot page is first opened.
 - Export and diagnostics must strip every key in `SECRET_KEYS`; masking then re-importing overwrites the real secret.
+
+
+## 最小窗口门禁：必须在构造之后再设尺寸
+
+`Studio._build()` 里会自己 `root.geometry("1180x820")`（Pro）／`"1000x700"`（Lite）。在构造**之前**调 `root.geometry("1000x700")` 会被它覆盖——2026-12-05 实测：请求 1000×700，Pro 实际开在 **1000×820**，Lite 在 1000×680。
+
+所以「1000×700 不裁控件」这条门禁必须这样量：
+
+```python
+root = tk.Tk(); app = L.Studio(root)
+for _ in range(6): root.update_idletasks(); root.update()
+root.geometry("1000x700")          # 构造之后再压
+for _ in range(10): root.update_idletasks(); root.update()
+assert (root.winfo_width(), root.winfo_height()) == (1000, 700)
+```
+
+判定两项：Label/Button 的文字像素宽（`tkfont.measure`）≤ 控件宽 + 3；控件实际高不低于请求高的 75%。四语 × Pro/Lite 都要跑。
