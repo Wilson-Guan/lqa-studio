@@ -2285,6 +2285,7 @@ def test_lang_result_double_click_opens_big_window(studio_app, monkeypatch):
     texts = [w for w in tops[-1].winfo_children()[0].winfo_children()
              if w.winfo_class() == "Text"]
     assert texts and body in texts[0].get("1.0", "end")
+    assert texts[0].cget("wrap") == "word"
     tops[-1].destroy()
     root.update()
 
