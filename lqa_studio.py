@@ -2690,9 +2690,10 @@ class Studio:
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["history"] = p
 
-        c1 = Card(p, t("title_history"), t("sub_history"), prominent=True)
-        c1.pack(fill="x")
-        row = tk.Frame(c1.inner, bg=T.surface)
+        gap = round(8 * T.scale)
+        filters = Card(p, padding=12, prominent=True)
+        filters.pack(fill="x")
+        row = tk.Frame(filters.inner, bg=T.surface)
         row.pack(fill="x")
         self.var_hist = tk.StringVar()
         ent = tk.Entry(row, textvariable=self.var_hist, bg=T.surface2, fg=T.text,
@@ -2701,22 +2702,28 @@ class Studio:
                        highlightcolor=T.accent)
         ent.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
         ent.bind("<Return>", lambda e: self._do_history_search())
-        self.cb_hist_kind = ttk.Combobox(row, values=[t("label_all"), t("nav_shot"), t("nav_audio"), t("nav_screen")],
-                                         state="readonly", width=8)
-        self.cb_hist_kind.set(t("label_all"))
-        self.cb_hist_kind.pack(side="left", padx=(0, 8))
-        self.cb_hist_kind.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
-        self.cb_hist_order = ttk.Combobox(row, values=[t("label_sort_time"), t("label_sort_size")],
-                                          state="readonly", width=8)
-        self.cb_hist_order.set(t("label_sort_time"))
-        self.cb_hist_order.pack(side="left", padx=(8, 0))
-        self.cb_hist_order.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
+
+        def filter_choice(values):
+            combo = ttk.Combobox(row, values=values, state="readonly")
+            font = tkfont.Font(root=self.root, font=combo.cget("font") or "TkDefaultFont")
+            unit = max(1, font.measure("0"))
+            combo.configure(width=max(8, math.ceil(max(map(font.measure, values)) / unit) + 1))
+            combo.current(0)
+            combo.pack(side="left", padx=(0, gap))
+            combo.bind("<<ComboboxSelected>>", lambda e: self._do_history_search())
+            return combo
+
+        self.cb_hist_kind = filter_choice(
+            [t("label_all"), t("nav_shot"), t("nav_audio"), t("nav_screen")])
+        self.cb_hist_order = filter_choice([t("label_sort_time"), t("label_sort_size")])
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
-               icon=I_SEARCH).pack(side="left")
+               height=34, icon=I_SEARCH).pack(side="left")
+        Button(row, t("btn_clear_filters"), "ghost", self._clear_hist_filters,
+               width=104, height=34).pack(side="left", padx=(gap, 0))
         # 日期单独一行：和搜索框、两个下拉、按钮挤在一行时，窗口宽度 1000 会把
         # 结束日期挤出卡片外（实测只能看到起始日期的输入框）
-        row2 = tk.Frame(c1.inner, bg=T.surface)
-        row2.pack(fill="x", pady=(8, 0))
+        row2 = tk.Frame(filters.inner, bg=T.surface)
+        row2.pack(fill="x", pady=(gap, 0))
         self.var_hist_from = tk.StringVar()
         ent_from = tk.Entry(row2, textvariable=self.var_hist_from, width=10, bg=T.surface2, fg=T.text,
                             insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
@@ -2740,29 +2747,9 @@ class Studio:
         self.sw_hist_missing.pack(side="right", padx=(8, 0))
         tk.Label(row2, text=t("label_hist_missing_only"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption)).pack(side="right")
-        info_row = tk.Frame(c1.inner, bg=T.surface)
-        info_row.pack(fill="x", pady=(8, 0))
-        self.lb_hist_info = tk.Label(info_row, text="", bg=T.surface, fg=T.dim2,
-                                     font=(T.f_ui, T.fs_caption), anchor="w")
-        self.lb_hist_info.pack(side="left", fill="x", expand=True)
-        Button(info_row, t("btn_clear_filters"), "ghost", self._clear_hist_filters, width=104,
-               height=26).pack(side="right")
-        self.btn_hist_more = Button(info_row, t("btn_load_more"), "ghost",
-                                    self._load_more_hist, width=96, height=26)
-        self.btn_hist_more.pack(side="right", padx=(0, 8))
-        self.btn_hist_more.pack_forget()
-
-        cstat = Card(p, t("card_stats"))
-        cstat.pack(fill="x", pady=(10, 0))
-        self.lb_hist_stats = tk.Label(cstat.inner, text="", bg=T.surface, fg=T.dim,
-                                      font=(T.f_ui, T.fs_label), anchor="w")
-        self.lb_hist_stats.pack(fill="x")
-
-        c2 = Card(p, t("card_result"))
-        c2.pack(fill="both", expand=True, pady=10)
-        # 先把按钮行钉在底部，列表再吃中间的空间。
-        # 反过来（先 pack 列表、再 pack 顶部的行）会让列表只拿到自己的请求宽度
-        # 140px，下面的行反而占走剩下的宽度——实测列表被压成一条缝。
+        c2 = Card(p, padding=12)
+        c2.pack(fill="both", expand=True, pady=round(10 * T.scale))
+        # 先留出两排操作和选中详情，结果列表再占用剩余高度。
         brow = tk.Frame(c2.inner, bg=T.surface)
         brow.pack(side="bottom", fill="x", pady=(6, 0))
         tk.Label(brow, text=t("hist_hint_open"), bg=T.surface, fg=T.dim2,
@@ -2776,11 +2763,7 @@ class Studio:
                height=30).pack(side="right", padx=(8, 0))
 
         arow = tk.Frame(c2.inner, bg=T.surface)
-        arow.pack(side="bottom", fill="x", pady=(10, 0))
-        # width=1：选中条目的路径可能会很长，不能让 Label 的请求宽度挤窄列表
-        self.lb_hist_sel = tk.Label(arow, text="", bg=T.surface, fg=T.dim2,
-                                    font=(T.f_num, 8), anchor="w", width=1)
-        self.lb_hist_sel.pack(side="left", fill="x", expand=True)
+        arow.pack(side="bottom", fill="x", pady=(gap, 0))
         Button(arow, t("btn_open_dir"), "ghost", self._open_hist_dir, width=118,
                height=30, icon=I_FOLDER).pack(side="right")
         Button(arow, t("btn_open_file"), "ghost", self._open_hist_selected, width=96,
@@ -2792,9 +2775,41 @@ class Studio:
         Button(arow, t("btn_preview"), "ghost", self._preview_hist, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
+        self.lb_hist_sel = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim,
+                                    font=(T.f_num, T.fs_caption), anchor="w", justify="left",
+                                    padx=0, pady=0)
+        self.lb_hist_sel.pack(side="bottom", fill="x", pady=(gap, 0))
+
+        def wrap_selection(event):
+            if event.width > 1 and int(self.lb_hist_sel.cget("wraplength")) != event.width:
+                self.lb_hist_sel.configure(wraplength=event.width)
+
+        c2.inner.bind("<Configure>", wrap_selection, add="+")
+
+        summary = tk.Frame(c2.inner, bg=T.surface)
+        summary.pack(fill="x", pady=(0, gap))
+        overview = tk.Frame(summary, bg=T.surface)
+        overview.pack(side="left", fill="x", expand=True)
+        heading = tk.Frame(overview, bg=T.surface)
+        heading.pack(fill="x")
+        tk.Label(heading, text=t("card_result"), bg=T.surface, fg=T.text,
+                 font=(T.f_ui, T.fs_heading, "bold"), padx=0, pady=0).pack(side="left")
+        self.lb_hist_info = tk.Label(heading, text="", bg=T.surface, fg=T.dim,
+                                     font=(T.f_ui, T.fs_label), anchor="w", padx=0, pady=0)
+        self.lb_hist_info.pack(side="left", fill="x", expand=True, padx=(gap, 0))
+        stats = tk.Frame(overview, bg=T.surface)
+        stats.pack(fill="x", pady=(round(3 * T.scale), 0))
+        tk.Label(stats, text=t("card_stats"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption, "bold"), padx=0, pady=0).pack(side="left")
+        self.lb_hist_stats = tk.Label(stats, text="", bg=T.surface, fg=T.dim2,
+                                      font=(T.f_ui, T.fs_caption), anchor="w", padx=0, pady=0)
+        self.lb_hist_stats.pack(side="left", fill="x", expand=True, padx=(gap, 0))
+        self.btn_hist_more = Button(summary, t("btn_load_more"), "ghost",
+                                    self._load_more_hist, width=96, height=28)
+
         self.hist_list_host = tk.Frame(c2.inner, bg=T.surface2,
                                        highlightbackground=T.border, highlightthickness=1)
-        self.hist_list_host.pack(side="left", fill="both", expand=True)
+        self.hist_list_host.pack(fill="both", expand=True)
         self.lb_hist = tk.Listbox(self.hist_list_host, bg=T.surface2, fg=T.text, bd=0,
                                   relief="flat", font=(T.f_ui, T.fs_body),
                                   selectbackground=T.accent_soft, selectforeground=T.text,
@@ -3000,7 +3015,7 @@ class Studio:
         # 还有下一页就露出「加载更多」，翻到底就收起
         if shown < total:
             if not self.btn_hist_more.winfo_manager():
-                self.btn_hist_more.pack(side="right", padx=(0, 8))
+                self.btn_hist_more.pack(side="right")
         else:
             self.btn_hist_more.pack_forget()
 
