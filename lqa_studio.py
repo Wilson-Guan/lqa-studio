@@ -2402,6 +2402,9 @@ class Studio:
         if not rows:
             self.toast.show(tr("先搜索"), "warn")
             return
+        # 导出应是「这次搜索的全部命中」，而不是屏幕上已加载的那一页：
+        # 界面上是 200 条一页、按了「加载更多」才有下一页，导出却只给 200 条会很坑
+        rows = self._lang_all_rows() or rows
         path = self._export_path("lang_search")
         try:
             import csv as _csv
@@ -2413,6 +2416,25 @@ class Studio:
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
+
+    def _lang_all_rows(self, chunk=1000, cap=50000):
+        """按当前查询把全部命中取出来（分块取，避免一次拉起十几万行）。"""
+        if not getattr(self, "_lang_where", None):
+            return []
+        out = []
+        offset = 0
+        try:
+            while len(out) < cap:
+                rows = self._lang_page(offset, chunk)
+                if not rows:
+                    break
+                out.extend(rows)
+                if len(rows) < chunk:
+                    break
+                offset += chunk
+        except Exception:
+            return out
+        return out
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)

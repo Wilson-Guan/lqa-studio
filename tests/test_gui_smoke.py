@@ -4424,3 +4424,38 @@ def test_open_any_stays_quiet_on_success(studio_app, monkeypatch):
     assert studio._open_any("C:/whatever") is True
     assert shown == []
     root.update()
+
+
+def test_lang_export_covers_all_matches_not_just_first_page(studio_app, tmp_path):
+    """语言包导出要给这次搜索的全部命中，而不是只导已加载的第一页 200 条。"""
+    import csv
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("k%03d" % i, "key%d" % i, "中文%d" % i, "Needle %d" % i)
+                     for i in range(260)])
+    con.commit()
+    con.close()
+
+    studio.st["langpack_db"] = db
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    assert len(studio._lang_rows) == 200, "首屏只加载一页"
+
+    out = tmp_path / "out"
+    out.mkdir()
+    studio.out_root = str(out)
+    studio._export_lang_csv()
+
+    files = list(out.glob("lang_search_*.csv"))
+    assert files
+    with open(files[0], encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 260, "导出要覆盖全部命中（%d）" % len(rows)
+    root.update()
