@@ -3962,6 +3962,26 @@ def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
     assert "sk-secret-12345678" not in err, "日志里的密钥要打码"
 
 
+def test_transcript_timestamp_style_keeps_the_original_text_and_click(studio_app):
+    import lqa_studio as L
+
+    studio, _ = studio_app
+    sample = "[0.00-4.80] Check the beacon.\n[4.80-9.10] 检查信标。"
+    studio._handle(("log_t", sample))
+    studio._handle(("edit_t", None))
+
+    text = studio.txt_t
+    assert text.get("1.0", "end-1c") == sample + "\n"
+    tagged = text.tag_ranges("ts")
+    assert [text.get(tagged[i], tagged[i + 1]) for i in range(0, len(tagged), 2)] == [
+        "[0.00-4.80]", "[4.80-9.10]",
+    ]
+    start, end = text.tag_ranges("cjk_wrap")
+    assert text.get(start, end) == sample.splitlines()[1]
+    assert text.tag_cget("ts", "foreground") == L.T.dim2
+    assert text.tk.call(text._w, "tag", "bind", "ts", "<Button-1>")
+
+
 def test_about_feature_rows_share_one_description_column(studio_app):
     """功能清单的说明要从同一列开始：按行内名字自然宽度排会参差不齐。
 

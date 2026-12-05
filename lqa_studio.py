@@ -1444,13 +1444,13 @@ class Studio:
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=(2, 0))
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
 
-        c2 = Card(p, t("card_result"))
+        c2 = Card(p, t("card_result"), padding=12, header_gap=8, prominent=True)
         c2.pack(fill="both", expand=True, pady=10)
         # 底部两行按钮先钉住，文本框最后吃剩余高度：反过来 Text 默认请求
         # 24 行，最小窗口里整行操作按钮会被顶到卡片外（复制/导出/播放全都
         # 点不到，实测 1000x700 下整行不可见）
         foot2 = tk.Frame(c2.inner, bg=T.surface)
-        foot2.pack(side="bottom", fill="x", pady=(8, 0))
+        foot2.pack(side="bottom", fill="x", pady=(6, 0))
         Button(foot2, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right")
         if not self.is_lite:
             Button(foot2, t("btn_export_match"), "ghost", self._export_match_csv,
@@ -1465,7 +1465,7 @@ class Studio:
                height=32, icon=I_FOLDER).pack(side="right", padx=(0, 8))
 
         foot = tk.Frame(c2.inner, bg=T.surface)
-        foot.pack(side="bottom", fill="x", pady=(10, 0))
+        foot.pack(side="bottom", fill="x", pady=(6, 0))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
                width=110, icon=I_COPY, height=32).pack(side="right")
         Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96,
@@ -1475,18 +1475,29 @@ class Studio:
         Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
                width=96, height=32).pack(side="right", padx=(0, 8))
 
-        prow = tk.Frame(c2.inner, bg=T.surface)
-        prow.pack(side="bottom", fill="x", pady=(0, 6))
-        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
-        self.prog_t = Progress(prow, width=240)
+        # 进度借用结果操作行左侧的空间，保存路径仍有独立整行。
+        prow = tk.Frame(foot, bg=T.surface)
+        prow.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left")
+        self.prog_t = Progress(prow, width=108)
         self.prog_t.pack(side="left", padx=8)
-        self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim, font=(T.f_num, 8))
+        self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim,
+                                    font=(T.f_num, T.fs_caption))
         self.lb_prog_t.pack(side="left")
         self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
-                                    font=(T.f_num, 8), anchor="w", width=1)
+                                    font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_txt_saved.pack(side="bottom", fill="x", pady=(6, 0))
-        self.txt_t = tk.Text(c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
-                             font=(T.f_num, 9), padx=12, pady=10, wrap="word", height=1)
+
+        s = T.scale
+        self.txt_t = tk.Text(
+            c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
+            font=(T.f_ui, T.fs_body), wrap="word", height=1,
+            padx=round(16 * s), pady=round(10 * s), spacing2=round(s), spacing3=round(4 * s),
+            highlightthickness=1, highlightbackground=T.border, highlightcolor=T.accent,
+            insertbackground=T.text, selectforeground=T.text, selectbackground=T.accent_soft,
+            inactiveselectbackground=T.surface3,
+        )
         self.txt_t.pack(fill="both", expand=True)
         self.txt_t.configure(state="disabled")
         self._placeholder(self.txt_t, t("ph_text"))
@@ -4587,12 +4598,21 @@ class Studio:
 
     def _tag_timestamps(self):
         self.txt_t.tag_remove("ts", "1.0", "end")
-        self.txt_t.tag_config("ts", foreground=T.accent, cursor="hand2")
+        self.txt_t.tag_remove("cjk_wrap", "1.0", "end")
+        self.txt_t.tag_config("ts", foreground=T.dim2, font=(T.f_num, T.fs_caption), underline=True)
+        self.txt_t.tag_config("cjk_wrap", wrap="char")
         text = self.txt_t.get("1.0", "end")
+        cjk = re.compile(r"[^\S\n]*[\u3000-\u30ff\u3400-\u9fff]")
         for m in re.finditer(r"\[(\d+\.\d+)-(\d+\.\d+)\]", text):
             start = "1.0+%dc" % m.start()
             end = "1.0+%dc" % m.end()
             self.txt_t.tag_add("ts", start, end)
+            # 连续汉字和假名允许在字间换行，避免时间戳落在单独一行。
+            if cjk.match(text, m.end()):
+                self.txt_t.tag_add("cjk_wrap", start + " linestart", end + " lineend")
+        # Text 标签不支持 cursor 配置；用进出标签事件切换光标。
+        self.txt_t.tag_bind("ts", "<Enter>", lambda e: self.txt_t.configure(cursor="hand2"))
+        self.txt_t.tag_bind("ts", "<Leave>", lambda e: self.txt_t.configure(cursor="xterm"))
         self.txt_t.tag_bind("ts", "<Button-1>", self._jump_ts)
 
     def _play_from(self, seconds):
