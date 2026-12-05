@@ -2116,7 +2116,7 @@ EN_BY_ZH = {
     '语录体检中…': 'Checking quotes…',
     '越小越快，越大越准': 'Smaller is faster, larger is more accurate',
     '输出  ': 'Output  ',
-    '选窗口则优先录窗口，不选则按上方区域': 'Pick a window to record it; otherwise use the area above',
+    '选窗口则优先录窗口，不选则按上方区域': 'Picked window wins over the area above',
     '高分屏字太小就调大，立即生效': 'Raise it if text is too small on hi-DPI screens',
     '默认截图列 I': 'default screenshot column I',
     '主题': 'Theme',
