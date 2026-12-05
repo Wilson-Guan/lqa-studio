@@ -3244,7 +3244,8 @@ class Studio:
         sc = ScrollArea(p, bg=T.bg)
         sc.pack(fill="both", expand=True)
         self.sc_settings = sc
-        p = sc.inner          # 卡片长过窗口，必须在滚动区里，否则「保存」按钮被压没
+        body = sc.inner
+        section_gap = round(10 * T.scale)
         LW = _label_col_width([
             t("label_model"), t("label_lang"), "beam", t("label_trans_window"),
             t("label_seg_sens"), t("label_llm_ep"), t("label_ui_lang"),
@@ -3253,10 +3254,53 @@ class Studio:
             "token", "sheet_id",
         ])
 
-        c1 = Card(p, t("card_transcribe"))
-        c1.pack(fill="x")
+        c_ui = Card(body, t("card_ui"), header_gap=8, prominent=True)
+        c_ui.pack(fill="x", pady=(0, section_gap))
+        r_ui = tk.Frame(c_ui.inner, bg=T.surface)
+        r_ui.pack(fill="x", pady=2)
+        tk.Label(r_ui, text=t("label_ui_lang"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+        self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
+        self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
+        self.cb_ui_lang.pack(side="left", padx=8)
+        tk.Label(r_ui, text=tr("中文 / English / 日本語 / 한국어（立即生效）"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
+
+        r_theme = tk.Frame(c_ui.inner, bg=T.surface)
+        r_theme.pack(fill="x", pady=2)
+        tk.Label(r_theme, text=tr("主题"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+        self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
+        self.cb_theme.set(self.st.get("theme", "dark"))
+        self.cb_theme.pack(side="left", padx=8)
+        tk.Label(r_theme, text=tr("深色 / 浅色（立即生效）"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
+
+        r_scale = tk.Frame(c_ui.inner, bg=T.surface)
+        r_scale.pack(fill="x", pady=2)
+        tk.Label(r_scale, text=tr("界面缩放"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+        self.cb_scale = ttk.Combobox(r_scale, values=scale_labels(),
+                                     state="readonly", width=14)
+        self.cb_scale.set(scale_label(self.st.get("ui_scale", "auto")))
+        self.cb_scale.pack(side="left", padx=8)
+        tk.Label(r_scale, text=tr("高分屏字太小就调大，立即生效"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
+
+        r_mode = tk.Frame(c_ui.inner, bg=T.surface)
+        r_mode.pack(fill="x", pady=2)
+        tk.Label(r_mode, text=t("label_mode"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+        self.cb_mode = ttk.Combobox(r_mode, values=[t("mode_pro"), t("mode_lite")], state="readonly", width=14)
+        self.cb_mode.set(t("mode_lite") if self.is_lite else t("mode_pro"))
+        self.cb_mode.pack(side="left", padx=8)
+        tk.Label(r_mode, text=t("hint_mode"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
+
+        c1 = Card(body, t("card_transcribe"), header_gap=8)
+        c1.pack(fill="x", pady=(0, section_gap))
         r1 = tk.Frame(c1.inner, bg=T.surface)
-        r1.pack(fill="x", pady=3)
+        r1.pack(fill="x", pady=2)
         tk.Label(r1, text=t("label_model"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_model = ttk.Combobox(r1, values=["small", "medium", "large-v3"],
@@ -3267,7 +3311,7 @@ class Studio:
                  bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=10)
 
         r2 = tk.Frame(c1.inner, bg=T.surface)
-        r2.pack(fill="x", pady=3)
+        r2.pack(fill="x", pady=2)
         tk.Label(r2, text=t("label_lang"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_lang = ttk.Combobox(r2, values=["en", "zh", "auto"], state="readonly", width=14)
@@ -3275,7 +3319,7 @@ class Studio:
         self.cb_lang.pack(side="left", padx=8)
 
         r4 = tk.Frame(c1.inner, bg=T.surface)
-        r4.pack(fill="x", pady=3)
+        r4.pack(fill="x", pady=2)
         tk.Label(r4, text="beam", width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_beam = ttk.Combobox(r4, values=["1", "5", "8"], state="readonly", width=8)
@@ -3289,7 +3333,7 @@ class Studio:
                  font=(T.f_ui, T.fs_label)).pack(side="left")
 
         r4b = tk.Frame(c1.inner, bg=T.surface)
-        r4b.pack(fill="x", pady=3)
+        r4b.pack(fill="x", pady=2)
         tk.Label(r4b, text=t("label_trans_window"), width=LW, anchor="w", bg=T.surface,
                  fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_trans_window = ttk.Combobox(
@@ -3300,7 +3344,7 @@ class Studio:
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
         r5 = tk.Frame(c1.inner, bg=T.surface)
-        r5.pack(fill="x", pady=3)
+        r5.pack(fill="x", pady=2)
         tk.Label(r5, text=t("label_seg_sens"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_seg = ttk.Combobox(r5, values=["low", "mid", "high"], state="readonly", width=10)
@@ -3311,7 +3355,7 @@ class Studio:
 
         if not self.is_lite:
             r6 = tk.Frame(c1.inner, bg=T.surface)
-            r6.pack(fill="x", pady=3)
+            r6.pack(fill="x", pady=2)
             self.sw_diarize = Switch(r6, self.st.get("diarize", False), bg=T.surface)
             self.sw_diarize.pack(side="left")
             tk.Label(r6, text=t("label_diarize"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
@@ -3323,7 +3367,7 @@ class Studio:
                      font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
             r7 = tk.Frame(c1.inner, bg=T.surface)
-            r7.pack(fill="x", pady=3)
+            r7.pack(fill="x", pady=2)
             self.sw_llm = Switch(r7, self.st.get("llm_judge", False), bg=T.surface)
             self.sw_llm.pack(side="left")
             tk.Label(r7, text=t("label_llm"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
@@ -3336,7 +3380,7 @@ class Studio:
                      highlightthickness=1, highlightbackground=T.border).pack(side="left", padx=6, ipady=3)
 
             r8 = tk.Frame(c1.inner, bg=T.surface)
-            r8.pack(fill="x", pady=3)
+            r8.pack(fill="x", pady=2)
             tk.Label(r8, text=t("label_llm_ep"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                      font=(T.f_ui, T.fs_label)).pack(side="left")
             self.var_llm_ep = tk.StringVar(value=self.st.get("llm_endpoint", "http://localhost:11434"))
@@ -3350,51 +3394,8 @@ class Studio:
             tk.Label(r8, text=t("label_llm_key"), bg=T.surface, fg=T.dim2,
                      font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
-        c_ui = Card(p, t("card_ui"))
-        c_ui.pack(fill="x", pady=10)
-        r_ui = tk.Frame(c_ui.inner, bg=T.surface)
-        r_ui.pack(fill="x", pady=3)
-        tk.Label(r_ui, text=t("label_ui_lang"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(side="left")
-        self.cb_ui_lang = ttk.Combobox(r_ui, values=["zh", "en", "ja", "ko"], state="readonly", width=14)
-        self.cb_ui_lang.set(self.st.get("ui_lang", "zh"))
-        self.cb_ui_lang.pack(side="left", padx=8)
-        tk.Label(r_ui, text=tr("中文 / English / 日本語 / 한국어（立即生效）"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
-
-        r_theme = tk.Frame(c_ui.inner, bg=T.surface)
-        r_theme.pack(fill="x", pady=3)
-        tk.Label(r_theme, text=tr("主题"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(side="left")
-        self.cb_theme = ttk.Combobox(r_theme, values=["dark", "light"], state="readonly", width=14)
-        self.cb_theme.set(self.st.get("theme", "dark"))
-        self.cb_theme.pack(side="left", padx=8)
-        tk.Label(r_theme, text=tr("深色 / 浅色（立即生效）"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
-
-        r_scale = tk.Frame(c_ui.inner, bg=T.surface)
-        r_scale.pack(fill="x", pady=3)
-        tk.Label(r_scale, text=tr("界面缩放"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(side="left")
-        self.cb_scale = ttk.Combobox(r_scale, values=scale_labels(),
-                                     state="readonly", width=14)
-        self.cb_scale.set(scale_label(self.st.get("ui_scale", "auto")))
-        self.cb_scale.pack(side="left", padx=8)
-        tk.Label(r_scale, text=tr("高分屏字太小就调大，立即生效"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
-
-        r_mode = tk.Frame(c_ui.inner, bg=T.surface)
-        r_mode.pack(fill="x", pady=3)
-        tk.Label(r_mode, text=t("label_mode"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(side="left")
-        self.cb_mode = ttk.Combobox(r_mode, values=[t("mode_pro"), t("mode_lite")], state="readonly", width=14)
-        self.cb_mode.set(t("mode_lite") if self.is_lite else t("mode_pro"))
-        self.cb_mode.pack(side="left", padx=8)
-        tk.Label(r_mode, text=t("hint_mode"), bg=T.surface, fg=T.dim2,
-                 font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
-
-        c2 = Card(p, t("card_output"))
-        c2.pack(fill="x", pady=10)
+        c2 = Card(body, t("card_output"))
+        c2.pack(fill="x", pady=(0, section_gap))
         r3 = tk.Frame(c2.inner, bg=T.surface)
         r3.pack(fill="x", pady=3)
         tk.Label(r3, text=t("label_dir"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
@@ -3446,8 +3447,8 @@ class Studio:
             self.lb_langdb.pack(side="left", padx=8)
             Button(r_db, t("btn_pick_langdb"), "ghost", self.pick_langdb, width=76, height=26).pack(side="right")
 
-        c2b = Card(p, t("card_screen"))
-        c2b.pack(fill="x", pady=10)
+        c2b = Card(body, t("card_screen"))
+        c2b.pack(fill="x", pady=(0, section_gap))
         r = tk.Frame(c2b.inner, bg=T.surface)
         r.pack(fill="x", pady=3)
         self.sw_keep_raw = Switch(r, self.st.get("keep_raw_video", False), bg=T.surface)
@@ -3462,8 +3463,8 @@ class Studio:
         tk.Label(r2, text=t("label_default_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left", padx=8)
 
-        c_f = Card(p, t("card_feishu"))
-        c_f.pack(fill="x", pady=10)
+        c_f = Card(body, t("card_feishu"))
+        c_f.pack(fill="x", pady=(0, section_gap))
         r1 = tk.Frame(c_f.inner, bg=T.surface)
         r1.pack(fill="x", pady=3)
         tk.Label(r1, text="token", width=LW, anchor="w", bg=T.surface, fg=T.dim,
@@ -3491,23 +3492,35 @@ class Studio:
         tk.Label(r3, text=tr("默认截图列 I"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
-        c3 = Card(p, t("card_save"), prominent=True)
-        c3.pack(fill="x")
-        Button(c3.inner, t("btn_save"), "primary", self.save_st, width=130).pack(side="left")
-        Button(c3.inner, t("btn_reset"), "ghost", self.reset_settings, width=110).pack(side="left", padx=8)
-        Button(c3.inner, t("btn_export_cfg"), "ghost", self.export_settings, width=110).pack(side="left", padx=8)
-        Button(c3.inner, t("btn_import_cfg"), "ghost", self.import_settings, width=110).pack(side="left", padx=8)
-        Button(c3.inner, t("btn_check_update"), "ghost", self._do_update, width=110).pack(side="left", padx=8)
-
-        cshort = Card(p, t("card_shortcuts"))
-        cshort.pack(fill="x", pady=10)
+        cshort = Card(body, t("card_shortcuts"))
+        cshort.pack(fill="x")
         for key, label in self.SHORTCUT_ROWS:
             r = tk.Frame(cshort.inner, bg=T.surface)
             r.pack(fill="x", pady=1)
             tk.Label(r, text=key, width=14, anchor="w", bg=T.surface, fg=T.accent,
                      font=(T.f_num, 9)).pack(side="left")
             tk.Label(r, text=t(label), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left")
-        tk.Frame(p, bg=T.bg, height=4).pack(fill="x")
+        tk.Frame(body, bg=T.bg, height=round(4 * T.scale)).pack(fill="x")
+
+        # 操作栏和滚动内容是同级，保存一直可见。右边缘和上方卡片对齐。
+        dock = Card(p, padding=8, radius=11)
+        gap = round(8 * T.scale)
+        dock.pack(before=sc, side="bottom", fill="x", pady=(gap, 0),
+                  padx=(0, sc.bar.winfo_reqwidth()))
+        action_font = tkfont.Font(root=self.root, family=T.f_ui, size=T.fs_label)
+
+        def action(key, command, kind="ghost", minimum=0):
+            label = t(key)
+            width = max(minimum, math.ceil(action_font.measure(label) / T.scale + 28))
+            return Button(dock.inner, label, kind, command, width=width, height=32,
+                          font_size=T.fs_label)
+
+        action("btn_save", self.save_st, "primary", 112).pack(side="right")
+        for key, command in (("btn_reset", self.reset_settings),
+                             ("btn_export_cfg", self.export_settings),
+                             ("btn_import_cfg", self.import_settings),
+                             ("btn_check_update", self._do_update)):
+            action(key, command).pack(side="left", padx=(0, gap))
 
     # ---------- 关于页 ----------
     def _page_about(self):
