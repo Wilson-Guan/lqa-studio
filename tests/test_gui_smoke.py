@@ -4459,3 +4459,35 @@ def test_lang_export_covers_all_matches_not_just_first_page(studio_app, tmp_path
         rows = list(csv.DictReader(fh))
     assert len(rows) == 260, "导出要覆盖全部命中（%d）" % len(rows)
     root.update()
+
+
+def test_lang_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
+    """命中超过导出上限时要说「已截断」，不能让用户以为导全了。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("k%03d" % i, "key", "中", "Needle %d" % i) for i in range(30)])
+    con.commit()
+    con.close()
+
+    studio.st["langpack_db"] = db
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+
+    monkeypatch.setattr(L, "LANG_EXPORT_CAP", 10)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    out = tmp_path / "out"
+    out.mkdir()
+    studio.out_root = str(out)
+    studio._export_lang_csv()
+
+    assert shown and shown[-1][1] == "warn"
+    assert "10" in shown[-1][0] and "截断" in shown[-1][0]
+    root.update()

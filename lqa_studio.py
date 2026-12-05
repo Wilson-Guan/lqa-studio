@@ -62,6 +62,7 @@ import index as history
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
 GB = 1024 ** 3
 CRASH_LOG_MAX = 1024 * 1024   # 崩溃日志超过 1MB 轮转一份 .1
+LANG_EXPORT_CAP = 50000      # 语言包导出上限：再多就分批用筛选缩范围
 SELF_CHECK_SCHEMA = 1        # --self-check --json / 诊断包 selfcheck.json 的结构版本
 HIST_MISSING_SCAN = 5000      # 「只看失效」最多扫这么多条（够覆盖正常使用）
 HIST_MISSING_SYNC = 400       # 超过这个条数就挪后台扫，别冻住界面
@@ -2405,6 +2406,7 @@ class Studio:
         # 导出应是「这次搜索的全部命中」，而不是屏幕上已加载的那一页：
         # 界面上是 200 条一页、按了「加载更多」才有下一页，导出却只给 200 条会很坑
         rows = self._lang_all_rows() or rows
+        truncated = len(rows) >= LANG_EXPORT_CAP
         path = self._export_path("lang_search")
         try:
             import csv as _csv
@@ -2413,12 +2415,16 @@ class Studio:
                 w.writerow(["idx", "key", "zh", "en"])
                 for idx, key, zh, en in rows:
                     w.writerow([idx, key, zh or "", en or ""])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            if truncated:
+                self.toast.show(t("msg_export_truncated") % LANG_EXPORT_CAP, "warn")
+            else:
+                self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
-    def _lang_all_rows(self, chunk=1000, cap=50000):
+    def _lang_all_rows(self, chunk=1000, cap=None):
         """按当前查询把全部命中取出来（分块取，避免一次拉起十几万行）。"""
+        cap = cap or LANG_EXPORT_CAP
         if not getattr(self, "_lang_where", None):
             return []
         out = []
