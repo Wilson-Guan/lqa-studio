@@ -187,3 +187,34 @@ def test_thin_scroll_does_not_request_tall_height():
     bar = widgets.ThinScroll(root, txt)
     assert bar.winfo_reqheight() <= 8, bar.winfo_reqheight()
     root.destroy()
+
+def test_thin_scroll_thumb_stays_visible_with_many_rows():
+    """内容再长也能辨认滑块；一屏能放下时不画轨道。"""
+    from types import SimpleNamespace
+
+    import pytest
+    import tkinter as tk
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    try:
+        bar = widgets.ThinScroll(root, tk.Text(root, height=1))
+        bar._on_cfg(SimpleNamespace(width=12, height=120))
+        bar._on_scroll(0.0, 0.01)
+        thumb, = bar.find_withtag("thumb")
+        ys = bar.coords(thumb)[1::2]
+        assert min(ys) >= 1 and max(ys) - min(ys) >= 18
+        idle = bar.itemcget(thumb, "fill")
+        bar._set_hover(True)
+        hover, = bar.find_withtag("thumb")
+        assert bar.itemcget(hover, "fill") != idle
+        bar._on_scroll(0.99, 1.0)
+        y_bottom = bar.coords(bar.find_withtag("thumb")[0])[1::2]
+        assert max(y_bottom) <= 119 and max(y_bottom) - min(y_bottom) >= 18
+        bar._on_scroll(0.0, 1.0)
+        assert not bar.find_all()
+    finally:
+        root.destroy()
