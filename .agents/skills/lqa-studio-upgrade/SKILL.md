@@ -7,6 +7,12 @@ description: Run one verified upgrade cycle on the LQA Studio desktop app in thi
 
 One topic per cycle. Finish, verify and commit before reporting.
 
+## 0. Model discipline
+
+Everything this project runs uses `byok-openai-codex/gpt-6.2-sol` on provider `byok-3250dde4-dc70-4c41-bce0-3539541cd568` with `effort: max` — the schedule and every sub-task it spawns (`cindy_subagent` takes `model`, `provider`, `thinking`). That connection reports `supportsFastMode: false`: max effort is the highest and fastest it goes, so never switch models or dial effort down to save time or money. The owner set this on 2026-12-05.
+
+Sub-task spawns that cannot carry the model (for example a tool that has no model parameter) inherit the parent — check before assuming.
+
 ## 1. Look before touching
 
 - `git status` and `git log --oneline -10`. If files are dirty that you did not write, another run is editing this workspace: stop, leave them alone, report. Details in memory `feedback_concurrent-writes`.

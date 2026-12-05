@@ -21,3 +21,5 @@ The owner called the early build "too prototype" and set the direction: i18n, vi
 - Keep the distribution surface current: `README.md`, `requirements.txt`, `LICENSE` (MIT), `build.py`, `build_mac.py`, `installer.iss`.
 - Windows and Mac both have to be testable; platform work belongs in `osutil.py`, mode work behind `is_lite`, never scattered.
 - Judgment automation (diff, terminology, format, score) outranks another capture option.
+
+**Model discipline (2026-12-05):** the owner said both lines and every sub-task they spawn go on `byok-openai-codex/gpt-6.2-sol` with the highest reasoning and speed tier from now on — that connection reports `supportsFastMode: false`, so `effort: max` is the top. 无限开发 schedule `7984a9e4` carries model `byok-openai-codex/gpt-6.2-sol`, provider `byok-3250dde4-dc70-4c41-bce0-3539541cd568`, `effort: max`. Spawn sub-tasks with the same three values; never downgrade to save time or money.
