@@ -277,49 +277,73 @@ class Switch(tk.Canvas):
 
 
 class ThinScroll(tk.Canvas):
-    """8px 细滚动条，比 ttk 默认那条亮杠好看得多。"""
+    """窄滚动条：整条边可拖，有溢出时才画出轨道和滑块。"""
 
-    def __init__(self, master, widget, width=8, bg=T.surface):
-        width = max(4, int(round(width * T.scale)))
-        # height=1：Canvas 默认要 7cm（约 265px）高，跟文字框并排时会把父容器
-        # 的请求高度一起顶上去（语言包结果卡因此多出 160px 空白、整页顶出窗口）
-        super().__init__(master, width=width, height=1, bg=bg,
+    def __init__(self, master, widget, width=12, bg=None):
+        self._scale = T.scale
+        width = max(4, int(round(width * self._scale)))
+        # Canvas 默认请求约 265px 高，会把并排的文字框和父容器一起撑高。
+        super().__init__(master, width=width, height=1, bg=bg or T.surface,
                          highlightthickness=0, bd=0)
         self.cw, self.ch = width, 1
         self.first, self.last = 0.0, 1.0
-        self._drag = False
+        self._drag = self._hover = False
         self.widget = widget
         widget.configure(yscrollcommand=self._on_scroll)
         self.bind("<Configure>", self._on_cfg)
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
         self.bind("<ButtonPress-1>", self._press)
         self.bind("<B1-Motion>", self._drag_to)
-        self.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", False))
+        self.bind("<ButtonRelease-1>", self._release)
 
     def _on_cfg(self, e):
-        self.ch = max(e.height, 1)
+        self.cw, self.ch = max(e.width, 1), max(e.height, 1)
         self._draw()
 
     def _on_scroll(self, first, last):
         self.first, self.last = float(first), float(last)
         self._draw()
 
+    def _set_hover(self, value):
+        self._hover = value
+        self._draw()
+
     def _draw(self):
         self.delete("all")
-        if self.last - self.first >= 0.999:
+        span = self.last - self.first
+        if span >= 0.999 or min(self.cw, self.ch) < 3:
             return
-        y1 = self.first * self.ch
-        y2 = self.last * self.ch
-        r = (self.cw - 2) / 2
-        round_rect(self, 1, max(1, y1), self.cw - 1, min(self.ch - 1, y2),
-                   r, fill=T.surface3, outline="")
+
+        bg = self.cget("bg")
+        engaged = self._hover or self._drag
+        track_color = _blend(bg, T.dim2, 0.16 if engaged else 0.10)
+        track_width = self.cw - 2
+        track_height = self.ch - 2
+        round_rect(self, 1, 1, self.cw - 1, self.ch - 1,
+                   min(track_width, track_height) / 2, fill=track_color, outline="", tags="track")
+
+        # 超长列表里也能看见滑块；绘制绕原中心扩展，滚动比例仍由原控件决定。
+        thumb_height = min(track_height, max(round(18 * self._scale), span * self.ch))
+        center = (self.first + self.last) * self.ch / 2
+        y = max(1, min(self.ch - 1 - thumb_height, center - thumb_height / 2))
+        inset = min(max(1, round((1 if engaged else 2) * self._scale)), (self.cw - 1) // 2)
+        color = T.accent if self._drag else T.dim2 if self._hover else _blend(bg, T.dim2, 0.85)
+        round_rect(self, inset, y, self.cw - inset, y + thumb_height,
+                   min(self.cw - 2 * inset, thumb_height) / 2, fill=color, outline="", tags="thumb")
 
     def _press(self, e):
         self._drag = True
+        self._draw()
         self._jump(e.y)
 
     def _drag_to(self, e):
         if self._drag:
             self._jump(e.y)
+
+    def _release(self, e):
+        self._drag = False
+        self._set_hover(0 <= e.x < self.cw and 0 <= e.y < self.ch)
 
     def _jump(self, y):
         span = self.last - self.first
@@ -450,7 +474,8 @@ class ScrollArea(tk.Frame):
         super().__init__(master, bg=bg)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
         self.bar = ThinScroll(self, self.canvas, bg=bg)
-        self.bar.pack(side="right", fill="y", padx=(4, 0))
+        # 4px 外边距收进可拖区域；100% 缩放下页内宽度保持不变。
+        self.bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner = tk.Frame(self.canvas, bg=bg)
         # 滚动区里的内容不受高度约束：标记出来让 Card 别按「被 pack 压矮」处理
