@@ -3539,6 +3539,53 @@ def test_clean_missing_respects_missing_filter(studio_app, tmp_path, monkeypatch
     root.update()
 
 
+@pytest.mark.parametrize("state", ["edited", "pending", "mode-error"])
+def test_clean_missing_requires_confirmed_current_scope(
+        studio_app, tmp_path, monkeypatch, state):
+    from itertools import chain, repeat
+    from queue import Queue
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    paths = {str(tmp_path / name) for name in ("take-one.png", "take-two.png", "outside.png")}
+    for path in paths:
+        studio_module.history.add("shot", path)
+
+    pending = Queue()
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1 if state == "pending" else 10)
+    monkeypatch.setattr(studio, "_hist_missing_worker",
+                        lambda rows, seq: pending.put((rows, seq)))
+    studio.sw_hist_missing.set(True)
+    studio.var_hist.set("take-")
+    studio._do_history_search()
+    if state == "pending":
+        rows, _seq = pending.get(timeout=5)
+        assert len(rows) == 2
+    elif state == "edited":
+        studio.var_hist.set("outside")
+    else:
+        monkeypatch.setattr(studio.sw_hist_missing, "get",
+                            Mock(side_effect=chain(
+                                [RuntimeError("synthetic unreadable scope")], repeat(True))))
+
+    ask = Mock(return_value=True)
+    monkeypatch.setattr(studio_module.messagebox, "askyesno", ask)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._clean_missing()
+
+    assert {row[1] for row in studio_module.history.search("")} == paths
+    ask.assert_not_called()
+    expected = {
+        "edited": (studio_module.t("msg_hist_search_before_clean"), "warn"),
+        "pending": (studio_module.t("msg_hist_checking") % 2, "warn"),
+        "mode-error": (studio_module.t("msg_query_fail") % "synthetic unreadable scope", "err"),
+    }
+    assert shown == [expected[state]]
+    root.update()
+
+
 def test_export_paths_do_not_overwrite(studio_app, tmp_path):
     """同一秒连点两次导出不能互相覆盖（unique_path 加后缀）。"""
     studio, root = studio_app

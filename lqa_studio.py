@@ -2919,10 +2919,18 @@ class Studio:
         # 不会顺手删掉筛选外的失效记录
         subset = None
         try:
-            if self.sw_hist_missing.get():
-                subset = list(getattr(self, "_hist_paths", []))
-        except Exception:
-            subset = None
+            missing_only = self.sw_hist_missing.get()
+        except Exception as exc:
+            self.toast.show(t("msg_query_fail") % exc, "err")
+            return
+        if missing_only:
+            flt = self._hist_filters()
+            if flt is None:
+                return
+            rows = self._current_hist_missing_rows(flt, "msg_hist_search_before_clean")
+            if rows is None:
+                return
+            subset = [row[1] for row in rows]
         # 清理前先说清楚范围与条数：只删索引、不动文件，但用户有权先知道会删几条
         pending = history.count_missing(subset)
         if not pending:
@@ -3006,6 +3014,16 @@ class Studio:
                 self.toast.show(t("msg_date_bad") % shorten(bad, 20), "warn")
         order = "size" if self.cb_hist_order.get() == t("label_sort_size") else "created"
         return None if err else (q, kind, date_from, date_to, order)
+
+    def _current_hist_missing_rows(self, flt, retry_message):
+        if flt == self._hist_flt:
+            if self._hist_missing_pending:
+                self.toast.show(t("msg_hist_checking") % self._hist_missing_pending, "warn")
+                return None
+            if self._hist_missing_rows is not None:
+                return self._hist_missing_rows
+        self.toast.show(t(retry_message), "warn")
+        return None
 
     def _clear_hist_filters(self):
         self.var_hist.set("")
@@ -3255,15 +3273,8 @@ class Studio:
             return
         missing_switch = getattr(self, "sw_hist_missing", None)
         if missing_switch is not None and missing_switch.get():
-            if flt != self._hist_flt:
-                self.toast.show(t("msg_hist_search_before_export"), "warn")
-                return
-            if self._hist_missing_pending:
-                self.toast.show(t("msg_hist_checking") % self._hist_missing_pending, "warn")
-                return
-            rows = self._hist_missing_rows
+            rows = self._current_hist_missing_rows(flt, "msg_hist_search_before_export")
             if rows is None:
-                self.toast.show(t("msg_hist_search_before_export"), "warn")
                 return
         else:
             q, kind, date_from, date_to, order = flt
