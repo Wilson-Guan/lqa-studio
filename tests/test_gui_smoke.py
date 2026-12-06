@@ -4737,6 +4737,65 @@ def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path
     root.update()
 
 
+def test_history_obsolete_scan_stops_probing_after_new_search(
+        studio_app, tmp_path, monkeypatch):
+    from threading import Event, get_ident
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    old_paths = [str(tmp_path / f"old-{index}.png") for index in range(4)]
+    fresh = str(tmp_path / "fresh.png")
+    for path in [*old_paths, fresh]:
+        studio_module.history.add("shot", path)
+    main_thread = get_ident()
+    started, resume, finished = Event(), Event(), Event()
+    probed = []
+    published = []
+    original_worker = studio._hist_missing_worker
+    original_put = studio.q.put
+
+    def probe(path):
+        if get_ident() != main_thread:
+            probed.append(path)
+            started.set()
+            resume.wait(10)
+        return True
+
+    def run_scan(rows, sequence):
+        try:
+            original_worker(rows, sequence)
+        finally:
+            finished.set()
+
+    def record_message(message):
+        if message[0] == "hist_missing_rows":
+            published.append(message)
+        original_put(message)
+
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1)
+    monkeypatch.setattr(studio_module, "is_path_confirmed_missing", probe)
+    monkeypatch.setattr(studio, "_hist_missing_worker", run_scan)
+    monkeypatch.setattr(studio.q, "put", record_message)
+    studio.sw_hist_missing.set(True)
+    studio.var_hist.set("old-")
+    studio._do_history_search()
+    try:
+        assert started.wait(5)
+        studio.sw_hist_missing.set(False)
+        studio.var_hist.set("fresh")
+        studio._do_history_search()
+    finally:
+        resume.set()
+        finished.wait(5)
+
+    assert finished.is_set()
+    assert studio._hist_paths == [fresh]
+    assert len(probed) == 1 and probed[0] in old_paths
+    assert not published
+    root.update()
+
+
 @pytest.mark.parametrize("scan_finished", [False, True], ids=["pending", "finished"])
 def test_history_missing_scan_does_not_run_normal_pagination(
         studio_app, tmp_path, monkeypatch, scan_finished):

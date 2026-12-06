@@ -3090,12 +3090,18 @@ class Studio:
         self._fill_hist_rows(rows, missing_only=missing_only)
 
     def _hist_missing_worker(self, rows, seq):
-        """后台判断哪些条目的文件已经不在，算完交回界面线程。"""
+        """探测失效路径；筛选已变更时不再继续检查或交回旧结果。"""
+        missing = []
         try:
-            missing = [row for row in rows if is_path_confirmed_missing(row[1])]
+            for row in rows:
+                if seq != self._hist_missing_seq:
+                    return
+                if is_path_confirmed_missing(row[1]):
+                    missing.append(row)
         except Exception:
             missing = []
-        self.q.put(("hist_missing_rows", (seq, missing)))
+        if seq == self._hist_missing_seq:
+            self.q.put(("hist_missing_rows", (seq, missing)))
 
     def _apply_hist_missing(self, seq, rows):
         """后台结果回来：请求已经旧了（用户改了筛选）就直接丢掉。"""
