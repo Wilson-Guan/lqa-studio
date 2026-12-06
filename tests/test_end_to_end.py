@@ -636,6 +636,56 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert run("--lang-search", "x", "--db", str(tmp_path / "nope.db")).returncode == 2
 
 
+def test_cli_lang_search_preserves_special_characters_in_tsv(tmp_path):
+    import csv
+    import io
+    import sys
+    from contextlib import closing
+
+    db = tmp_path / "synthetic.db"
+    special = ("010", "qa\tmenu", '开始\n继续\r返回', '"Open"\r\n"Close"\tNow')
+    plain = ("020", "qa_plain", None, "Plain")
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?, ?, ?, ?)", [special, plain])
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    result = subprocess.run(
+        [sys.executable, os.path.join(root, "lqa_studio.py"),
+         "--lang-search", "qa", "--col", "key", "--db", str(db)],
+        cwd=root, capture_output=True, timeout=240,
+        env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1"),
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8")
+    assert result.stderr == b""
+    stream = io.StringIO(result.stdout.decode("utf-8"), newline="")
+    assert list(csv.reader(stream, dialect="excel-tab", strict=True)) == [
+        list(special), ["020", "qa_plain", "", "Plain"],
+    ]
+
+
+def test_cli_lang_search_survives_windowed_stdout(tmp_path, monkeypatch, capsys):
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.execute("insert into lp values ('010', 'qa', '你好', 'Hello')")
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--lang-search", "qa", "--db", str(db)])
+
+    with monkeypatch.context() as detached:
+        detached.setattr(sys, "stdout", None)
+        with pytest.raises(SystemExit) as exit_status:
+            studio_module.main()
+    assert exit_status.value.code == 0
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize("path_kind", ["absent", "empty", "next-option", "directory", "missing", "default"])
 def test_cli_lang_search_only_uses_configured_db_when_unspecified(
         tmp_path, monkeypatch, capsys, path_kind):

@@ -7419,8 +7419,13 @@ def main():
         except Exception as e:
             _cli_print_err("查询失败：%s" % e)
             raise SystemExit(1)
-        for idx, key, zh, en in rows:
-            _cli_print("%s\t%s\t%s\t%s" % (idx or "", key or "", zh or "", en or ""))
+        if rows and sys.stdout is not None:
+            import csv
+
+            stream = sys.stdout
+            if isinstance(stream, io.TextIOWrapper):
+                stream.reconfigure(newline="", errors="replace")
+            csv.writer(stream, dialect="excel-tab").writerows(rows)
         if not rows:
             _cli_print_err("没有匹配的条目（关键词 %r）" % q)
         raise SystemExit(0)
