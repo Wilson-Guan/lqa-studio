@@ -500,6 +500,33 @@ def test_cli_prune_history_dry_run_is_safe(tmp_path):
     assert "用法" in bad.stdout
 
 
+@pytest.mark.parametrize("query_name", ["langpack_count", "langpack_page"])
+def test_langpack_queries_do_not_create_missing_database(tmp_path, query_name):
+    import lqa_studio as studio_module
+
+    missing_db = tmp_path / "missing # 100%.db"
+    with pytest.raises(sqlite3.OperationalError):
+        getattr(studio_module, query_name)(missing_db, ["Needle"])
+    assert not missing_db.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows UNC path")
+def test_langpack_readonly_uri_preserves_unc_path(monkeypatch):
+    import lqa_studio as studio_module
+
+    calls = []
+    connection = object()
+
+    def open_database(filename, **options):
+        calls.append((filename, options))
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", open_database)
+    assert (studio_module._open_langpack_readonly(r"\\qa.invalid\share\lp # 100%.db")
+            is connection)
+    assert calls == [("file:////qa.invalid/share/lp%20%23%20100%25.db?mode=ro", {"uri": True})]
+
+
 def test_cli_lang_search_queries_langpack(tmp_path):
     """`--lang-search`：不开窗口就能查语言包（脚本确认某句台词在不在）。"""
     import json
@@ -508,7 +535,7 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     import sys
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    db = str(tmp_path / "lp.db")
+    db = str(tmp_path / "语言 # 100% + lp.db")
     con = sqlite3.connect(db)
     con.execute("create table lp (idx text, key text, zh text, en text)")
     con.executemany("insert into lp values (?,?,?,?)", [

@@ -244,11 +244,21 @@ def langpack_filter(words, col="all", idx_prefix=""):
     return where, args
 
 
+def _open_langpack_readonly(db):
+    """打开已有语言库，不在路径失效时创建新库。"""
+    import sqlite3
+    from pathlib import Path
+
+    uri = Path(db).absolute().as_uri()
+    if not uri.startswith("file:///"):
+        uri = uri.replace("file://", "file:////", 1)
+    return sqlite3.connect(uri + "?mode=ro", uri=True)
+
+
 def langpack_count(db, words, col="all", idx_prefix=""):
     """当前条件下的命中总数（只数不取，脚本判断覆盖率时用）。"""
-    import sqlite3
     where, args = langpack_filter(words, col, idx_prefix)
-    con = sqlite3.connect(db)
+    con = _open_langpack_readonly(db)
     try:
         return int(con.execute("select count(*) from lp where " + " and ".join(where),
                                list(args)).fetchone()[0])
@@ -258,9 +268,8 @@ def langpack_count(db, words, col="all", idx_prefix=""):
 
 def langpack_page(db, words, col="all", offset=0, limit=200, idx_prefix=""):
     """按关键词取一页语言包条目（idx, key, zh, en）。"""
-    import sqlite3
     where, args = langpack_filter(words, col, idx_prefix)
-    con = sqlite3.connect(db)
+    con = _open_langpack_readonly(db)
     try:
         sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
                + " order by idx limit ? offset ?")
