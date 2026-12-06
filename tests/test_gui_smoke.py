@@ -3937,6 +3937,62 @@ def test_clean_missing_asks_and_can_cancel(studio_app, tmp_path, monkeypatch):
     root.update()
 
 
+@pytest.mark.parametrize("missing_only", [False, True], ids=["all-missing", "current-batch"])
+def test_clean_missing_rolls_back_and_reports_write_failure(
+        studio_app, tmp_path, monkeypatch, missing_only):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    paths = {str(tmp_path / name) for name in ("first.png", "second.png")}
+    for path in paths:
+        assert studio_module.history.add("shot", path)
+    with closing(sqlite3.connect(studio_module.history.DB_PATH)) as connection, connection:
+        connection.execute("""
+            CREATE TRIGGER reject_second_removal BEFORE DELETE ON items
+            WHEN (SELECT COUNT(*) FROM items) = 1
+            BEGIN SELECT RAISE(ABORT, 'synthetic delete rejected'); END
+        """)
+    studio.sw_hist_missing.set(missing_only)
+    studio._do_history_search()
+    assert set(studio._hist_paths) == paths
+    ask = Mock(return_value=True)
+    monkeypatch.setattr(studio_module.messagebox, "askyesno", ask)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._clean_missing()
+
+    ask.assert_called_once()
+    assert {row[1] for row in studio_module.history.search("")} == paths
+    assert len(shown) == 1 and shown[0][1] == "err"
+    assert shown == [(studio_module.t("msg_clean_failed") % "synthetic delete rejected", "err")]
+    root.update()
+
+
+def test_clean_missing_reports_when_file_restored_during_confirmation(
+        studio_app, tmp_path, monkeypatch):
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    restored = tmp_path / "restored.png"
+    assert studio_module.history.add("shot", str(restored))
+
+    def confirm(_title, _message):
+        restored.write_bytes(b"synthetic screenshot")
+        return True
+
+    shown = []
+    monkeypatch.setattr(studio_module.messagebox, "askyesno", confirm)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._clean_missing()
+
+    assert studio_module.history.count() == 1
+    assert shown == [(studio_module.t("msg_clean_none"), "warn")]
+    root.update()
+
+
 def test_clean_missing_none_toasts_without_asking(studio_app, monkeypatch):
     """没有失效条目时不弹确认框，只提示一句。"""
     import lqa_studio as L

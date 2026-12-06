@@ -476,28 +476,22 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
 
 
 def delete_missing(paths=None):
-    """删除指向已不存在文件的记录。返回删除数。
+    """删除指向已不存在文件的记录；返回实际删除数，错误向调用方报告。
 
     paths 给了就只检查/删除这些路径（历史页「只看失效」+ 当前筛选下的清理，
     不动筛选外的条目）；不给就是全库清理。
     """
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        if paths is None:
-            rows = con.execute("SELECT id, path FROM items").fetchall()
-            gone = [entry_id for entry_id, path in rows if is_path_confirmed_missing(path)]
-            if gone:
-                con.executemany("DELETE FROM items WHERE id=?", [(i,) for i in gone])
-        else:
-            gone = [path for path in paths if is_path_confirmed_missing(path)]
-            if gone:
-                con.executemany("DELETE FROM items WHERE path=?", [(p,) for p in gone])
-        con.commit()
-        con.close()
-        return len(gone)
-    except Exception:
+    if is_path_confirmed_missing(DB_PATH):
         return 0
+    with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection, connection:
+        if paths is None:
+            rows = connection.execute("SELECT id, path FROM items").fetchall()
+            gone = [(entry_id,) for entry_id, path in rows if is_path_confirmed_missing(path)]
+            sql = "DELETE FROM items WHERE id=?"
+        else:
+            gone = [(path,) for path in dict.fromkeys(paths) if is_path_confirmed_missing(path)]
+            sql = "DELETE FROM items WHERE path=?"
+        return connection.executemany(sql, gone).rowcount if gone else 0
 
 
 def delete_by_path(path):

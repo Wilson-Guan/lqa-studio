@@ -97,6 +97,15 @@ def test_delete_by_path_and_missing(db, tmp_path):
     assert index.count() == 0
 
 
+def test_delete_missing_reports_only_rows_removed(db, tmp_path):
+    registered = str(tmp_path / "registered.png")
+    unregistered = str(tmp_path / "unregistered.png")
+    assert index.add("shot", registered)
+
+    assert index.delete_missing([registered, registered, unregistered]) == 1
+    assert index.count() == 0
+
+
 def test_judgment_stats(db):
     index.add_judgment("k1", "missing_term", "CD")
     index.add_judgment("k2", "missing_term", "CD")

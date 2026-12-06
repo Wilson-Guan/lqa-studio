@@ -2940,7 +2940,16 @@ class Studio:
                else t("msg_clean_confirm") % pending)
         if not messagebox.askyesno(APP_NAME, ask):
             return
-        n = history.delete_missing(subset)
+        try:
+            n = history.delete_missing(subset)
+        except Exception as exc:
+            self.toast.show(t("msg_clean_failed") % exc, "err")
+            return
+        if not n:
+            self.toast.show(t("msg_clean_none"), "warn")
+            self._refresh_hist_stats()
+            self._do_history_search()
+            return
         if subset is not None:
             msg = t("msg_clean_done_filtered") % n
         else:
