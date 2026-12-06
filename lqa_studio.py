@@ -711,9 +711,9 @@ class Studio:
             inset = 46 if icon else 16
             return max(minimum, math.ceil(action_font.measure(t(key)) / scale + inset))
 
-        def action(parent, key, cmd, kind="ghost", *, width=0, icon=None):
+        def action(parent, key, cmd, kind="ghost", *, width=0, height=30, icon=None):
             return Button(parent, t(key), kind, cmd, width=action_width(key, width, icon),
-                          height=30, icon=icon)
+                          height=height, icon=icon)
 
         c1 = Card(p, t("card_shot_mode"), padding=10, header_gap=8, prominent=True)
         c1.pack(fill="x")
@@ -828,43 +828,56 @@ class Studio:
         panel.pack(side="right", fill="y" if not self.is_lite else "none",
                    anchor="n", padx=(gap, 0))
         inset = round(8 * scale)
-        tk.Label(panel, text=t("shot_current"), bg=T.surface2, fg=T.text,
-                 font=(T.f_ui, T.fs_label, "bold"), padx=0, pady=0).pack(
-                     anchor="w", padx=inset, pady=(inset, 2))
-        self.lb_shot = tk.Label(panel, text="—", bg=T.surface2, fg=T.dim,
-                                font=(T.f_ui, T.fs_caption), width=1, anchor="w",
-                                justify="left", padx=0,
-                                wraplength=round(sum(widths) * scale) + gap * (len(widths) - 1))
-        self.lb_shot.pack(fill="x", padx=inset, pady=(0, gap))
-        if not self.is_lite:
+        compact_gap = max(2, round(3 * scale))
+        if self.is_lite:
+            tk.Label(panel, text=t("shot_current"), bg=T.surface2, fg=T.text,
+                     font=(T.f_ui, T.fs_label, "bold"), padx=0, pady=0).pack(
+                         anchor="w", padx=inset, pady=(inset, 2))
+        else:
             engine = tk.Frame(panel, bg=T.surface2)
-            engine.pack(fill="x", padx=inset, pady=(0, gap))
-            tk.Label(engine, text="OCR", bg=T.surface2, fg=T.dim,
-                     font=(T.f_ui, T.fs_label), padx=0).pack(side="left")
+            engine.pack(fill="x", padx=inset, pady=(inset, compact_gap))
+            tk.Label(engine, text="OCR", bg=T.surface2, fg=T.text,
+                     font=(T.f_ui, T.fs_label, "bold"), padx=0).pack(side="left")
             self.cb_ocr_lang = ttk.Combobox(engine, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
                                             state="readonly", width=11)
             self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
             self.cb_ocr_lang.pack(side="right")
             self.cb_ocr_lang.bind("<<ComboboxSelected>>",
                                   lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
+        self.lb_shot = tk.Label(panel, text="—", bg=T.surface2, fg=T.dim,
+                                font=(T.f_ui, T.fs_caption), width=1, anchor="w",
+                                justify="left", padx=0,
+                                wraplength=round(sum(widths) * scale) + gap * (len(widths) - 1))
+        self.lb_shot.pack(fill="x", padx=inset, pady=(0, gap if self.is_lite else compact_gap))
 
         actions = tk.Frame(panel, bg=T.surface2)
-        actions.pack(anchor="w", padx=inset, pady=(0, inset))
+        actions.pack(anchor="w", padx=inset, pady=(0, inset if self.is_lite else compact_gap))
+        action_height, row_gap = (30, 4) if self.is_lite else (26, compact_gap)
         for row_index, row_tools in enumerate(tools):
             for col, (key, cmd, kind) in enumerate(row_tools):
-                button = action(actions, key, cmd, kind, width=widths[col])
+                button = action(actions, key, cmd, kind, width=widths[col], height=action_height)
                 button.set_bg(T.surface2)
                 button.grid(row=row_index, column=col, padx=(gap if col else 0, 0),
-                            pady=(0, 4 if row_index < len(tools) - 1 else 0))
+                            pady=(0, row_gap if row_index < len(tools) - 1 else 0))
                 if key == "btn_annotate_mode":
                     self.btn_ann_mode = button
 
         if not self.is_lite:
-            tk.Frame(panel, bg=T.border, height=max(1, round(scale))).pack(fill="x", padx=inset)
-            self.txt_ocr = tk.Text(panel, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
-                                   font=(T.f_num, T.fs_caption), padx=0, pady=gap,
+            result = tk.Frame(panel, bg=T.surface, highlightthickness=1,
+                              highlightbackground=T.border)
+            result.pack(fill="both", expand=True, padx=inset, pady=(0, compact_gap))
+            heading = tk.Frame(result, bg=T.surface)
+            heading.pack(fill="x", padx=compact_gap, pady=(compact_gap, 0))
+            tk.Label(heading, text=t("card_result"), bg=T.surface, fg=T.text, padx=0, pady=0,
+                     font=(T.f_ui, T.fs_label, "bold")).pack(side="left")
+            self.btn_ocr_read = Button(heading, t("btn_lang_read"), "secondary", self._enlarge_ocr,
+                                       width=action_width("btn_lang_read", 68), height=22, radius=6)
+            self.btn_ocr_read.pack(side="right")
+            self.btn_ocr_read.configure_state("disabled")
+            self.txt_ocr = tk.Text(result, bg=T.surface, fg=T.dim, bd=0, relief="flat",
+                                   font=(T.f_ui, T.fs_label), padx=compact_gap, pady=compact_gap,
                                    wrap="word", width=1, height=1)
-            self.txt_ocr.pack(fill="both", expand=True, padx=inset)
+            self.txt_ocr.pack(fill="both", expand=True, padx=compact_gap)
             self.txt_ocr.configure(state="disabled")
             self._placeholder(self.txt_ocr, t("ph_ocr"))
             # 双击放大到独立窗口查看完整 OCR 结果
@@ -2398,11 +2411,11 @@ class Studio:
         self._text_window(t("card_selfcheck"), text)
 
     def _enlarge_ocr(self, e=None):
-        """双击 OCR 结果：弹出大窗读全文（结果框只有 3 行）。"""
+        """打开 OCR 或判读结果的全文阅读窗口。"""
         text = self.txt_ocr.get("1.0", "end").strip()
         if not text or getattr(self.txt_ocr, "_ph", True):
             return
-        self._text_window(t("btn_ocr"), text)
+        self._text_window(t("btn_ocr"), text, reading=True)
 
     def _enlarge_lang(self, e=None):
         """在全文窗口里按窗口宽度阅读搜索结果。"""
@@ -4395,6 +4408,7 @@ class Studio:
             self.txt_ocr._ph = False
             self.txt_ocr.insert("end", val)
             self.txt_ocr.configure(state="disabled", fg=T.text)
+            self.btn_ocr_read.configure_state("normal" if val.strip() else "disabled")
             self.status(t("msg_ocr_done"))
         elif kind == "txt_path":
             self._last_txt = val
