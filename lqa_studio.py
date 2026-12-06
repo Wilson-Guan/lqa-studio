@@ -2660,8 +2660,8 @@ class Studio:
         if not results:
             self.toast.show(tr("先跑一次语录体检"), "warn")
             return
-        path = self._export_path("quotes")
         try:
+            path = self._export_path("quotes")
             import csv as _csv
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
                 w = _csv.writer(fh)
@@ -2669,8 +2669,8 @@ class Studio:
                 for s, e, verdict, sc, idx, text in results:
                     w.writerow(["%.2f" % s, "%.2f" % e, verdict, "%.2f" % sc, idx, text])
             self.toast.show(t("msg_exported_path") % path, "ok")
-        except Exception as ex:
-            self.toast.show(self._export_err(e), "err")
+        except Exception as exc:
+            self.toast.show(self._export_err(exc), "err")
 
     def _quotes_worker(self, path, prefix, db, lang):
         try:

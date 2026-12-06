@@ -5025,6 +5025,41 @@ def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_pat
     root.update()
 
 
+@pytest.mark.parametrize("failure_stage", ["prepare", "open"])
+def test_quotes_export_reports_locked_path_and_retries(
+        studio_app, tmp_path, monkeypatch, failure_stage):
+    import csv
+    import errno
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    destination = tmp_path / "report.csv"
+    studio._quote_results = [(0.0, 1.25, "一致", 0.95, "qa_001", "Synthetic result")]
+    monkeypatch.setattr(studio, "_export_path", lambda _prefix: str(destination))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda message, kind: shown.append((message, kind)))
+
+    def denied(*_args, **_kwargs):
+        raise PermissionError(errno.EACCES, "access denied", str(destination))
+
+    with monkeypatch.context() as faults:
+        if failure_stage == "prepare":
+            faults.setattr(studio, "_export_path", denied)
+        else:
+            faults.setattr(studio_module, "open", denied, raising=False)
+        studio._export_quotes_csv()
+    assert not destination.exists()
+    assert shown == [(studio_module.t("msg_export_locked") % destination.name, "err")]
+
+    studio._export_quotes_csv()
+    with destination.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.reader(handle))
+    assert rows[1:] == [["0.00", "1.25", "一致", "0.95", "qa_001", "Synthetic result"]]
+    assert shown[-1] == (studio_module.t("msg_exported_path") % str(destination), "ok")
+    root.update()
+
+
 def test_hist_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
     """历史导出撞上限时也要说「已截断」，与语言包导出保持一致。"""
     import lqa_studio as L
