@@ -73,6 +73,13 @@ def init():
         return True
     except sqlite3.DatabaseError as e:
         _READY_PATH = None
+        code = getattr(e, "sqlite_errorcode", None)
+        if code is None:
+            damaged = str(e).lower() in ("database disk image is malformed", "file is not a database")
+        else:
+            damaged = (code & 0xff) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+        if not damaged:
+            return False
         bak = "%s.bad-%s" % (DB_PATH, time.strftime("%Y%m%d_%H%M%S"))
         moved = False
         # WAL 模式下还有 -wal / -shm 两个伴随文件：坏库连它们一起挪走，

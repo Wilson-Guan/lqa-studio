@@ -150,6 +150,54 @@ def test_corrupt_db_is_backed_up_and_rebuilt(tmp_path, monkeypatch):
     assert index.health() == ""
 
 
+def test_locked_schema_initialization_does_not_quarantine_database(db, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    shot = _mk(tmp_path, "kept.png", text="saved text")
+    with (closing(sqlite3.connect(db)) as owner,
+          closing(sqlite3.connect(db, timeout=0)) as contender):
+        owner.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError, match="locked") as busy:
+            contender.execute("CREATE TABLE other (name TEXT)")
+    monkeypatch.setattr(index, "_READY_PATH", None)
+    real_create = index._create
+
+    def fail_once():
+        monkeypatch.setattr(index, "_create", real_create)
+        raise busy.value
+
+    monkeypatch.setattr(index, "_create", fail_once)
+    assert index.init() is False
+    assert index.LAST_REPAIR == ""
+    assert list(tmp_path.glob("history.db.bad-*")) == []
+    assert index.init() is True
+    assert [(row[1], row[4]) for row in index.search("")] == [(shot, "saved text")]
+
+
+@pytest.mark.parametrize("problem", [
+    "attempt to write a readonly database",
+    "disk I/O error",
+    "database or disk is full",
+    "unable to open database file",
+])
+def test_schema_access_error_is_not_treated_as_corruption(db, tmp_path, monkeypatch, problem):
+    import sqlite3
+
+    shot = _mk(tmp_path, "kept.png", text="saved text")
+    monkeypatch.setattr(index, "_READY_PATH", None)
+
+    def denied():
+        raise sqlite3.OperationalError(problem)
+
+    with monkeypatch.context() as access:
+        access.setattr(index, "_create", denied)
+        assert index.init() is False
+    assert index.LAST_REPAIR == ""
+    assert list(tmp_path.glob("history.db.bad-*")) == []
+    assert [(row[1], row[4]) for row in index.search("")] == [(shot, "saved text")]
+
+
 def test_add_judgments_batch(tmp_path, monkeypatch):
     """批量写判读问题：逐条要 10ms/条，全量扫描上千条就白等几十秒。"""
     import index
