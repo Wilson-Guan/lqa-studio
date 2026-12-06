@@ -5392,6 +5392,63 @@ def test_hist_export_never_creates_or_recovers_database(
     root.update()
 
 
+@pytest.mark.parametrize("state", ["sync", "scanned", "pending", "edited", "empty"])
+def test_hist_export_keeps_missing_view_scope(studio_app, tmp_path, monkeypatch, state):
+    import csv
+    from queue import Queue
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    present = tmp_path / "take-available.png"
+    absent = tmp_path / "take-missing.png"
+    outside = tmp_path / "outside-missing.png"
+    present.write_bytes(b"x")
+    for path in (present, absent, outside):
+        studio_module.history.add("shot", str(path))
+
+    background = state in ("scanned", "pending")
+    pending = Queue()
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1 if background else 10)
+    monkeypatch.setattr(studio, "_hist_missing_worker",
+                        lambda rows, seq: pending.put((rows, seq)))
+    studio.sw_hist_missing.set(True)
+    studio.var_hist.set("available" if state == "empty" else "take-")
+    studio._do_history_search()
+    if background:
+        rows, seq = pending.get(timeout=5)
+        if state == "scanned":
+            studio._handle(("hist_missing_rows", (
+                seq, [row for row in rows if row[1] == str(absent)])))
+    if state == "edited":
+        studio.var_hist.set("outside")
+
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    search = Mock(wraps=studio_module.history.search)
+    monkeypatch.setattr(studio_module.history, "search", search)
+    studio._export_hist_csv()
+
+    if state in ("sync", "scanned"):
+        path, = output.glob("history_*.csv")
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            assert [row["路径"] for row in csv.DictReader(handle)] == [str(absent)]
+        assert shown == [(studio_module.t("msg_hist_exported") % (1, str(path)), "ok")]
+    else:
+        assert not list(output.iterdir())
+        expected = {
+            "pending": studio_module.t("msg_hist_checking") % 2,
+            "edited": studio_module.t("msg_hist_search_before_export"),
+            "empty": studio_module.tr("没有历史记录"),
+        }
+        assert shown == [(expected[state], "warn")]
+    search.assert_not_called()
+    root.update()
+
+
 def test_hist_menu_can_copy_file_name(studio_app, monkeypatch, tmp_path):
     """右键菜单要有「复制文件名」：报 bug 时常常只要名字，不用整条路径。"""
     import lqa_studio as L

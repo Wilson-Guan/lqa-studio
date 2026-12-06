@@ -3067,6 +3067,8 @@ class Studio:
         seq = getattr(self, "_hist_missing_seq", 0) + 1
         self._hist_missing_seq = seq
         self._hist_flt = flt
+        self._hist_missing_rows = None
+        self._hist_missing_pending = 0
         q, kind, date_from, date_to, order = flt
         missing_only = bool(getattr(self, "sw_hist_missing", None)
                             and self.sw_hist_missing.get())
@@ -3078,17 +3080,18 @@ class Studio:
                 # 上千条逐条查文件：网络盘上能把窗口冻住十几秒。
                 # 超过阈值就挪到后台，算完从队列回来再填。
                 self._hist_total = len(rows)
+                self._hist_missing_pending = len(rows)
                 self._fill_hist_rows([], missing_only=True)
                 self.lb_hist_info.configure(text=t("msg_hist_checking") % len(rows))
                 threading.Thread(target=self._hist_missing_worker,
                                  args=(rows, seq), daemon=True).start()
                 return
             rows = [row for row in rows if is_path_confirmed_missing(row[1])]
-            self._hist_total = len(rows)
-        else:
-            rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
-            self._hist_total = history.count_matches(q, kind, date_from, date_to)
-        self._fill_hist_rows(rows, missing_only=missing_only)
+            self._apply_hist_missing(seq, rows)
+            return
+        rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
+        self._hist_total = history.count_matches(q, kind, date_from, date_to)
+        self._fill_hist_rows(rows)
 
     def _hist_missing_worker(self, rows, seq):
         """探测失效路径；筛选已变更时不再继续检查或交回旧结果。"""
@@ -3108,6 +3111,8 @@ class Studio:
         """后台结果回来：请求已经旧了（用户改了筛选）就直接丢掉。"""
         if seq != getattr(self, "_hist_missing_seq", 0):
             return
+        self._hist_missing_rows = rows
+        self._hist_missing_pending = 0
         self._hist_total = len(rows)
         self._fill_hist_rows(rows, missing_only=True)
 
@@ -3248,14 +3253,26 @@ class Studio:
         flt = self._hist_filters()
         if flt is None:
             return
-        q, kind, date_from, date_to, order = flt
-        # 导出跟随当前筛选：以前固定导出全库，筛完再导出会得到一堆无关行
-        try:
-            rows = history.search(q, HIST_EXPORT_CAP + 1, kind, date_from, date_to, order,
-                                  readonly=True)
-        except Exception as exc:
-            self.toast.show(t("msg_query_fail") % exc, "err")
-            return
+        missing_switch = getattr(self, "sw_hist_missing", None)
+        if missing_switch is not None and missing_switch.get():
+            if flt != self._hist_flt:
+                self.toast.show(t("msg_hist_search_before_export"), "warn")
+                return
+            if self._hist_missing_pending:
+                self.toast.show(t("msg_hist_checking") % self._hist_missing_pending, "warn")
+                return
+            rows = self._hist_missing_rows
+            if rows is None:
+                self.toast.show(t("msg_hist_search_before_export"), "warn")
+                return
+        else:
+            q, kind, date_from, date_to, order = flt
+            try:
+                rows = history.search(q, HIST_EXPORT_CAP + 1, kind, date_from, date_to, order,
+                                      readonly=True)
+            except Exception as exc:
+                self.toast.show(t("msg_query_fail") % exc, "err")
+                return
         if not rows:
             self.toast.show(tr("没有历史记录"), "warn")
             return
