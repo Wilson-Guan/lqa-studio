@@ -2110,12 +2110,10 @@ class Studio:
             return
         path = self._export_path("term_check")
         try:
-            import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["原文", "状态", "词", "对应中文"])
+            with _new_csv_writer(path) as writer:
+                writer.writerow(["原文", "状态", "词", "对应中文"])
                 for src, st, word, zh in results:
-                    w.writerow([src, st, word, zh])
+                    writer.writerow([src, st, word, zh])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
@@ -2544,13 +2542,11 @@ class Studio:
             return
         path = self._export_path("term_scan")
         try:
-            import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["idx", "en", "可疑词", "标准中文"])
+            with _new_csv_writer(path) as writer:
+                writer.writerow(["idx", "en", "可疑词", "标准中文"])
                 for idx, en, sus in results:
                     for word, zh in sus:
-                        w.writerow([idx, en, word, zh])
+                        writer.writerow([idx, en, word, zh])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")

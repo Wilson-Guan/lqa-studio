@@ -5256,7 +5256,7 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
 
 
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
-@pytest.mark.parametrize("scope", ["history", "language"])
+@pytest.mark.parametrize("scope", ["history", "language", "term-compare", "term-scan"])
 def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         studio_app, tmp_path, monkeypatch, problem, scope):
     import csv
@@ -5277,7 +5277,7 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         for name in ("first.png", "second.png"):
             assert studio_module.history.add("shot", str(tmp_path / name), "synthetic text")
         export = studio._export_hist_csv
-    else:
+    elif scope == "language":
         database = tmp_path / "langpack.sqlite"
         with closing(sqlite3.connect(database)) as connection, connection:
             connection.execute("create table lp (idx text, key text, zh text, en text)")
@@ -5289,6 +5289,15 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         studio._do_lang_search()
         assert len(studio._lang_rows) == 2
         export = studio._export_lang_csv
+    elif scope == "term-compare":
+        studio._term_results = [
+            ("first text", "missing", "first term", "一"),
+            ("second text", "ambiguous", "second term", "二"),
+        ]
+        export = studio._export_term_csv
+    else:
+        studio._scan_results = [("1", "synthetic text", [("first term", "一"), ("second term", "二")])]
+        export = studio._export_scan_csv
 
     if problem == "write":
         original_writer = csv.writer
