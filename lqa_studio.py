@@ -170,12 +170,8 @@ def _write_diagnostics(st, output, lite):
         lang_rows = -1
         if lang_db and os.path.exists(lang_db):
             try:
-                import sqlite3 as _sq
-                _con = _sq.connect(lang_db)
-                try:
-                    lang_rows = int(_con.execute("select count(*) from lp").fetchone()[0])
-                finally:
-                    _con.close()
+                with closing(open_langpack_readonly(lang_db)) as connection:
+                    lang_rows = int(connection.execute("select count(*) from lp").fetchone()[0])
             except Exception:
                 lang_rows = -1
         try:

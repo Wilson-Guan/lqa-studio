@@ -469,6 +469,33 @@ def test_diagnostics_write_failure_leaves_destination_intact(
     assert set(tmp_path.iterdir()) == original_paths
 
 
+@pytest.mark.parametrize("pack_present", [True, False], ids=["present", "vanished-before-open"])
+def test_diagnostics_counts_langpack_without_creating_one(tmp_path, monkeypatch, pack_present):
+    import zipfile
+
+    import lqa_studio as studio
+
+    pack = tmp_path / "合成 #100%.sqlite"
+    if pack_present:
+        _make_pack(pack)
+    else:
+        exists = os.path.exists
+        monkeypatch.setattr(studio.os.path, "exists",
+                            lambda path: path == str(pack) or exists(path))
+    previous = pack.read_bytes() if pack_present else None
+    monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "self_check_items", lambda _settings: [])
+    archive = tmp_path / "support.zip"
+    studio.build_diagnostics({"langpack_db": str(pack)}, archive)
+
+    with zipfile.ZipFile(archive) as bundle:
+        meta = bundle.read("meta.txt").decode("utf-8").splitlines()
+
+    assert "langpack_name=合成 #100%.sqlite" in meta
+    assert ("langpack_rows=3" if pack_present else "langpack_rows=?") in meta
+    assert (pack.read_bytes() if pack.exists() else None) == previous
+
+
 def test_cli_self_check_json_is_machine_readable(tmp_path):
     """`--self-check --json`：结构化输出，缺必需组件时退出码 2（人读版仍返回 0）。"""
     import json
