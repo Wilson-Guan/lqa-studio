@@ -35,6 +35,14 @@ def popen_hidden(cmd, **kw):
     return subprocess.Popen(cmd, **_hidden_kw(kw))
 
 
+def publish_new_file(staged, target):
+    """同文件系统发布完整文件，不覆盖目标；调用方清理临时路径。"""
+    if IS_WIN:
+        os.rename(staged, target)
+    else:
+        os.link(staged, target)
+
+
 def _external_open_blocked():
     """测试/批处理里禁止真的弹窗口（资源管理器、Finder、浏览器）。
 

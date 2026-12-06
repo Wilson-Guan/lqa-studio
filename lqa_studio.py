@@ -59,7 +59,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 from audio import AudioCapture, DISK_FULL
 from i18n import t, tr, set_lang
-from osutil import IS_MAC, is_path_confirmed_missing
+from osutil import IS_MAC, is_path_confirmed_missing, publish_new_file
 import index as history
 
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
@@ -3323,23 +3323,36 @@ class Studio:
         if truncated:
             rows = rows[:HIST_EXPORT_CAP]
         path = self._export_path("history")
+        staged = None
         try:
             import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
+            folder = os.path.dirname(os.path.abspath(path))
+            with tempfile.NamedTemporaryFile(
+                mode="w", dir=folder, prefix=".lqa-history-", suffix=".tmp",
+                delete=False, newline="", encoding="utf-8-sig",
+            ) as handle:
+                staged = handle.name
+                writer = _csv.writer(handle)
                 # 「文本长度」列写真实长度：正文只导出前 200 字（便于在表格里看），
                 # 没有这列的话，看到 200 字会以为原文就这么长
-                w.writerow(["类型", "路径", "名称", "大小", "文本", "文本长度", "时间"])
-                for kind, p, name, size, text, created in rows:
+                writer.writerow(["类型", "路径", "名称", "大小", "文本", "文本长度", "时间"])
+                for kind, item_path, name, size, text, created in rows:
                     body = text or ""
-                    w.writerow([kind, p, name, size or 0, body[:200], len(body),
-                                time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
+                    writer.writerow([kind, item_path, name, size or 0, body[:200], len(body),
+                                     time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
+            publish_new_file(staged, path)
             if truncated:
                 self.toast.show(t("msg_export_truncated") % HIST_EXPORT_CAP, "warn")
             else:
                 self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
+        finally:
+            if staged is not None:
+                try:
+                    os.unlink(staged)
+                except OSError:
+                    pass
 
     def _preview_hist(self):
         path = self._hist_selected_path(quiet=True)

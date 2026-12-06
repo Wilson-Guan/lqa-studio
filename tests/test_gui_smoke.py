@@ -5255,6 +5255,68 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
     assert "tesseract" in text and "[WinError 2]" not in text
 
 
+@pytest.mark.parametrize("problem", ["write", "publish", "collision"])
+def test_hist_export_does_not_leave_partial_csv_or_overwrite(
+        studio_app, tmp_path, monkeypatch, problem):
+    import csv
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    destination = output / "history_test.csv"
+    previous = b"previous history export"
+    monkeypatch.setattr(studio, "_export_path", lambda _prefix: str(destination))
+    for name in ("first.png", "second.png"):
+        assert studio_module.history.add("shot", str(tmp_path / name), "synthetic text")
+
+    if problem == "write":
+        original_writer = csv.writer
+
+        def writer(*args, **kwargs):
+            handle = original_writer(*args, **kwargs)
+            lines = []
+
+            def write_row(row):
+                if len(lines) == 2:
+                    raise OSError("synthetic CSV write failure")
+                lines.append(row)
+                return handle.writerow(row)
+
+            return SimpleNamespace(writerow=write_row)
+
+        monkeypatch.setattr(csv, "writer", writer)
+    elif problem == "publish":
+        def refuse_publish(source, target):
+            from pathlib import Path
+
+            staged = Path(source)
+            assert staged.parent == output and Path(target) == destination
+            with staged.open(encoding="utf-8-sig", newline="") as handle:
+                assert len(list(csv.DictReader(handle))) == 2
+            assert not destination.exists()
+            raise PermissionError("synthetic publish failure")
+
+        monkeypatch.setattr(studio_module, "publish_new_file", refuse_publish)
+    else:
+        destination.write_bytes(previous)
+
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._export_hist_csv()
+
+    assert len(shown) == 1 and shown[0][1] == "err"
+    if problem == "collision":
+        assert destination.read_bytes() == previous
+        assert list(output.iterdir()) == [destination]
+    else:
+        assert not list(output.iterdir())
+    root.update()
+
+
 def test_hist_export_reports_true_text_length(studio_app, tmp_path):
     """导出正文只给前 200 字，但「文本长度」列必须是真实长度。"""
     import csv
