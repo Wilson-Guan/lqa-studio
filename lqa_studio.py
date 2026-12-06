@@ -3077,6 +3077,8 @@ class Studio:
         if missing_only:
             # 「只看失效」时条数就是失效数，写「N 条匹配」会让人误以为是全库
             msg = t("hist_missing_count") % shown
+            if self._hist_missing_scan_capped:
+                msg += "  ·  " + t("hist_missing_scan_capped") % HIST_MISSING_SCAN
         elif total > shown:
             msg = t("hist_match_total") % (total, shown)
         else:
@@ -3108,13 +3110,15 @@ class Studio:
         self._hist_flt = flt
         self._hist_missing_rows = None
         self._hist_missing_pending = 0
+        self._hist_missing_scan_capped = False
         q, kind, date_from, date_to, order = flt
         missing_only = bool(getattr(self, "sw_hist_missing", None)
                             and self.sw_hist_missing.get())
         if missing_only:
-            # 失效条目没法在 SQL 里判（文件系统状态），直接拉全量再过滤；
-            # 这类视图本来就是给「清理」用的，不需要翻页
-            rows = history.search(q, HIST_MISSING_SCAN, kind, date_from, date_to, order)
+            rows = history.search(q, HIST_MISSING_SCAN + 1, kind, date_from, date_to, order)
+            self._hist_missing_scan_capped = len(rows) > HIST_MISSING_SCAN
+            if self._hist_missing_scan_capped:
+                rows = rows[:HIST_MISSING_SCAN]
             if len(rows) > HIST_MISSING_SYNC:
                 # 上千条逐条查文件：网络盘上能把窗口冻住十几秒。
                 # 超过阈值就挪到后台，算完从队列回来再填。

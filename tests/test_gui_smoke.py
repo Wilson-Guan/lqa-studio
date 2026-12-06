@@ -5000,9 +5000,54 @@ def test_history_search_only_queries_active_mode(studio_app, tmp_path, monkeypat
     )
     assert studio._hist_total == (1 if missing_only else 2)
     assert search.call_count == 1
-    expected_limit = studio_module.HIST_MISSING_SCAN if missing_only else studio_module.HIST_PAGE
+    expected_limit = studio_module.HIST_MISSING_SCAN + 1 if missing_only else studio_module.HIST_PAGE
     assert search.call_args.args[:2] == ("synthetic", expected_limit)
     assert count_matches.call_count == (0 if missing_only else 1)
+    root.update()
+
+
+@pytest.mark.parametrize("match_count", [2, 3], ids=["exact-cap", "over-cap"])
+@pytest.mark.parametrize("background", [False, True], ids=["sync", "background"])
+def test_history_missing_scan_reports_only_a_partial_scan_when_capped(
+        studio_app, tmp_path, monkeypatch, match_count, background):
+    from queue import Queue
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    paths = [str(tmp_path / f"candidate-{number}.png") for number in range(match_count)]
+    for path in paths:
+        assert studio_module.history.add("shot", path)
+    cap = 2
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SCAN", cap)
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1 if background else cap)
+    original_probe = studio_module.is_path_confirmed_missing
+    probes = Mock(wraps=original_probe)
+    monkeypatch.setattr(studio_module, "is_path_confirmed_missing", probes)
+    studio.q = Queue()
+    studio.sw_hist_missing.set(True)
+    studio._do_history_search()
+    if background:
+        deadline = time.monotonic() + 5
+        while True:
+            message = studio.q.get(timeout=max(deadline - time.monotonic(), 0))
+            if message[0] == "hist_missing_rows":
+                studio._handle(message)
+                break
+
+    assert studio._hist_paths == paths[-cap:][::-1]
+    assert [call.args[0] for call in probes.call_args_list] == studio._hist_paths
+    status = studio.lb_hist_info.cget("text")
+    standard = studio_module.t("hist_missing_count") % cap
+    assert status.startswith(standard)
+    if match_count > cap:
+        assert status != standard
+        assert studio_module.t("hist_missing_scan_capped") % cap in status
+    else:
+        assert status == standard
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+    assert studio.lb_hist_info.cget("text") == studio_module.t("hist_match_count") % match_count
     root.update()
 
 
