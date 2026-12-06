@@ -7373,12 +7373,18 @@ def main():
             db = _st.get("langpack_db") or ""
         col = "all"
         if "--col" in sys.argv:
-            cpos = sys.argv.index("--col")
-            if len(sys.argv) > cpos + 1:
-                col = sys.argv[cpos + 1].strip().lower()
+            col_pos = sys.argv.index("--col") + 1
+            col = sys.argv[col_pos].strip().lower() if col_pos < len(sys.argv) else ""
         if col not in ("all", "key", "zh", "en"):
-            _cli_print("--col 只能是 all / key / zh / en")
+            _cli_print_err("--col 需要指定 all / key / zh / en")
             raise SystemExit(2)
+        prefix = ""
+        if "--idx-prefix" in sys.argv:
+            prefix_pos = sys.argv.index("--idx-prefix") + 1
+            prefix = sys.argv[prefix_pos].strip() if prefix_pos < len(sys.argv) else ""
+            if not prefix or prefix.startswith("--"):
+                _cli_print_err("--idx-prefix 需要一个非空的语段编号前缀")
+                raise SystemExit(2)
         limit = 200
         if "--limit" in sys.argv:
             limit_pos = sys.argv.index("--limit") + 1
@@ -7399,11 +7405,6 @@ def main():
         if not explicit_db:
             # 没显式给 --db 时说明实际用的是哪个库：多项目多语言包时防止查错库
             _cli_print_err("语言包：%s" % db)
-        prefix = ""
-        if "--idx-prefix" in sys.argv:
-            ppos = sys.argv.index("--idx-prefix")
-            if len(sys.argv) > ppos + 1:
-                prefix = sys.argv[ppos + 1].strip()
         words = [w for w in q.split() if w] or [q]
         if "--count" in sys.argv:
             # 只要个数：脚本核对「这批术语在不在库里」时不必打印整页

@@ -789,6 +789,36 @@ def test_cli_lang_search_rejects_invalid_limit(tmp_path, monkeypatch, capsys, op
     assert "--limit" in output.err and "正整数" in output.err
 
 
+@pytest.mark.parametrize("flag,value", [
+    ("--col", None), ("--col", ""), ("--col", "bogus"), ("--col", "--count"),
+    ("--idx-prefix", None), ("--idx-prefix", ""), ("--idx-prefix", "   "),
+    ("--idx-prefix", "--count"),
+])
+def test_cli_lang_search_rejects_incomplete_filters(tmp_path, monkeypatch, capsys, flag, value):
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.execute("insert into lp values ('qa_01', 'Key', '中', 'Needle')")
+    command = ["lqa_studio.py", "--lang-search", "Needle", "--db", str(db), flag]
+    if value is not None:
+        command.append(value)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv", command)
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    output = capsys.readouterr()
+    assert exit_status.value.code == 2
+    assert output.out == ""
+    assert flag in output.err
+
+
 def test_cli_print_survives_windowed_stdout():
     """打包成窗口程序时 sys.stdout 是 None：命令行开关不能因为「没有控制台」而崩。"""
     import importlib.util
