@@ -661,6 +661,53 @@ def test_cli_print_survives_windowed_stdout():
         _sys.stdout = real
 
 
+@pytest.mark.parametrize("path_kind", ["empty", "missing", "directory"])
+def test_quote_check_does_not_fall_back_from_invalid_explicit_path(
+        tmp_path, monkeypatch, capsys, path_kind):
+    import sys
+    from contextlib import closing
+    from importlib import import_module
+
+    import utils
+
+    quote_check = import_module("语录体检")
+    fallback = tmp_path / "configured.db"
+    with closing(sqlite3.connect(fallback)) as connection, connection:
+        connection.execute("create table lp (idx text, zh text, en text)")
+        connection.execute("insert into lp values ('qa_01', '中', 'Synthetic')")
+    explicit = {"empty": "", "missing": str(tmp_path / "missing.db"),
+                "directory": str(tmp_path)}[path_kind]
+    monkeypatch.setattr(utils, "load_settings", lambda: {"langpack_db": str(fallback)})
+    monkeypatch.setattr(quote_check, "DB", str(fallback))
+    monkeypatch.setattr(sys, "path", sys.path[:])
+    monkeypatch.setattr(sys, "argv", ["语录体检.py", "synthetic.wav", "--prefix", "qa_",
+                                      "--db", explicit, "--dry-run", "--json"])
+
+    def no_audio(_path):
+        pytest.fail("An invalid explicit path must not reach audio decoding")
+
+    monkeypatch.setattr(quote_check, "load_audio", no_audio)
+    assert quote_check.main() == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "指定的语言包数据库不是文件" in output.err
+    assert (explicit or "（空路径）") in output.err
+
+
+def test_quote_check_implicit_path_skips_configured_directory(tmp_path, monkeypatch):
+    from importlib import import_module
+
+    import utils
+
+    quote_check = import_module("语录体检")
+    fallback = tmp_path / "default.db"
+    fallback.touch()
+    monkeypatch.setattr(quote_check, "DB", str(fallback))
+    monkeypatch.setattr(utils, "load_settings", lambda: {"langpack_db": str(tmp_path)})
+    monkeypatch.setattr(quote_check.sys, "path", quote_check.sys.path[:])
+    assert quote_check.resolve_db() == str(fallback)
+
+
 @pytest.mark.parametrize("corrupt", [False, True], ids=["missing-table", "not-database"])
 def test_quote_check_reports_unreadable_language_database(tmp_path, corrupt):
     import sys

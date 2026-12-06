@@ -41,18 +41,17 @@ DB = os.path.join(HERE, "langpack", "langpack.db")
 
 def resolve_db(explicit=None):
     """找出可用的语言包数据库：--db > 设置里登记的 > 脚本目录。找不到返回空串。"""
-    for cand in (explicit,):
-        if cand:
-            return cand if os.path.exists(cand) else ""
+    if explicit is not None:
+        return explicit if os.path.isfile(explicit) else ""
     try:
         sys.path.insert(0, HERE)
         import utils
         cand = utils.load_settings().get("langpack_db", "")
-        if cand and os.path.exists(cand):
+        if cand and os.path.isfile(cand):
             return cand
     except Exception:
         pass
-    return DB if os.path.exists(DB) else ""
+    return DB if os.path.isfile(DB) else ""
 SR = 16000
 FFMPEG = "ffmpeg"
 AUDIO_DECODE_TIMEOUT = 900        # 秒：长录音解码也要给足，但不能无限等
@@ -246,7 +245,7 @@ def main():
     ap.add_argument("--model", default="medium")
     ap.add_argument("--min-gap", type=float, default=0.60)
     ap.add_argument("--out", default=None)
-    ap.add_argument("--db", default=None, help="语言包 sqlite；默认取设置里的路径")
+    ap.add_argument("--db", default=None, help="语言包 SQLite 文件；仅未指定时才查找默认库")
     ap.add_argument("--dry-run", action="store_true",
                     help="只打印会切出多少段/有多少候选台词，不加载模型、不写报告")
     ap.add_argument("--min-score", type=float, default=0.55,
@@ -271,8 +270,12 @@ def main():
 
     db = resolve_db(args.db)
     if not db:
-        print("找不到语言包数据库：请用 --db 指定（或先在 LQA Studio 设置里选好）",
-              file=preview_messages)
+        if args.db is None:
+            print("找不到语言包数据库：请用 --db 指定（或先在 LQA Studio 设置里选好）",
+                  file=preview_messages)
+        else:
+            print("指定的语言包数据库不是文件：%s" % (args.db or "（空路径）"),
+                  file=preview_messages)
         return 2
 
     try:
