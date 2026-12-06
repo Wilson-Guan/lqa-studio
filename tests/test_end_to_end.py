@@ -710,6 +710,26 @@ def test_cli_lang_search_col_key_ignores_translation_columns(tmp_path, monkeypat
     assert output.out.splitlines() == (["1"] if count_only else ["key\tmenu_100%\t中\tEN"])
 
 
+def test_langpack_idx_prefix_anchors_literal_to_start(tmp_path):
+    from contextlib import closing
+
+    from lqa_studio import langpack_count, langpack_page
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("qa_!%01", "", "", "Needle"),
+            ("other_qa_!%02", "", "", "Needle"),
+            ("qaX!bar03", "", "", "Needle"),
+            ("qa_!%04", "", "", "Unrelated"),
+        ])
+    prefix = "qa_!%"
+    rows = langpack_page(db, ["Needle"], idx_prefix=prefix)
+    assert (langpack_count(db, ["Needle"], idx_prefix=prefix),
+            [row[0] for row in rows]) == (1, ["qa_!%01"])
+
+
 def test_cli_print_survives_windowed_stdout():
     """打包成窗口程序时 sys.stdout 是 None：命令行开关不能因为「没有控制台」而崩。"""
     import importlib.util

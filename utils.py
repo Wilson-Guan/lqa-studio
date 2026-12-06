@@ -25,7 +25,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.278"
+APP_VER = "1.8.279"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -930,8 +930,8 @@ def redact_secrets(text, values):
     return out
 
 
-def like_literal(text):
-    """把用户输入变成 LIKE 的字面匹配模式（% 与 _ 不当通配符）。
+def like_literal(text, *, prefix=False):
+    """把用户输入变成 LIKE 的字面匹配模式；prefix 为真时只匹配开头。
 
     LQA 文案里 `%s`/`%d`/`{0}` 和 `player_name` 这类串很常见：直接拼成
     `%查询%` 会把 % 和 _ 当通配符——搜「100%」能搜出所有以 100 开头的，
@@ -941,7 +941,7 @@ def like_literal(text):
     """
     s = str(text or "")
     s = s.replace("!", "!!").replace("%", "!%").replace("_", "!_")
-    return "%" + s + "%"
+    return ("" if prefix else "%") + s + "%"
 
 
 def human_size(n):

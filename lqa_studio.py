@@ -230,7 +230,7 @@ def langpack_filter(words, col="all", idx_prefix=""):
     if idx_prefix:
         # 按语段前缀筛（19551501 → 某角色的全部台词）；和关键词是 AND 关系
         where.append("(idx like ? escape '!')")
-        args.append(like_literal(idx_prefix) + "%")
+        args.append(like_literal(idx_prefix, prefix=True))
     for w in words:
         like = like_literal(w)
         if col == "key":
