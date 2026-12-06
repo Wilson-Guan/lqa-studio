@@ -25,7 +25,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.294"
+APP_VER = "1.8.295"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1355,12 +1355,12 @@ def self_check_items(st, out_dirs=None):
         import index as _index
         mode, items_n = _index.health_meta()
         missing_n = _index.count_missing()
-        repair = _index.health()
+        health_note = _index.health()
         val = "%s / %d 条%s" % (
             mode, items_n, ("（%d 条文件已不存在）" % missing_n) if missing_n else "")
-        if repair:
-            val += "；%s" % repair
-        add("历史索引", val, "warn" if repair else "ok")
+        if health_note:
+            val += "；%s" % health_note
+        add("历史索引", val, "warn" if health_note else "ok")
     except Exception as e:
         add("历史索引", "读取失败：%s" % e, "warn")
     if cli:

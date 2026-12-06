@@ -143,35 +143,39 @@ def take_repair():
 def health_meta():
     """诊断用：返回 (journal_mode, 条目数)；读不到时 ("?", 0)。"""
     try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        try:
+        with closing(open_existing_sqlite(DB_PATH)) as con:
             mode = con.execute("PRAGMA journal_mode").fetchone()[0]
             items = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
             return str(mode or "?"), int(items)
-        finally:
-            con.close()
-    except Exception:
+    except (OSError, sqlite3.Error):
         return "?", 0
 
 
-def health():
-    """返回库健康说明；正常返回空串。"""
-    msg = take_repair()
-    init()
-    msg = msg or take_repair()
-    if msg:
-        return msg
+def recent_summary(limit=50):
+    """只读返回诊断包所需的最近记录，不取文件路径或正文。"""
     try:
-        con = sqlite3.connect(DB_PATH)
-        row = con.execute("PRAGMA quick_check").fetchone()
-        con.close()
-        msg = (row[0] if row else "") or ""
-        if msg.lower() != "ok":
-            return "history.db 自检异常：%s" % msg[:80]
-    except Exception as e:
+        with closing(open_existing_sqlite(DB_PATH)) as con:
+            return con.execute(
+                "SELECT kind, name, created FROM items ORDER BY created DESC, id DESC LIMIT ?",
+                (limit,)).fetchall()
+    except (OSError, sqlite3.Error):
+        return []
+
+
+def health():
+    """只读检查现有数据库，不消耗待显示的修复提示。"""
+    repair = LAST_REPAIR
+    if is_path_confirmed_missing(DB_PATH):
+        return repair
+    try:
+        with closing(open_existing_sqlite(DB_PATH)) as con:
+            con.execute("SELECT 1 FROM items LIMIT 1").fetchone()
+            row = con.execute("PRAGMA quick_check").fetchone()
+        if row and row[0].lower() != "ok":
+            return "history.db 自检异常：%s" % row[0][:80]
+    except (OSError, sqlite3.Error) as e:
         return "history.db 无法读取：%s" % e
-    return ""
+    return repair
 
 
 def _write_with_retry(fn, attempts=6):
@@ -330,12 +334,10 @@ def today_count():
 def count_missing(paths=None):
     """有多少条记录指向的文件已不存在（paths 给了就只数这些）。"""
     try:
-        init()
-        con = sqlite3.connect(DB_PATH)
         if paths is None:
-            rows = con.execute("SELECT path FROM items").fetchall()
+            with closing(open_existing_sqlite(DB_PATH)) as con:
+                rows = con.execute("SELECT path FROM items").fetchall()
             paths = [p for (p,) in rows]
-        con.close()
         return sum(1 for path in paths if is_path_confirmed_missing(path))
     except Exception:
         return 0

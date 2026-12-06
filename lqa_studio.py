@@ -136,11 +136,9 @@ def build_diagnostics(st, path, lite=False):
             except Exception:
                 pass
         try:
-            import index as _hist
-            rows = _hist.search("", 50)
             lines = ["%s\t%s\t%s" % (
-                time.strftime("%Y-%m-%d %H:%M", time.localtime(r[5] or 0)),
-                r[0], r[2]) for r in rows]
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(created or 0)),
+                kind, name) for kind, name, created in history.recent_summary()]
             z.writestr("history_recent.txt", "\n".join(lines))
         except Exception:
             pass

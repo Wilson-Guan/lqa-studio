@@ -357,6 +357,9 @@ def test_all_saved_settings_survive_roundtrip(tmp_path, monkeypatch):
 
 def test_self_check_reports_key_settings_without_secrets():
     """自检报告要带关键设置，但凭证必须打码。"""
+    import index
+
+    assert index.init()
     st = dict(utils.default_settings())
     st.update(llm_api_key="sk-super-secret-value", hf_token="hf_abcdefghijkl",
               feishu_token="FeishuToken123456", auto_ocr=True, watch_dir="D:/watch")

@@ -402,6 +402,73 @@ def test_cli_self_check_json_is_machine_readable(tmp_path):
     assert "LQA Studio" in plain.stdout
 
 
+@pytest.mark.parametrize("command", ["self-check", "diag"])
+@pytest.mark.parametrize("state", ["missing", "damaged", "schema-missing", "valid"])
+def test_cli_diagnostics_does_not_repair_or_create_history(
+        tmp_path, monkeypatch, capsys, command, state):
+    import json
+    import sys
+    import zipfile
+    from contextlib import closing
+
+    import lqa_studio as studio
+    import utils
+
+    history = studio.history
+    store = tmp_path / "db"
+    store.mkdir()
+    database = store / "history # 100%.db"
+    monkeypatch.setattr(history, "DB_PATH", str(database))
+    if state == "damaged":
+        database.write_bytes(b"not a database")
+    elif state == "schema-missing":
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("CREATE TABLE unrelated (value TEXT)")
+    elif state == "valid":
+        assert history.add("shot", str(tmp_path / "missing.png"))
+        monkeypatch.setattr(history, "LAST_REPAIR", "synthetic previous repair")
+
+    def no_external_tool(*args, **kwargs):
+        raise FileNotFoundError("synthetic offline check")
+
+    original = database.read_bytes() if database.is_file() else None
+    settings = dict(utils.default_settings(), mode="lite", out_root=str(tmp_path))
+    monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(utils, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "load_settings", lambda: settings)
+    monkeypatch.setattr(utils, "check_update", lambda *_args: {})
+    monkeypatch.setattr(utils, "run_hidden", no_external_tool)
+    archive = tmp_path / "support.zip"
+    args = ["--diag", str(archive)] if command == "diag" else ["--self-check", "--json"]
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", *args])
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio.main()
+    output = capsys.readouterr()
+    if command == "diag":
+        assert exit_status.value.code == 0
+        with zipfile.ZipFile(archive) as bundle:
+            report = json.loads(bundle.read("selfcheck.json"))
+            recent = bundle.read("history_recent.txt").decode("utf-8")
+        assert ("missing.png" in recent) == (state == "valid")
+    else:
+        assert exit_status.value.code in (0, 2)
+        report = json.loads(output.out)
+    item = next(item for item in report["items"] if item["key"] == "历史索引")
+    if state == "valid":
+        assert "wal / 1" in item["value"] and "synthetic previous repair" in item["value"]
+        assert history.take_repair() == "synthetic previous repair"
+    else:
+        assert item["level"] == ("ok" if state == "missing" else "warn")
+        assert history.take_repair() == ""
+
+    if original is None:
+        assert not database.exists()
+    else:
+        assert database.read_bytes() == original
+    assert not list(store.glob("*.bad-*"))
+
+
 def test_batch_insert_reports_cli_timeout_instead_of_hanging(tmp_path):
     """lark-cli 卡住（网络/鉴权）时给一句能看懂的话，不要无限等下去。"""
     import importlib.util
