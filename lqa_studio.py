@@ -411,6 +411,7 @@ class Studio:
         self.video = None
         self.video_path = None
         self.video_t0 = None
+        self._video_stop_job = None
         self.pages = {}
         self.nav = {}
         self.cur = None
@@ -6560,12 +6561,14 @@ class Studio:
         except Exception:
             auto = 0
         if auto > 0:
-            self.root.after(auto * 1000, self._auto_stop_timer)
+            self._video_stop_job = self.root.after(auto * 1000, self._auto_stop_timer, self.video)
 
-    def _auto_stop_timer(self):
-        if self.video:
-            self.q.put(("log_v", t("msg_auto_stop") ))
-            self.stop_video()
+    def _auto_stop_timer(self, process):
+        if process is None or process is not self.video:
+            return
+        self._video_stop_job = None
+        self.q.put(("log_v", t("msg_auto_stop")))
+        self.stop_video()
 
     def _vtick(self):
         tick = 0
@@ -6610,6 +6613,9 @@ class Studio:
         # 若继续往下走会重复提示「已保存」、重复登记历史、重复起一个合流线程
         if not self.video:
             return
+        if self._video_stop_job is not None:
+            self.root.after_cancel(self._video_stop_job)
+            self._video_stop_job = None
         try:
             self.video.stdin.write(b"q")
             self.video.stdin.flush()

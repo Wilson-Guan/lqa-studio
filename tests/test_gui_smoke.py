@@ -1294,6 +1294,85 @@ class _FakeProc:
         return 0
 
 
+@pytest.mark.parametrize("next_duration", ["0", "30"])
+def test_video_autostop_cannot_stop_the_next_recording(
+        studio_root, tmp_path, monkeypatch, next_duration):
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), out_root=str(tmp_path / "captures"),
+                    onboarded=True, watch_enabled=False, video_audio=False,
+                    video_copy_path=False, video_open_dir=False)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    monkeypatch.setattr(studio_module, "save_settings", lambda _settings: True)
+    monkeypatch.setattr(studio_module, "enum_windows", lambda: [])
+    monkeypatch.setattr(studio_module, "enum_monitors", lambda: [(0, 0, 2560, 1440)])
+    monkeypatch.setattr(studio_module, "virtual_screen", lambda: (0, 0, 2560, 1440))
+    monkeypatch.setattr(studio_module, "disk_free", lambda _path: None)
+    monkeypatch.setattr(studio_module, "run_click_recorder", lambda *_args: None)
+    monkeypatch.setattr(studio_module.Studio, "_pick_video_encoder", lambda _app: "libx264")
+    monkeypatch.setattr(studio_module.Studio, "_vtick", lambda _app: None)
+
+    def spawn(command, **_kwargs):
+        path = tmp_path / os.path.relpath(command[-1], tmp_path)
+        assert path.parent == tmp_path / "captures" / "videos"
+        path.write_bytes(bytes(2048))
+        process = _FakeProc()
+        monkeypatch.setattr(process, "poll", lambda: None)
+        return process
+
+    monkeypatch.setattr(studio_module, "popen_hidden", spawn)
+    app = studio_module.Studio(studio_root)
+    monkeypatch.setattr(app.toast, "show", lambda *_args: None)
+    timers = []
+    original_after = studio_root.after
+
+    def observe_after(delay, callback=None, *args):
+        job = original_after(delay, callback, *args)
+        if callback == app._auto_stop_timer:
+            timers.append((delay, job, callback, args))
+        return job
+
+    def click_record():
+        app.btn_vid._on_press(None)
+        app.btn_vid._on_release(None)
+
+    monkeypatch.setattr(studio_root, "after", observe_after)
+    try:
+        app.cb_autostop.set("10")
+        click_record()
+        first_process = app.video
+        assert first_process is not None
+        (first_delay, first_job, first_callback, first_args), = timers
+        assert first_delay == 10_000
+        assert first_job in studio_root.tk.call("after", "info")
+
+        click_record()
+        assert app.video is None and first_process.stdin.getvalue() == b"q"
+        app.cb_autostop.set(next_duration)
+        click_record()
+        second_process = app.video
+        assert second_process is not None and second_process is not first_process
+
+        first_callback(*first_args)
+        assert app.video is second_process, "A timer from the previous recording stopped the next one"
+        assert second_process.stdin.getvalue() == b""
+        assert first_job not in studio_root.tk.call("after", "info")
+        if next_duration == "0":
+            assert len(timers) == 1
+            click_record()
+        else:
+            assert len(timers) == 2
+            delay, job, callback, args = timers[-1]
+            assert delay == 30_000 and job in studio_root.tk.call("after", "info")
+            studio_root.after_cancel(job)
+            original_after(0, callback, *args)
+            studio_root.update()
+        assert app.video is None and second_process.stdin.getvalue() == b"q"
+    finally:
+        for job in studio_root.tk.call("after", "info"):
+            studio_root.after_cancel(job)
+
+
 def test_stop_video_is_idempotent(monkeypatch, tmp_path):
     """双击停止会进来两次：不能重复提示、重复登记历史、重复起合流线程。"""
     app, root = _batch_app(monkeypatch)
