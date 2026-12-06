@@ -40,8 +40,7 @@ def _make_shot(path):
 
 
 @pytest.mark.needs_tesseract
-def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path):
-    import tkinter as tk
+def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path, make_tk_root):
 
     import lqa_studio as L
     import utils
@@ -61,10 +60,7 @@ def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -86,9 +82,8 @@ def test_ocr_to_langpack_match_end_to_end(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_export_match_csv_writes_where_user_asked(monkeypatch, tmp_path):
+def test_export_match_csv_writes_where_user_asked(monkeypatch, tmp_path, make_tk_root):
     """导出按钮不能往安装目录写（打包后没权限），要走「另存为」。"""
-    import tkinter as tk
 
     import lqa_studio as L
     import utils
@@ -111,10 +106,7 @@ def test_export_match_csv_writes_where_user_asked(monkeypatch, tmp_path):
 
     monkeypatch.setattr(L.filedialog, "asksaveasfilename", fake_save)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -131,10 +123,9 @@ def test_export_match_csv_writes_where_user_asked(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_format_check_batches_db_writes(monkeypatch, tmp_path):
+def test_format_check_batches_db_writes(monkeypatch, tmp_path, make_tk_root):
     """格式检查：上千条问题不能逐条写库（10ms/条），且结果要有汇总。"""
     import sqlite3
-    import tkinter as tk
 
     import lqa_studio as L
     import utils
@@ -164,10 +155,7 @@ def test_format_check_batches_db_writes(monkeypatch, tmp_path):
     monkeypatch.setattr(L.history, "add_judgments",
                         lambda rows: calls.append(("batch", len(rows))) or len(rows))
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()

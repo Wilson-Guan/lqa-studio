@@ -7,9 +7,11 @@ r"""测试隔离：绝不让用例写进仓库里的真实状态文件。
 术语缓存/本地术语同理。这里统一重定向到每个用例自己的临时目录。
 """
 import importlib
+import re
 import shutil
 import subprocess
 import warnings
+from pathlib import Path
 
 import pytest
 
@@ -34,7 +36,13 @@ def make_tk_root():
             reason = str(error).casefold()
             if reason.startswith(("no display name", "couldn't connect to display")):
                 pytest.skip(f"Tk display unavailable: {error}")
-            if reason != 'invalid command name "tcl_findlibrary"':
+            can_retry = reason == 'invalid command name "tcl_findlibrary"'
+            if reason.startswith(("can't find a usable init.tcl", "can't find a usable tk.tcl")):
+                scripts = re.findall(r'couldn\'t read file "([^"\r\n]+)":', str(error))
+                can_retry = bool(scripts) and all(
+                    Path(script).suffix.lower() == ".tcl" and Path(script).is_file()
+                    for script in scripts)
+            if not can_retry:
                 raise
             warnings.warn(f"Tk initialization: {error}; retrying once", RuntimeWarning,
                           stacklevel=2)

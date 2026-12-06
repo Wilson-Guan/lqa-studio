@@ -16,19 +16,15 @@ def test_toast_duration_short_and_capped():
     assert widgets.toast_ms("x" * 10000) == 8000
 
 
-def test_toast_wraps_long_text():
+def test_toast_wraps_long_text(make_tk_root):
     import os
     import sys
-    import tkinter as tk
 
     import pytest
 
     from theme import T
     T.apply("dark")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x680")
     root.withdraw()
     toast = widgets.Toast(root)
@@ -48,7 +44,7 @@ def test_toast_wraps_long_text():
     root.destroy()
 
 
-def test_card_inner_follows_when_squeezed():
+def test_card_inner_follows_when_squeezed(make_tk_root):
     """卡片被 pack 压矮时，内层也要跟着变矮。
 
     历史页在最小窗口里就是这种情形：内层保持上一次的高度，列表拿走上一次
@@ -65,10 +61,7 @@ def test_card_inner_follows_when_squeezed():
     T.apply("dark")
     if sys.platform == "darwin" and os.environ.get("SSH_CONNECTION"):
         pytest.skip("macOS over SSH: mapping a window blocks in update()")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("400x200+50+50")
     padding = 16
     card = widgets.Card(root, "t", padding=padding)
@@ -87,18 +80,14 @@ def test_card_inner_follows_when_squeezed():
     root.destroy()
 
 
-def test_button_shrinks_long_labels_instead_of_clipping():
+def test_button_shrinks_long_labels_instead_of_clipping(make_tk_root):
     """英文/日文文案更长：固定宽度按钮放不下时缩字号，而不是把词裁掉。"""
-    import tkinter as tk
 
     import pytest
 
     from theme import T
     T.apply("dark")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
 
     # 不假设具体字体的宽度：先量 10pt 是否放得下，再验证实际字号是
@@ -117,18 +106,14 @@ def test_button_shrinks_long_labels_instead_of_clipping():
     root.destroy()
 
 
-def test_widgets_scale_with_ui_factor():
+def test_widgets_scale_with_ui_factor(make_tk_root):
     """界面缩放时控件尺寸跟着放大：字大了、按钮不变大，文字就会顶出背景。"""
-    import tkinter as tk
 
     import pytest
 
     from theme import T
     T.apply("dark")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     try:
         T.set_scale(1.5)
@@ -143,18 +128,14 @@ def test_widgets_scale_with_ui_factor():
         root.destroy()
 
 
-def test_button_set_text_refits_from_base_size():
+def test_button_set_text_refits_from_base_size(make_tk_root):
     """运行时换按钮文案要重新适配字号（且不会被越缩越小）。"""
-    import tkinter as tk
 
     import pytest
 
     from theme import T
     T.apply("dark")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     long_label = "Export the whole match table as CSV"
     b = widgets.Button(root, long_label, width=110)
@@ -168,7 +149,7 @@ def test_button_set_text_refits_from_base_size():
     root.destroy()
 
 
-def test_thin_scroll_does_not_request_tall_height():
+def test_thin_scroll_does_not_request_tall_height(make_tk_root):
     """细滚动条不能请求 265px 高。
 
     Canvas 默认要 7cm（约 265px）。它跟文本框并排放进一个 Frame 时，
@@ -178,27 +159,21 @@ def test_thin_scroll_does_not_request_tall_height():
     import tkinter as tk
     import pytest
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     txt = tk.Text(root, height=1)
     bar = widgets.ThinScroll(root, txt)
     assert bar.winfo_reqheight() <= 8, bar.winfo_reqheight()
     root.destroy()
 
-def test_thin_scroll_thumb_stays_visible_with_many_rows():
+def test_thin_scroll_thumb_stays_visible_with_many_rows(make_tk_root):
     """内容再长也能辨认滑块；一屏能放下时不画轨道。"""
     from types import SimpleNamespace
 
     import pytest
     import tkinter as tk
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     try:
         bar = widgets.ThinScroll(root, tk.Text(root, height=1))

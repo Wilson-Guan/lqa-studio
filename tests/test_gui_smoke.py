@@ -78,9 +78,23 @@ def test_studio_root_only_skips_unavailable_display(
     assert factory.call_count == attempts
 
 
-def test_studio_root_retries_transient_tcl_initialization_once(monkeypatch, request):
+@pytest.mark.parametrize("failure_kind", ["tcl-command", "init-script", "theme-script"])
+def test_studio_root_retries_transient_tcl_initialization_once(
+        monkeypatch, request, tmp_path, failure_kind):
+    message = 'invalid command name "tcl_findLibrary"'
+    if failure_kind != "tcl-command":
+        script_name = "init.tcl" if failure_kind == "init-script" else "tk.tcl"
+        script = tmp_path / script_name
+        script.touch()
+        lines = [f"Can't find a usable {script_name} in the following directories:",
+                 f'couldn\'t read file "{script.as_posix()}": No error']
+        if failure_kind == "theme-script":
+            theme = tmp_path / "clamTheme.tcl"
+            theme.touch()
+            lines.append(f'couldn\'t read file "{theme.as_posix()}": no such file or directory')
+        message = "\n".join(lines)
     root = Mock()
-    factory = Mock(side_effect=[tk.TclError('invalid command name "tcl_findLibrary"'), root])
+    factory = Mock(side_effect=[tk.TclError(message), root])
     monkeypatch.setattr(tk, "Tk", factory)
 
     with pytest.warns(RuntimeWarning, match="retrying once"):
@@ -89,6 +103,37 @@ def test_studio_root_retries_transient_tcl_initialization_once(monkeypatch, requ
         except pytest.skip.Exception as error:
             pytest.fail(f"Transient initialization was incorrectly skipped: {error}")
     assert factory.call_count == 2
+
+
+def test_studio_root_does_not_retry_missing_tk_script(monkeypatch, request, tmp_path):
+    launcher = tmp_path / "tk.tcl"
+    launcher.touch()
+    missing = tmp_path / "clamTheme.tcl"
+    message = (f"Can't find a usable tk.tcl\n"
+               f'couldn\'t read file "{launcher.as_posix()}": No error\n'
+               f'couldn\'t read file "{missing.as_posix()}": no such file or directory')
+    factory = Mock(side_effect=tk.TclError(message))
+    monkeypatch.setattr(tk, "Tk", factory)
+
+    with pytest.raises(tk.TclError, match="clamTheme"):
+        request.getfixturevalue("studio_root")
+    assert factory.call_count == 1
+
+
+def test_gui_suites_use_the_shared_tk_startup_gate():
+    import ast
+    from pathlib import Path
+
+    paths = ("test_gui_smoke.py", "test_widgets.py", "test_end_to_end.py", "test_ui_scale_matrix.py")
+    direct_roots = []
+    for filename in paths:
+        path = Path(__file__).with_name(filename)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in {"tk", "tkinter"} and node.func.attr == "Tk"):
+                direct_roots.append(f"{filename}:{node.lineno}")
+    assert not direct_roots, "Use make_tk_root to start Tk: " + ", ".join(direct_roots)
 
 
 def _open_settings(root, tmp_path, **settings):
@@ -305,9 +350,8 @@ def test_tool_version_line_keeps_the_version(studio_app):
     assert len(long_out) <= len("ffmpeg ") + 48
 
 
-def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
+def test_unusable_out_root_falls_back(monkeypatch, tmp_path, make_tk_root):
     """输出目录不可用（U 盘拔了 / 路径是文件）时回落到默认目录，不能起不来。"""
-    import tkinter as tk
     import lqa_studio as L
 
     blocker = tmp_path / "not_a_dir.txt"
@@ -323,10 +367,7 @@ def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -336,9 +377,8 @@ def test_unusable_out_root_falls_back(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_settings_roundtrip(monkeypatch):
+def test_settings_roundtrip(monkeypatch, make_tk_root):
     """设置页存进去的值，重启后必须原样读回来（字段名写错会静默丢配置）。"""
-    import tkinter as tk
     import lqa_studio as L
 
     saved = {}
@@ -361,10 +401,7 @@ def test_settings_roundtrip(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -404,7 +441,7 @@ def test_settings_roundtrip(monkeypatch):
     assert saved["auto_ocr"] is True
 
     # 用保存下来的设置重启，控件应显示同样的值
-    root2 = tk.Tk()
+    root2 = make_tk_root()
     root2.withdraw()
     app2 = L.Studio(root2)
     root2.update()
@@ -419,9 +456,8 @@ def test_settings_roundtrip(monkeypatch):
     root2.destroy()
 
 
-def test_reset_settings_resets_every_control(monkeypatch):
+def test_reset_settings_resets_every_control(monkeypatch, make_tk_root):
     """「恢复默认」后界面必须真的回到默认值（旧实现只回填了少数几项）。"""
-    import tkinter as tk
     import lqa_studio as L
 
     saved = {}
@@ -435,10 +471,7 @@ def test_reset_settings_resets_every_control(monkeypatch):
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
     monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -464,9 +497,8 @@ def test_reset_settings_resets_every_control(monkeypatch):
     root.destroy()
 
 
-def test_audio_flow_hint_when_no_frames(monkeypatch):
+def test_audio_flow_hint_when_no_frames(monkeypatch, make_tk_root):
     """录音 3 秒还没采到任何帧时要提醒（端点没出声时 WASAPI 会一直阻塞）。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -478,10 +510,7 @@ def test_audio_flow_hint_when_no_frames(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -507,10 +536,9 @@ def test_audio_flow_hint_when_no_frames(monkeypatch):
     root.destroy()
 
 
-def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path):
+def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path, make_tk_root):
     """监听目录：多文件同时落地要串行转写（同一模型不能并发），开关即时生效。"""
     import threading
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -522,10 +550,7 @@ def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -564,11 +589,10 @@ def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_transcription_is_serialised(monkeypatch, tmp_path):
+def test_transcription_is_serialised(monkeypatch, tmp_path, make_tk_root):
     """所有转写共用同一个 WhisperModel，不许并发（转写页/批量/监听/录音流水线）。"""
     import threading
     import types
-    import tkinter as tk
     import numpy as np
     import faster_whisper
     import lqa_studio as L
@@ -602,10 +626,7 @@ def test_transcription_is_serialised(monkeypatch, tmp_path):
     monkeypatch.setattr(faster_whisper, "WhisperModel", FakeModel)
     monkeypatch.setattr(L, "decode_16k", lambda path, cancel=None: np.zeros(16000, "float32"))
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -627,11 +648,10 @@ def test_transcription_is_serialised(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path):
+def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path, make_tk_root):
     """语录体检要和转写共用同一个模型（省内存），并且跑在转写锁里。"""
     import sqlite3
     import types
-    import tkinter as tk
     import numpy as np
     import faster_whisper
     import lqa_studio as L
@@ -669,10 +689,7 @@ def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "decode_16k", lambda path, cancel=None: np.zeros(16000 * 2, "float32"))
     monkeypatch.setattr(L, "segment_quotes", lambda audio, **k: [(0.0, 1.0)])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -691,9 +708,8 @@ def test_quotes_check_reuses_model_and_lock(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_bug_report_includes_window_title(monkeypatch, tmp_path):
+def test_bug_report_includes_window_title(monkeypatch, tmp_path, make_tk_root):
     """截图存盘记住前台窗口，复制报告时带上「窗口：…」（写 bug 单不用再回忆）。"""
-    import tkinter as tk
     from PIL import Image
     import lqa_studio as L
     import i18n
@@ -710,10 +726,7 @@ def test_bug_report_includes_window_title(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "copy_image", lambda img: True)
     monkeypatch.setattr(L, "copy_text", lambda s: True)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -737,10 +750,9 @@ def test_bug_report_includes_window_title(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_mux_skipped_when_no_audio(monkeypatch, tmp_path):
+def test_mux_skipped_when_no_audio(monkeypatch, tmp_path, make_tk_root):
     """录屏期间端点静音（0 帧）时不要硬合流，否则只会报「合流失败」。"""
     import wave
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -754,10 +766,7 @@ def test_mux_skipped_when_no_audio(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(L.subprocess, "run", lambda *a, **k: calls.append(a))
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -788,9 +797,8 @@ def test_mux_skipped_when_no_audio(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_audio_context_menu_items(monkeypatch, tmp_path):
+def test_audio_context_menu_items(monkeypatch, tmp_path, make_tk_root):
     """录音列表右键要和历史页一致：打开文件 / 打开所在目录 / 复制路径 / 重转 / 删除。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -802,10 +810,7 @@ def test_audio_context_menu_items(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -829,9 +834,8 @@ def test_audio_context_menu_items(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_open_txt_dir_actions(monkeypatch, tmp_path):
+def test_open_txt_dir_actions(monkeypatch, tmp_path, make_tk_root):
     """转写结果：显示保存路径，并能定位到文件（文件没了就退回打开所在目录）。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -843,10 +847,7 @@ def test_open_txt_dir_actions(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -880,9 +881,8 @@ def test_open_txt_dir_actions(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
+def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path, make_tk_root):
     """画廊缩略图要缓存：每张 2K 截图解码约 0.13s，每次截图都重解会明显卡顿。"""
-    import tkinter as tk
     from PIL import Image
     import lqa_studio as L
 
@@ -898,10 +898,7 @@ def test_gallery_thumbnails_are_cached(monkeypatch, tmp_path):
     for i in range(3):
         Image.new("RGB", (400, 300), (i * 40, 10, 10)).save(tmp_path / ("shot_%d.png" % i))
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -942,9 +939,8 @@ def test_centered_screenshot_annotation_keeps_image_coordinates(studio_app, monk
     assert saved == [([100, 200], [100, 200])]
 
 
-def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):
+def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path, make_tk_root):
     """截图动作不该等画廊重建；但 _gal_cur 必须立刻指向新图（自动 OCR 靠它）。"""
-    import tkinter as tk
     from PIL import Image
     import lqa_studio as L
 
@@ -959,10 +955,7 @@ def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "copy_image", lambda img: True)
     monkeypatch.setattr(L, "copy_text", lambda t: True)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -984,9 +977,8 @@ def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_shot_copy_switch_is_respected(monkeypatch, tmp_path):
+def test_shot_copy_switch_is_respected(monkeypatch, tmp_path, make_tk_root):
     """「存完自动复制」原来是个死开关：关掉也照copy。现在必须真的生效且异步执行。"""
-    import tkinter as tk
     from PIL import Image
     import lqa_studio as L
 
@@ -1001,10 +993,7 @@ def test_shot_copy_switch_is_respected(monkeypatch, tmp_path):
     copied = []
     monkeypatch.setattr(L, "copy_image", lambda img: (copied.append(1), True)[1])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -1028,10 +1017,9 @@ def test_shot_copy_switch_is_respected(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_gallery_orders_same_second_shots(monkeypatch, tmp_path):
+def test_gallery_orders_same_second_shots(monkeypatch, tmp_path, make_tk_root):
     """同一秒连拍（a.png 与 a-1.png）时最新那张要排第一。"""
     import os
-    import tkinter as tk
     from PIL import Image
     import lqa_studio as L
 
@@ -1051,10 +1039,7 @@ def test_gallery_orders_same_second_shots(monkeypatch, tmp_path):
     stamp = base.stat().st_mtime
     os.utime(second, (stamp, stamp))          # 同一秒，mtime 相同
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -1066,9 +1051,8 @@ def test_gallery_orders_same_second_shots(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_save_st_persists_llm_settings(monkeypatch):
+def test_save_st_persists_llm_settings(monkeypatch, make_tk_root):
     """LLM 判读的后端 / 端点 / API key 以前根本不写回设置，选了也没用。"""
-    import tkinter as tk
     import lqa_studio as L
 
     saved = {}
@@ -1081,10 +1065,7 @@ def test_save_st_persists_llm_settings(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -1101,9 +1082,8 @@ def test_save_st_persists_llm_settings(monkeypatch):
     root.destroy()
 
 
-def test_save_st_surfaces_write_failure(monkeypatch):
+def test_save_st_surfaces_write_failure(monkeypatch, make_tk_root):
     """设置写不进去时得当场提示，不能静默吞掉。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: False)
@@ -1115,10 +1095,7 @@ def test_save_st_surfaces_write_failure(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -1133,9 +1110,8 @@ def test_save_st_surfaces_write_failure(monkeypatch):
     root.destroy()
 
 
-def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path):
+def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path, make_tk_root):
     """关于页要有「打开日志目录」，且优先定位到 error.log。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
@@ -1152,10 +1128,7 @@ def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path):
     monkeypatch.setattr(L, "reveal_in_folder", lambda path: calls.append(("reveal", path)))
     monkeypatch.setattr(L, "open_path", lambda path: calls.append(("open", path)))
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     root.update()
@@ -1173,8 +1146,7 @@ def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path):
     root.destroy()
 
 
-def _batch_app(monkeypatch):
-    import tkinter as tk
+def _batch_app(monkeypatch, make_tk_root):
     import lqa_studio as L
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -1184,17 +1156,14 @@ def _batch_app(monkeypatch):
     monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     return L.Studio(root), root
 
 
-def test_batch_transcribe_skips_bad_file_and_continues(monkeypatch, tmp_path):
+def test_batch_transcribe_skips_bad_file_and_continues(monkeypatch, tmp_path, make_tk_root):
     """一个文件坏了不能把整批带走：后面的继续转，最后报成功/失败数。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     files = []
     for name in ("a.mp4", "bad.mp4", "c.mp4"):
         f = tmp_path / name
@@ -1224,9 +1193,9 @@ def test_batch_transcribe_skips_bad_file_and_continues(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path):
+def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path, make_tk_root):
     """取消（返回 None）才停；而且不冒充「失败」。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     files = []
     for name in ("a.mp4", "b.mp4", "c.mp4"):
         f = tmp_path / name
@@ -1253,9 +1222,9 @@ def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_batch_push_guards_and_reports_failures(monkeypatch, tmp_path):
+def test_batch_push_guards_and_reports_failures(monkeypatch, tmp_path, make_tk_root):
     """连点会开两个线程写同一列（图片错位）；失败原因也不能被吞掉。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     L = __import__("lqa_studio")
     monkeypatch.setattr(L, "HERE", str(tmp_path))
     app.st["feishu_token"] = "tok"
@@ -1469,9 +1438,9 @@ def test_video_monitor_messages_belong_to_the_recording(recording_studio, monkey
     assert app.lb_vtimer.cget("text") == "00:00"
 
 
-def test_stop_video_is_idempotent(monkeypatch, tmp_path):
+def test_stop_video_is_idempotent(monkeypatch, tmp_path, make_tk_root):
     """双击停止会进来两次：不能重复提示、重复登记历史、重复起合流线程。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     added = []
@@ -1498,9 +1467,9 @@ def test_stop_video_is_idempotent(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path):
+def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path, make_tk_root):
     """编码器没起来时文件是空的，不能谎报「已保存」并写进历史。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     added = []
@@ -1522,10 +1491,10 @@ def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path):
+def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path, make_tk_root):
     """cap.stop() 会 join 录音线程（最长 15s），不能压在主线程；连点也只处理一次。"""
     import time as _time
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
 
     class FakeCap:
         def __init__(self):
@@ -1563,11 +1532,11 @@ def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_ocr_runs_serially(monkeypatch, tmp_path):
+def test_ocr_runs_serially(monkeypatch, tmp_path, make_tk_root):
     """连拍/监听会同时触发多次 OCR：不能真的并发起多个 tesseract。"""
     import threading as _th
     import time as _time
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     peak = {"now": 0, "max": 0}
@@ -1614,9 +1583,9 @@ def test_ocr_runs_serially(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path):
+def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path, make_tk_root):
     """单条消息处理失败不能弄死队列泵，也不能一声不响丢掉。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
@@ -1645,11 +1614,11 @@ def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_annotate_worker_hands_work_to_main_thread(monkeypatch, tmp_path):
+def test_annotate_worker_hands_work_to_main_thread(monkeypatch, tmp_path, make_tk_root):
     """圈注线程不许直接刷新画廊/切图（会抛 main thread is not in main loop）。"""
     from PIL import Image
     import annotate
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     shot = tmp_path / "shot_1.png"
@@ -1679,10 +1648,10 @@ def test_annotate_worker_hands_work_to_main_thread(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_gallery_scan_does_not_stat_each_file(monkeypatch, tmp_path):
+def test_gallery_scan_does_not_stat_each_file(monkeypatch, tmp_path, make_tk_root):
     """画廊扫描改用 scandir：不该再对每个文件调 os.path.getmtime（1500 张要 0.19s）。"""
     from PIL import Image
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     d = tmp_path / "screenshots"
@@ -1700,9 +1669,9 @@ def test_gallery_scan_does_not_stat_each_file(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_shot_once_quits_after_saving(monkeypatch):
+def test_shot_once_quits_after_saving(monkeypatch, make_tk_root):
     """--shot-once 存完必须退出：原来窗口 withdraw 了、进程一直挂着占单实例锁。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
     from PIL import Image
 
@@ -1730,9 +1699,9 @@ def test_shot_once_quits_after_saving(monkeypatch):
     root.destroy()
 
 
-def test_burst_reports_failed_shots(monkeypatch):
+def test_burst_reports_failed_shots(monkeypatch, make_tk_root):
     """连拍里某几张存失败不能照样报「完成 N 张」。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
     from PIL import Image
 
@@ -1768,10 +1737,10 @@ def test_burst_reports_failed_shots(monkeypatch):
     root.destroy()
 
 
-def test_mux_uses_captured_paths_not_live_ones(monkeypatch, tmp_path):
+def test_mux_uses_captured_paths_not_live_ones(monkeypatch, tmp_path, make_tk_root):
     """合流跑在后台：用户立刻开录下一段时，不能把新录的声音合进上一段视频。"""
     import subprocess as _sp
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     old_vid = tmp_path / "screen_a.mp4"
@@ -1826,9 +1795,9 @@ def test_mux_uses_captured_paths_not_live_ones(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path):
+def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path, make_tk_root):
     """after() 里不能读「现在是什么」：60ms/3s 内用户可能已经换了图或换了录音。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     from PIL import Image
 
     a = tmp_path / "a.png"
@@ -1865,11 +1834,11 @@ def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path):
+def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path, make_tk_root):
     """守住上一条测试的坑：桩里把「-y 的下一个参数」当输出，会写出名为 -i 的文件。"""
     import subprocess as _sp
 
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     vid = tmp_path / "v.mp4"
@@ -1904,9 +1873,9 @@ def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_update_flow_is_not_reentrant(monkeypatch):
+def test_update_flow_is_not_reentrant(monkeypatch, make_tk_root):
     """连点「检查更新」不能开两个下载线程/两个 update.bat。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     started = []
     monkeypatch.setattr(app, "_update_worker",
                         lambda: started.append("worker"))
@@ -1936,10 +1905,10 @@ def test_update_flow_is_not_reentrant(monkeypatch):
     root.destroy()
 
 
-def test_long_jobs_are_not_reentrant(monkeypatch):
+def test_long_jobs_are_not_reentrant(monkeypatch, make_tk_root):
     """自检/全量扫描/格式检查都是几十秒的任务，连点不能再跑一遍。"""
     import threading as _th
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     # 让 worker 不自动 finish：finish 时机由测试用 _finish_job 手动控制，
     # 否则 CI 无 langpack_db 时 _scan_worker 秒退触发 finally _finish_job，产生竞态
     import types
@@ -2015,9 +1984,9 @@ def test_long_jobs_are_not_reentrant(monkeypatch):
     root.destroy()
 
 
-def test_import_settings_validates_and_applies(monkeypatch, tmp_path):
+def test_import_settings_validates_and_applies(monkeypatch, tmp_path, make_tk_root):
     """导入别人的 settings.json：坏值要回落默认，主题/语言要当场生效。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import json
 
     cfg = tmp_path / "s.json"
@@ -2045,9 +2014,9 @@ def test_import_settings_validates_and_applies(monkeypatch, tmp_path):
     root.destroy()
 
 
-def test_transcribe_window_setting_is_used(monkeypatch):
+def test_transcribe_window_setting_is_used(monkeypatch, make_tk_root):
     """「分块秒数」要真的传给 plan_windows：块越小，停止响应越快。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
     app.st["trans_window"] = 6
@@ -2069,9 +2038,8 @@ def test_transcribe_window_setting_is_used(monkeypatch):
     root.destroy()
 
 
-def _mode_app(monkeypatch, mode):
+def _mode_app(monkeypatch, mode, make_tk_root):
     """按指定模式建 Studio：Lite 必须没有判读相关控件，Pro 必须有。"""
-    import tkinter as tk
     import lqa_studio as L
     st = dict(utils.default_settings())
     st["mode"] = mode
@@ -2083,17 +2051,14 @@ def _mode_app(monkeypatch, mode):
     monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     return L.Studio(root), root
 
 
-def test_lite_mode_has_no_judgment_surfaces(monkeypatch):
+def test_lite_mode_has_no_judgment_surfaces(monkeypatch, make_tk_root):
     """Lite 是「四件套」：不能出现语言包页、OCR/标注/术语/LLM 等判读控件。"""
-    app, root = _mode_app(monkeypatch, "lite")
+    app, root = _mode_app(monkeypatch, "lite", make_tk_root)
     try:
         assert app.is_lite is True
         assert "lang" not in app.nav and "lang" not in app.pages
@@ -2107,9 +2072,9 @@ def test_lite_mode_has_no_judgment_surfaces(monkeypatch):
         root.destroy()
 
 
-def test_pro_mode_has_judgment_surfaces(monkeypatch):
+def test_pro_mode_has_judgment_surfaces(monkeypatch, make_tk_root):
     """Pro 必须保留判读能力，别被 Lite 化的改动误伤。"""
-    app, root = _mode_app(monkeypatch, "pro")
+    app, root = _mode_app(monkeypatch, "pro", make_tk_root)
     try:
         assert app.is_lite is False
         assert "lang" in app.nav and "lang" in app.pages
@@ -2135,9 +2100,9 @@ def test_lite_self_check_skips_judgment_rows(monkeypatch):
     assert "LLM 判读" in pro, "Pro 自检应保留 LLM 检查"
 
 
-def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path):
+def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path, make_tk_root):
     """批量转写取消/失败后，未完成清单要留着，供「续跑」使用。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     try:
         files = []
         for name in ("ok.wav", "bad.wav"):
@@ -2160,9 +2125,9 @@ def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("has_missing", (False, True))
-def test_resume_batch_without_pending_is_safe(monkeypatch, tmp_path, has_missing):
+def test_resume_batch_without_pending_is_safe(monkeypatch, tmp_path, has_missing, make_tk_root):
     """没有待续跑时点「续跑」不能开线程、不能崩。"""
-    app, root = _batch_app(monkeypatch)
+    app, root = _batch_app(monkeypatch, make_tk_root)
     try:
         app._batch_pending = [str(tmp_path / "missing.wav")] if has_missing else []
         app._handle(("batch_pending", len(app._batch_pending)))
@@ -2333,9 +2298,8 @@ def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, 
     root.update()
 
 
-def test_history_page_fits_min_window(monkeypatch):
+def test_history_page_fits_min_window(monkeypatch, make_tk_root):
     """最小窗口（1000x700）下历史页不能把列表压成一条缝、把按钮挤出卡片。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -2348,10 +2312,7 @@ def test_history_page_fits_min_window(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     app = L.Studio(root)
     root.geometry("1000x700")
@@ -2378,9 +2339,8 @@ def _descendants(w):
             yield d
 
 
-def test_lang_page_controls_stay_inside_min_window(monkeypatch):
+def test_lang_page_controls_stay_inside_min_window(monkeypatch, make_tk_root):
     """最小窗口里语言包页的按钮/输入框不能伸出窗口（曾被裁成半个按钮）。"""
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -2393,10 +2353,7 @@ def test_lang_page_controls_stay_inside_min_window(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
@@ -2479,13 +2436,12 @@ def test_judgment_ledger_export_and_no_clobber(studio_app, monkeypatch, tmp_path
     root.update()
 
 
-def test_audio_page_switches_and_history_combo_visible(monkeypatch):
+def test_audio_page_switches_and_history_combo_visible(monkeypatch, make_tk_root):
     """录音页的「自动复制/自动打开」开关与历史结果下拉必须真的能看到。
 
     它们原来和五个按钮挤在同一行（请求 954px，卡片只有 344–524px），被挤成
     1px：界面上没有、功能等于不存在。
     """
-    import tkinter as tk
     import lqa_studio as L
 
     monkeypatch.setattr(L, "save_settings", lambda st: True)
@@ -2498,10 +2454,7 @@ def test_audio_page_switches_and_history_combo_visible(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
@@ -2525,17 +2478,13 @@ def test_audio_page_switches_and_history_combo_visible(monkeypatch):
     root.destroy()
 
 
-def test_ui_scale_capped_to_screen(monkeypatch):
+def test_ui_scale_capped_to_screen(monkeypatch, make_tk_root):
     """缩放档位大于桌面容量时按上限生效，并记下来给界面提示。"""
-    import tkinter as tk
     import lqa_studio as L
     from theme import T
 
     monkeypatch.setattr(L, "virtual_screen", lambda: (0, 0, 1920, 1080))
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     try:
         L.apply_ui_scale(root, "2.5")
@@ -2702,13 +2651,12 @@ def _all_desc(w):
             yield d
 
 
-def test_text_page_result_actions_visible_at_min_window(monkeypatch):
+def test_text_page_result_actions_visible_at_min_window(monkeypatch, make_tk_root):
     """转写页结果卡的操作按钮不能掉到卡片外。
 
     原来 9 个按钮挤一行（请求 972px > 卡片 734px），且 Text 先 pack 抢光高度，
     1000x700 下整行「复制全文 / 导出 CSV / 播放」都不可见。
     """
-    import tkinter as tk
     import lqa_studio as L
     from widgets import Button
 
@@ -2722,10 +2670,7 @@ def test_text_page_result_actions_visible_at_min_window(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
@@ -2794,9 +2739,8 @@ def test_ledger_window_has_clear_and_clears(studio_app, monkeypatch):
     root.update()
 
 
-def test_recorder_params_localized_and_fit(monkeypatch):
+def test_recorder_params_localized_and_fit(monkeypatch, make_tk_root):
     """录屏参数栏：质量/高亮颜色要跟界面语言，且第二行不能把开关挤出卡片。"""
-    import tkinter as tk
     import lqa_studio as L
     from i18n import set_lang
 
@@ -2810,10 +2754,7 @@ def test_recorder_params_localized_and_fit(monkeypatch):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
@@ -2965,14 +2906,13 @@ def _layout_offenders(page_frame, page):
     return bad
 
 
-def test_no_control_escapes_its_container(monkeypatch):
+def test_no_control_escapes_its_container(monkeypatch, make_tk_root):
     """八个页面 × 中英文 × 最小窗口：不许有控件被挤出所在行/卡片。
 
     这类问题已经出现过四次（历史页按钮掉出卡片、录音页开关被挤成 1px、
     转写页整行操作按钮不可见、录屏页颜色下拉被推出），每次都是靠手工
     截图发现。这里把检查固化下来。
     """
-    import tkinter as tk
     import lqa_studio as L
     from i18n import set_lang
 
@@ -2988,10 +2928,7 @@ def test_no_control_escapes_its_container(monkeypatch):
     # 画廊缩略图要解码真图（每次重建约 1.8s），布局检查不需要它
     monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
@@ -3016,14 +2953,11 @@ def test_no_control_escapes_its_container(monkeypatch):
     root.destroy()
 
 
-def test_layout_checker_detects_overflow():
+def test_layout_checker_detects_overflow(make_tk_root):
     """证明上面的布局检查器真的能看到溢出（避免它永远「通过」）。"""
     import tkinter as tk
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("200x100+50+50")
     frame = tk.Frame(root, width=100, height=40, bg="#000000")
     frame.pack_propagate(False)
@@ -3729,9 +3663,8 @@ def test_export_settings_strips_all_secrets(studio_app, tmp_path, monkeypatch):
     root.update()
 
 
-def test_gallery_loads_only_when_shot_page_shown(monkeypatch):
+def test_gallery_loads_only_when_shot_page_shown(monkeypatch, make_tk_root):
     """启动落在录音页时不解码画廊缩略图；切到截图页才加载（启动更快）。"""
-    import tkinter as tk
     import lqa_studio as L
     import utils
 
@@ -3750,10 +3683,7 @@ def test_gallery_loads_only_when_shot_page_shown(monkeypatch):
     monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
     monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: calls.append(1))
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.withdraw()
     app = L.Studio(root)
     for _ in range(30):
@@ -4521,7 +4451,7 @@ def test_transcript_autosave_never_creates_a_file(studio_app, tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == before
 
 
-def test_lite_pages_fit_min_window(monkeypatch):
+def test_lite_pages_fit_min_window(monkeypatch, make_tk_root):
     """Lite 版在 1000×700 下也不能有控件被挤出卡片。
 
     Lite 少了一整页和一批判读控件，行内按钮数量与 Pro 不同，最容易出现
@@ -4545,10 +4475,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
     monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
     monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
@@ -4611,7 +4538,7 @@ def test_lite_pages_fit_min_window(monkeypatch):
         assert not squashed, "Lite 版有控件被压扁（实际/请求高度）：%r" % squashed[:6]
 
 
-def test_screen_page_scrolls_instead_of_squashing_labels(monkeypatch):
+def test_screen_page_scrolls_instead_of_squashing_labels(monkeypatch, make_tk_root):
     """录屏页在短屏上不能把「窗口」那一行压扁，而应该改为滚动。
 
     2026-12-04 的缺陷：768 高的机器（任务栏吃掉后窗口约 700，CI 的 1024×768 更低）
@@ -4635,10 +4562,7 @@ def test_screen_page_scrolls_instead_of_squashing_labels(monkeypatch):
     monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
     monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
 
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    root = make_tk_root()
     root.geometry("1000x700+50+50")
     L.apply_ttk_style(root)
     app = L.Studio(root)
