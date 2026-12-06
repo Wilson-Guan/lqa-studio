@@ -5256,7 +5256,7 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
 
 
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
-@pytest.mark.parametrize("scope", ["history", "language", "term-compare", "term-scan"])
+@pytest.mark.parametrize("scope", ["history", "language", "term-compare", "term-scan", "ledger"])
 def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         studio_app, tmp_path, monkeypatch, problem, scope):
     import csv
@@ -5295,9 +5295,15 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
             ("second text", "ambiguous", "second term", "二"),
         ]
         export = studio._export_term_csv
-    else:
+    elif scope == "term-scan":
         studio._scan_results = [("1", "synthetic text", [("first term", "一"), ("second term", "二")])]
         export = studio._export_scan_csv
+    else:
+        assert studio_module.history.add_judgments([
+            ("1", "format", "synthetic issue"),
+            ("2", "terms", "synthetic issue"),
+        ]) == 2
+        export = studio._export_judgment_csv
 
     if problem == "write":
         original_writer = csv.writer
@@ -5340,6 +5346,20 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         assert list(output.iterdir()) == [destination]
     else:
         assert not list(output.iterdir())
+    root.update()
+
+
+def test_judgment_export_does_not_create_header_only_csv(studio_app, tmp_path, monkeypatch):
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    studio.out_root = str(tmp_path)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._export_judgment_csv()
+
+    assert not list(tmp_path.glob("judgments_*.csv"))
+    assert shown == [(studio_module.tr("还没有判读记录，先跑一次校验/扫描"), "warn")]
     root.update()
 
 

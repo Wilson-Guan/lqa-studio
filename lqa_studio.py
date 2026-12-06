@@ -2478,9 +2478,9 @@ class Studio:
 
     def _judgment_csv(self, path):
         rows = history.judgment_rows()
-        import csv as _csv
-        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-            w = _csv.writer(fh)
+        if not rows:
+            return 0
+        with _new_csv_writer(path) as w:
             w.writerow(["idx", "问题类型", "细节", "时间"])
             for idx, issue_type, detail, created in rows:
                 w.writerow([idx, issue_type, detail or "",
