@@ -4338,6 +4338,10 @@ class Studio:
     def _handle(self, item):
         kind = item[0]
         val = item[1] if len(item) == 2 else item[1:]
+        if kind in ("vtime", "vsize", "video_stop"):
+            process, val = val
+            if process is not self.video:
+                return
         if kind == "level":
             self.meter.set(val)
             try:
@@ -6553,7 +6557,9 @@ class Studio:
             self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S")))
             self.cap.start(self.cap_path)
             self.q.put(("log_v", t("msg_capture_audio_from") % self.cap.device_name))
-        threading.Thread(target=self._vtick, daemon=True).start()
+        threading.Thread(target=self._vtick,
+                         args=(self.video, self.video_path, self.video_t0),
+                         daemon=True).start()
         # 记录鼠标点击时间戳（复现 bug 路径用）
         self._clicks = []
         self._click_stop = threading.Event()
@@ -6573,22 +6579,22 @@ class Studio:
         self.q.put(("log_v", t("msg_auto_stop")))
         self.stop_video()
 
-    def _vtick(self):
+    def _vtick(self, process, path, started_at):
         tick = 0
-        while self.video and self.video.poll() is None:
-            self.q.put(("vtime", time.time() - self.video_t0))
+        while process is self.video and process.poll() is None:
+            self.q.put(("vtime", process, time.time() - started_at))
             try:
-                self.q.put(("vsize", human_size(os.path.getsize(self.video_path))))
+                self.q.put(("vsize", process, human_size(os.path.getsize(path))))
             except Exception:
                 pass
             tick += 1
             if tick % 8 == 0:      # 约每 3.2 秒查一次盘，录到写满才停就白录了
                 free = disk_free(self.out_screen)
                 if free is not None and free < VID_CRIT_FREE:
-                    self.q.put(("video_stop", free))
+                    self.q.put(("video_stop", process, free))
                     break
             time.sleep(0.4)
-        self.q.put(("vtime", 0))
+        self.q.put(("vtime", process, 0))
 
     def _auto_stop_video(self, free=None):
         """磁盘快满时自动收尾：保住已录内容，而不是等写满后得到一个碎文件。"""
@@ -6629,6 +6635,7 @@ class Studio:
             except Exception:
                 pass
         self.video = None
+        self.lb_vtimer.configure(text="00:00")
         self._set_title_state("")
         self.btn_vid._text = t("btn_vid_start")
         self.btn_vid._kind = "primary"

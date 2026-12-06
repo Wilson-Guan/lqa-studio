@@ -1294,9 +1294,8 @@ class _FakeProc:
         return 0
 
 
-@pytest.mark.parametrize("next_duration", ["0", "30"])
-def test_video_autostop_cannot_stop_the_next_recording(
-        studio_root, tmp_path, monkeypatch, next_duration):
+@pytest.fixture
+def recording_studio(studio_root, tmp_path, monkeypatch):
     import lqa_studio as studio_module
 
     settings = dict(utils.default_settings(), out_root=str(tmp_path / "captures"),
@@ -1310,7 +1309,6 @@ def test_video_autostop_cannot_stop_the_next_recording(
     monkeypatch.setattr(studio_module, "disk_free", lambda _path: None)
     monkeypatch.setattr(studio_module, "run_click_recorder", lambda *_args: None)
     monkeypatch.setattr(studio_module.Studio, "_pick_video_encoder", lambda _app: "libx264")
-    monkeypatch.setattr(studio_module.Studio, "_vtick", lambda _app: None)
 
     def spawn(command, **_kwargs):
         path = tmp_path / os.path.relpath(command[-1], tmp_path)
@@ -1323,6 +1321,19 @@ def test_video_autostop_cannot_stop_the_next_recording(
     monkeypatch.setattr(studio_module, "popen_hidden", spawn)
     app = studio_module.Studio(studio_root)
     monkeypatch.setattr(app.toast, "show", lambda *_args: None)
+    try:
+        yield app
+    finally:
+        for job in studio_root.tk.call("after", "info"):
+            studio_root.after_cancel(job)
+
+
+@pytest.mark.parametrize("next_duration", ["0", "30"])
+def test_video_autostop_cannot_stop_the_next_recording(
+        recording_studio, monkeypatch, next_duration):
+    app = recording_studio
+    studio_root = app.root
+    monkeypatch.setattr(app, "_vtick", lambda *_args: None)
     timers = []
     original_after = studio_root.after
 
@@ -1337,40 +1348,95 @@ def test_video_autostop_cannot_stop_the_next_recording(
         app.btn_vid._on_release(None)
 
     monkeypatch.setattr(studio_root, "after", observe_after)
-    try:
-        app.cb_autostop.set("10")
-        click_record()
-        first_process = app.video
-        assert first_process is not None
-        (first_delay, first_job, first_callback, first_args), = timers
-        assert first_delay == 10_000
-        assert first_job in studio_root.tk.call("after", "info")
+    app.cb_autostop.set("10")
+    click_record()
+    first_process = app.video
+    assert first_process is not None
+    (first_delay, first_job, first_callback, first_args), = timers
+    assert first_delay == 10_000
+    assert first_job in studio_root.tk.call("after", "info")
 
-        click_record()
-        assert app.video is None and first_process.stdin.getvalue() == b"q"
-        app.cb_autostop.set(next_duration)
-        click_record()
-        second_process = app.video
-        assert second_process is not None and second_process is not first_process
+    click_record()
+    assert app.video is None and first_process.stdin.getvalue() == b"q"
+    app.cb_autostop.set(next_duration)
+    click_record()
+    second_process = app.video
+    assert second_process is not None and second_process is not first_process
 
-        first_callback(*first_args)
-        assert app.video is second_process, "A timer from the previous recording stopped the next one"
-        assert second_process.stdin.getvalue() == b""
-        assert first_job not in studio_root.tk.call("after", "info")
-        if next_duration == "0":
-            assert len(timers) == 1
-            click_record()
-        else:
-            assert len(timers) == 2
-            delay, job, callback, args = timers[-1]
-            assert delay == 30_000 and job in studio_root.tk.call("after", "info")
-            studio_root.after_cancel(job)
-            original_after(0, callback, *args)
-            studio_root.update()
-        assert app.video is None and second_process.stdin.getvalue() == b"q"
-    finally:
-        for job in studio_root.tk.call("after", "info"):
-            studio_root.after_cancel(job)
+    first_callback(*first_args)
+    assert app.video is second_process, "A timer from the previous recording stopped the next one"
+    assert second_process.stdin.getvalue() == b""
+    assert first_job not in studio_root.tk.call("after", "info")
+    if next_duration == "0":
+        assert len(timers) == 1
+        click_record()
+    else:
+        assert len(timers) == 2
+        delay, job, callback, args = timers[-1]
+        assert delay == 30_000 and job in studio_root.tk.call("after", "info")
+        studio_root.after_cancel(job)
+        original_after(0, callback, *args)
+        studio_root.update()
+    assert app.video is None and second_process.stdin.getvalue() == b"q"
+
+
+def test_video_monitor_messages_belong_to_the_recording(recording_studio, monkeypatch):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    app = recording_studio
+    workers = []
+    real_thread = studio_module.threading.Thread
+
+    def thread(*args, **kwargs):
+        if kwargs.get("target") == app._vtick:
+            worker = (kwargs["target"], kwargs.get("args", ()))
+            return SimpleNamespace(start=lambda: workers.append(worker))
+        return real_thread(*args, **kwargs)
+
+    def low_disk_messages(worker):
+        target, arguments = worker
+        with monkeypatch.context() as mocks:
+            mocks.setattr(studio_module, "disk_free", lambda _path: 1)
+            mocks.setattr(studio_module.time, "sleep", lambda _duration: None)
+            target(*arguments)
+        messages = []
+        while not app.q.empty():
+            message = app.q.get_nowait()
+            if message[0] in ("vtime", "vsize", "video_stop"):
+                messages.append(message)
+        return messages
+
+    monkeypatch.setattr(studio_module.threading, "Thread", thread)
+    app.cb_autostop.set("0")
+    app.start_video()
+    old_process = app.video
+    assert old_process is not None and len(workers) == 1
+    old_messages = low_disk_messages(workers[0])
+    assert any(message[0] == "video_stop" for message in old_messages)
+
+    app.stop_video()
+    assert old_process.stdin.getvalue() == b"q"
+    app.start_video()
+    new_process = app.video
+    assert new_process is not None and new_process is not old_process and len(workers) == 2
+    app.lb_vtimer.configure(text="03:21")
+    new_path = app.lb_vpath.cget("text")
+    for message in old_messages + low_disk_messages(workers[0]):
+        app._handle(message)
+
+    assert app.video is new_process, "A disk warning from the previous recording stopped the next one"
+    assert new_process.stdin.getvalue() == b""
+    assert app.lb_vtimer.cget("text") == "03:21"
+    assert app.lb_vpath.cget("text") == new_path
+
+    new_messages = low_disk_messages(workers[1])
+    assert any(message[0] == "video_stop" for message in new_messages)
+    for message in new_messages:
+        app._handle(message)
+    assert app.video is None and new_process.stdin.getvalue() == b"q"
+    assert app.lb_vtimer.cget("text") == "00:00"
 
 
 def test_stop_video_is_idempotent(monkeypatch, tmp_path):
