@@ -92,7 +92,7 @@ def test_delete_by_path_and_missing(db, tmp_path):
     assert index.delete_missing() == 1
     names = [r[2] for r in index.search("")]
     assert names == ["keep.png"]
-    index.delete_by_path(keep)
+    assert index.delete_by_path(keep) == 1
     assert index.search("") == []
     assert index.count() == 0
 
@@ -604,6 +604,14 @@ def test_health_meta_reports_mode_and_count(db, tmp_path):
     mode, items = index.health_meta()
     assert mode.lower() == "wal", mode
     assert items == 2
+
+
+def test_delete_by_path_does_not_create_a_missing_database(tmp_path, monkeypatch):
+    database = tmp_path / "never-created.db"
+    monkeypatch.setattr(index, "DB_PATH", str(database))
+
+    assert index.delete_by_path(str(tmp_path / "not-indexed.png")) == 0
+    assert not database.exists()
 
 
 def test_delete_all_does_not_create_a_missing_database(tmp_path, monkeypatch):

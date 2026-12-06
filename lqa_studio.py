@@ -3231,9 +3231,16 @@ class Studio:
         if not path:
             return
         name = os.path.basename(path)
-        history.delete_by_path(path)
+        try:
+            removed = history.delete_by_path(path, strict=True)
+        except Exception as exc:
+            self.toast.show(t("msg_clean_failed") % exc, "err")
+            return
         self._refresh_hist_stats()
         self._do_history_search()
+        if not removed:
+            self.toast.show(t("msg_hist_entry_gone"), "warn")
+            return
         self.toast.show(t("msg_hist_removed") % shorten(name, 40), "ok")
 
     def _open_hist_selected(self, e=None):

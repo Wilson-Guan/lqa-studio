@@ -2574,6 +2574,53 @@ def test_history_remove_entry_keeps_file(studio_app, monkeypatch, tmp_path):
     root.update()
 
 
+@pytest.mark.parametrize("outcome", ["rejected", "already-removed", "missing-db"])
+def test_history_remove_entry_reports_actual_result(
+        studio_app, tmp_path, monkeypatch, outcome):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    source = tmp_path / "keep.png"
+    source.write_bytes(b"synthetic screenshot")
+    path = str(source)
+    assert studio_module.history.add("shot", path)
+    studio._do_history_search()
+    studio.lb_hist.selection_set(0)
+    missing_db = tmp_path / "not-present.db"
+    if outcome == "missing-db":
+        monkeypatch.setattr(studio_module.history, "DB_PATH", str(missing_db))
+    else:
+        with closing(sqlite3.connect(studio_module.history.DB_PATH)) as connection, connection:
+            if outcome == "already-removed":
+                connection.execute("DELETE FROM items WHERE path=?", (path,))
+            else:
+                connection.execute("""
+                    CREATE TRIGGER reject_removal BEFORE DELETE ON items
+                    BEGIN SELECT RAISE(ABORT, 'synthetic remove rejected'); END
+                """)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._remove_hist_selected()
+
+    assert source.read_bytes() == b"synthetic screenshot"
+    assert not missing_db.exists()
+    if outcome == "already-removed":
+        assert studio._hist_paths == []
+        assert shown == [(studio_module.t("msg_hist_entry_gone"), "warn")]
+    else:
+        assert studio._hist_paths == [path]
+        assert len(shown) == 1 and shown[0][1] == "err"
+        if outcome == "rejected":
+            assert studio_module.history.count() == 1
+            assert shown[0][0] == studio_module.t("msg_clean_failed") % "synthetic remove rejected"
+        else:
+            assert shown[0][0].startswith(studio_module.t("msg_clean_failed").split("%s")[0])
+    root.update()
+
+
 def test_batch_summary_reads_gbk_transcript(studio_app, tmp_path):
     """批量汇总要能读记事本存成 GBK 的转写 txt（以前会 UnicodeDecodeError）。"""
     studio, root = studio_app

@@ -500,15 +500,15 @@ def delete_confirmed_missing(entries):
         return connection.executemany("DELETE FROM items WHERE id=? AND path=?", gone).rowcount
 
 
-def delete_by_path(path):
-    """删除指定路径的记录（不删文件本身）。"""
+def delete_by_path(path, *, strict=False):
+    """移除已有索引并返回实际删除数；严格模式报告异常。"""
     try:
-        con = sqlite3.connect(DB_PATH)
-        con.execute("DELETE FROM items WHERE path=?", (path,))
-        con.commit()
-        con.close()
+        with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection, connection:
+            return connection.execute("DELETE FROM items WHERE path=?", (path,)).rowcount
     except Exception:
-        pass
+        if strict:
+            raise
+        return 0
 
 
 def delete_all():
