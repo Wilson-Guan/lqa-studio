@@ -512,33 +512,21 @@ def delete_by_path(path):
 
 
 def delete_all():
-    """清空所有记录（不删文件本身）。返回删除数。
-
-    清完顺手 VACUUM：记录了上千条 OCR/转写文本的库即使删空也会一直占着
-    原大小（WAL 下还有 -wal），「清空全部」之后用户理应看到占用变小。
-    """
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        n = con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
-        con.execute("DELETE FROM items")
-        con.commit()
-        con.close()
-        if n:
-            vacuum()
-        return n
-    except Exception:
+    """清空已有历史记录（不删文件或判读台账）；返回实际删除数。"""
+    if is_path_confirmed_missing(DB_PATH):
         return 0
+    with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection, connection:
+        removed = connection.execute("DELETE FROM items").rowcount
+    if removed:
+        vacuum()
+    return removed
 
 
 def vacuum():
     """回收空闲页（失败无妨：只影响磁盘占用，不影响数据）。"""
     try:
-        con = sqlite3.connect(DB_PATH)
-        try:
-            con.execute("VACUUM")
-        finally:
-            con.close()
+        with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection:
+            connection.execute("VACUUM")
         return True
     except Exception:
         return False

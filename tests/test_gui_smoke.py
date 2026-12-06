@@ -4046,6 +4046,58 @@ def test_clean_missing_none_toasts_without_asking(studio_app, monkeypatch):
     root.update()
 
 
+@pytest.mark.parametrize("outcome", ["rejected", "cleared", "empty"])
+def test_clear_all_history_reports_transaction_outcome(
+        studio_app, tmp_path, monkeypatch, outcome):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    sources = {tmp_path / name for name in ("one.png", "two.png")}
+    if outcome != "empty":
+        for source in sources:
+            source.write_bytes(b"synthetic screenshot")
+            assert studio_module.history.add("shot", str(source))
+    studio_module.history.add_judgment("synthetic", "format", "example")
+    if outcome == "rejected":
+        with closing(sqlite3.connect(studio_module.history.DB_PATH)) as connection, connection:
+            connection.execute("""
+                CREATE TRIGGER reject_second_clear BEFORE DELETE ON items
+                WHEN (SELECT COUNT(*) FROM items) = 1
+                BEGIN SELECT RAISE(ABORT, 'synthetic clear rejected'); END
+            """)
+    compact = Mock(return_value=False)
+    monkeypatch.setattr(studio_module.history, "vacuum", compact)
+    ask = Mock(return_value=True)
+    monkeypatch.setattr(studio_module.messagebox, "askyesno", ask)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._clear_all_hist()
+
+    ask.assert_called_once_with(studio_module.APP_NAME, studio_module.t("msg_clear_all_confirm"))
+    assert studio_module.history.count() == (2 if outcome == "rejected" else 0)
+    assert studio_module.history.judgment_stats()[1] == 1
+    if outcome != "empty":
+        assert all(source.read_bytes() == b"synthetic screenshot" for source in sources)
+    assert compact.call_count == (1 if outcome == "cleared" else 0)
+    expected = {
+        "rejected": "err",
+        "cleared": "ok",
+        "empty": "warn",
+    }
+    assert [kind for _, kind in shown] == [expected[outcome]]
+    if outcome == "rejected":
+        assert shown[0][0] == studio_module.t("msg_clean_failed") % "synthetic clear rejected"
+    elif outcome == "cleared":
+        assert "失效" not in shown[0][0]
+        assert shown[0][0] == studio_module.t("msg_clear_all_done") % 2
+    else:
+        assert shown[0][0] == studio_module.tr("没有历史记录")
+    root.update()
+
+
 def _label_text_fits(lb, tol=1):
     """标签文字是否装得下：按实际字体量文字像素，和控件宽度比。"""
     import tkinter.font as tkfont

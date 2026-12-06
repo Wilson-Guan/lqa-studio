@@ -606,6 +606,16 @@ def test_health_meta_reports_mode_and_count(db, tmp_path):
     assert items == 2
 
 
+def test_delete_all_does_not_create_a_missing_database(tmp_path, monkeypatch):
+    database = tmp_path / "never-created.db"
+    monkeypatch.setattr(index, "DB_PATH", str(database))
+
+    assert index.delete_all() == 0
+    assert not database.exists()
+    assert index.vacuum() is False
+    assert not database.exists()
+
+
 def test_delete_all_reclaims_space(db, tmp_path):
     """「清空全部」后库文件占用应回落（删空只留 freelist 等于没释放）。"""
     import os

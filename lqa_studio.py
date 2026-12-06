@@ -2966,8 +2966,15 @@ class Studio:
     def _clear_all_hist(self):
         if not messagebox.askyesno(APP_NAME, t("msg_clear_all_confirm")):
             return
-        n = history.delete_all()
-        self.toast.show(t("msg_clean_done") % n, "ok")
+        try:
+            removed = history.delete_all()
+        except Exception as exc:
+            self.toast.show(t("msg_clean_failed") % exc, "err")
+            return
+        if not removed:
+            self.toast.show(tr("没有历史记录"), "warn")
+            return
+        self.toast.show(t("msg_clear_all_done") % removed, "ok")
         self._refresh_hist_stats()
         self._do_history_search()
 
