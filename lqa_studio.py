@@ -7381,13 +7381,15 @@ def main():
             raise SystemExit(2)
         limit = 200
         if "--limit" in sys.argv:
-            lpos = sys.argv.index("--limit")
-            if len(sys.argv) > lpos + 1:
-                try:
-                    limit = max(1, int(sys.argv[lpos + 1]))
-                except Exception:
-                    _cli_print("--limit 需要一个正整数")
-                    raise SystemExit(2)
+            limit_pos = sys.argv.index("--limit") + 1
+            try:
+                limit = int(sys.argv[limit_pos])
+            except (IndexError, ValueError):
+                limit = 0
+            max_limit = (1 << 63) - 1
+            if not 1 <= limit <= max_limit:
+                _cli_print_err("--limit 需要一个正整数（最大 %d）" % max_limit)
+                raise SystemExit(2)
         if not os.path.isfile(db):
             if explicit_db:
                 _cli_print_err("--db 指定的语言包数据库不是文件：%s" % db)

@@ -622,6 +622,11 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert cnt.stdout.strip() == "1", cnt.stdout
     assert run("--lang-search", "Hello", "--db", db, "--count",
                "--col", "zh").stdout.strip() == "0"
+    limited = run("--lang-search", "k", "--db", db, "--col", "key", "--limit", "1")
+    assert limited.returncode == 0 and limited.stderr == ""
+    assert [entry.split("\t")[0] for entry in limited.stdout.splitlines()] == ["19551501_01"]
+    counted = run("--lang-search", "k", "--db", db, "--col", "key", "--limit", "1", "--count")
+    assert counted.returncode == 0 and counted.stdout.strip() == "2"
 
     # 无结果、参数错误、库不存在分别给明确结论
     none = run("--lang-search", "nothing-here", "--db", db)
@@ -757,6 +762,31 @@ def test_quote_check_prefix_is_literal_in_both_readers(tmp_path, monkeypatch, re
     app._quotes_worker("synthetic.wav", prefix, db, "en")
     results, = [args for kind, args in app.q.queue if kind == "quotes_done"]
     assert [row[4] for row in results] == [matching[0]]
+
+
+@pytest.mark.parametrize("options", [[], [""], ["0"], ["-2"], ["1.5"],
+                                      ["--count"], [str(1 << 63)]])
+def test_cli_lang_search_rejects_invalid_limit(tmp_path, monkeypatch, capsys, options):
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.execute("insert into lp values ('qa_01', 'Key', '中', 'Needle')")
+    command = ["lqa_studio.py", "--lang-search", "Needle", "--db", str(db), "--limit", *options]
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv", command)
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    output = capsys.readouterr()
+    assert exit_status.value.code == 2
+    assert output.out == ""
+    assert "--limit" in output.err and "正整数" in output.err
 
 
 def test_cli_print_survives_windowed_stdout():
