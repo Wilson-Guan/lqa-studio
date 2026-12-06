@@ -94,19 +94,36 @@ def _mask_secret(value):
 
 
 def build_diagnostics(st, path, lite=False):
-    """把诊断包写到 path：自检报告 + 脱敏设置 + 日志尾部 + 最近历史 + meta。
+    """完整写好诊断包后再替换 path；打包失败时保留旧文件。
 
     同一份逻辑给界面按钮与 `--diag` 命令行用：界面起不来的时候，同事
     仍然能生成一个包发过来（否则只能靠截图猜）。
     """
+    target = os.path.realpath(path)
+    staged = tempfile.NamedTemporaryFile(dir=os.path.dirname(target), prefix=".lqa-diag-",
+                                         suffix=".tmp", delete=False)
+    try:
+        with staged:
+            _write_diagnostics(st, staged, lite)
+        os.replace(staged.name, target)
+    except BaseException:
+        try:
+            os.unlink(staged.name)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def _write_diagnostics(st, output, lite):
     import zipfile
     secret_values = [st.get(k) for k in SECRET_KEYS]
     check_items = self_check_items(st)
     check_missing = [item["key"].strip() for item in check_items if item["level"] == "missing"]
     check_warnings = [item["key"].strip() for item in check_items if item["level"] == "warn"]
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("selfcheck.txt", "\n".join(format_self_check_report(check_items)))
-        z.writestr("selfcheck.json", json.dumps({
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("selfcheck.txt", "\n".join(format_self_check_report(check_items)))
+        bundle.writestr("selfcheck.json", json.dumps({
             "schema_version": SELF_CHECK_SCHEMA,
             "app": APP_NAME, "version": APP_VER,
             "mode": "lite" if lite else "pro",
@@ -118,7 +135,7 @@ def build_diagnostics(st, path, lite=False):
         for k in SECRET_KEYS:
             if safe.get(k):
                 safe[k] = _mask_secret(safe[k])
-        z.writestr("settings.json", json.dumps(safe, ensure_ascii=False, indent=2))
+        bundle.writestr("settings.json", json.dumps(safe, ensure_ascii=False, indent=2))
         log_dir = os.path.join(HERE, "logs")
         for name, keep in (("error.log", 300), ("push.log", 200), ("failures.log", 200)):
             src = os.path.join(log_dir, name)
@@ -127,16 +144,17 @@ def build_diagnostics(st, path, lite=False):
             try:
                 with open(src, encoding="utf-8", errors="replace") as fh:
                     tail = "".join(fh.readlines()[-keep:])
-                z.writestr("logs/" + name, redact_secrets(tail, secret_values))
             except Exception:
-                pass
+                continue
+            bundle.writestr("logs/" + name, redact_secrets(tail, secret_values))
         try:
             lines = ["%s\t%s\t%s" % (
                 time.strftime("%Y-%m-%d %H:%M", time.localtime(created or 0)),
                 kind, name) for kind, name, created in history.recent_summary()]
-            z.writestr("history_recent.txt", "\n".join(lines))
         except Exception:
             pass
+        else:
+            bundle.writestr("history_recent.txt", "\n".join(lines))
         try:
             recent_failures = read_failure_log(log_dir, 20)
         except Exception:
@@ -178,7 +196,7 @@ def build_diagnostics(st, path, lite=False):
                                                           time.localtime(_bak_ts))
         except Exception:
             db_last_backup = ""
-        z.writestr("meta.txt", "\n".join([
+        bundle.writestr("meta.txt", "\n".join([
             "app=%s v%s" % (APP_NAME, APP_VER),
             "repo=%s" % utils_mod.DEFAULT_UPDATE_REPO,
             "mode=%s" % ("lite" if lite else "pro"),
@@ -202,7 +220,6 @@ def build_diagnostics(st, path, lite=False):
             "selfcheck_warnings=%d" % len(check_warnings),
             "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
         ]))
-    return path
 
 LANG_COLS = (("all", "label_all"), ("zh", "label_hit_zh"), ("en", "label_hit_en"))
 

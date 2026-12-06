@@ -357,6 +357,7 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = tmp_path / "support.zip"
+    out.write_bytes(b"previous diagnostic package")
     proc = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"),
                            "--diag", str(out)],
                           cwd=root, capture_output=True, text=True, timeout=240)
@@ -364,6 +365,7 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
     assert str(out) in proc.stdout
     assert out.exists() and out.stat().st_size > 200
     with zipfile.ZipFile(str(out)) as z:
+        assert z.testzip() is None
         names = set(z.namelist())
         meta = z.read("meta.txt").decode("utf-8")
     assert {"selfcheck.txt", "settings.json", "meta.txt"} <= names
@@ -416,6 +418,55 @@ def test_diagnostics_uses_one_self_check_for_text_json_and_totals(tmp_path, monk
     assert report["mode"] == "lite"
     assert report["missing"] == ["Decoder"] and report["warnings"] == ["Encoder"]
     assert {"selfcheck_missing=1", "selfcheck_warnings=1"} <= set(meta)
+
+
+@pytest.mark.parametrize("has_previous", [False, True], ids=["new-target", "existing-target"])
+@pytest.mark.parametrize("failure_at", [
+    "meta.txt", "history_recent.txt", "logs/error.log", pytest.param(None, id="replace"),
+])
+def test_diagnostics_write_failure_leaves_destination_intact(
+        tmp_path, monkeypatch, has_previous, failure_at):
+    import zipfile
+
+    import lqa_studio as studio
+
+    archive = tmp_path / "support.zip"
+    if has_previous:
+        with zipfile.ZipFile(archive, "w") as previous:
+            previous.writestr("previous.txt", "previous diagnostic package")
+    previous_bytes = archive.read_bytes() if has_previous else None
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "error.log").write_text("synthetic log", encoding="utf-8")
+    original_paths = set(tmp_path.iterdir())
+    monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "self_check_items", lambda _settings: [])
+    original_write = zipfile.ZipFile.writestr
+
+    def fail_entry(bundle, entry, data, *args, **kwargs):
+        if entry == failure_at:
+            assert "settings.json" in bundle.namelist()
+            raise OSError("injected diagnostic failure")
+        return original_write(bundle, entry, data, *args, **kwargs)
+
+    def fail_replace(staged, target):
+        assert os.path.samefile(os.path.dirname(staged), tmp_path)
+        assert os.path.normcase(target) == os.path.normcase(str(archive.resolve()))
+        with zipfile.ZipFile(staged) as candidate:
+            assert "meta.txt" in candidate.namelist()
+            assert candidate.testzip() is None
+        raise OSError("injected diagnostic failure")
+
+    if failure_at is None:
+        monkeypatch.setattr(studio.os, "replace", fail_replace)
+    else:
+        monkeypatch.setattr(zipfile.ZipFile, "writestr", fail_entry)
+
+    with pytest.raises(OSError, match="injected diagnostic failure"):
+        studio.build_diagnostics({}, archive)
+
+    assert (archive.read_bytes() if archive.exists() else None) == previous_bytes
+    assert set(tmp_path.iterdir()) == original_paths
 
 
 def test_cli_self_check_json_is_machine_readable(tmp_path):
