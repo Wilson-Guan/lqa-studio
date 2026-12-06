@@ -25,7 +25,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.292"
+APP_VER = "1.8.293"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1130,20 +1130,21 @@ def primary_screen_size():
         return 0, 0
 
 
-def open_sqlite_readonly(db):
-    """只读打开已有 SQLite 库；路径失效时不创建新库。"""
+def open_existing_sqlite(db, *, writable=False):
+    """打开已有 SQLite 库；路径失效时不创建新库。"""
     import sqlite3
     from pathlib import Path
 
     uri = Path(db).absolute().as_uri()
     if not uri.startswith("file:///"):
         uri = uri.replace("file://", "file:////", 1)
-    return sqlite3.connect(uri + "?mode=ro", uri=True)
+    mode = "rw" if writable else "ro"
+    return sqlite3.connect(uri + "?mode=" + mode, uri=True)
 
 
 def open_langpack_readonly(db):
     """只读打开已有语言库。"""
-    return open_sqlite_readonly(db)
+    return open_existing_sqlite(db)
 
 
 def load_langpack_quotes(db, prefix):

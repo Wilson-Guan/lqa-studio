@@ -1123,6 +1123,43 @@ def test_cli_prune_reports_failed_backup_without_claiming_success(monkeypatch, c
     assert "synthetic backup failure" in output.err
 
 
+def test_cli_prune_rolls_back_and_reports_delete_failure(tmp_path, monkeypatch, capsys):
+    import sys
+    from contextlib import closing
+
+    import i18n
+    import lqa_studio as studio
+
+    database = tmp_path / "history.db"
+    history = studio.history
+    monkeypatch.setattr(history, "DB_PATH", str(database))
+    monkeypatch.setattr(studio, "load_settings", lambda: {"ui_lang": "en"})
+    monkeypatch.setattr(i18n, "_LANG", "zh")
+    old_shot = tmp_path / "old.png"
+    old_shot.write_bytes(b"synthetic screenshot")
+    missing_shot = tmp_path / "missing.png"
+    assert history.add("shot", str(old_shot), "old screenshot")
+    assert history.add("shot", str(missing_shot), "missing screenshot")
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE items SET created=0 WHERE path=?", (str(old_shot),))
+        connection.execute(
+            "CREATE TRIGGER refuse_missing BEFORE DELETE ON items WHEN OLD.name='missing.png' "
+            "BEGIN SELECT RAISE(ABORT, 'synthetic delete refused'); END"
+        )
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--prune-history", "30", "--missing"])
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio.main()
+    assert exit_status.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "Could not complete history cleanup" in output.err
+    assert "synthetic delete refused" in output.err
+    assert {row[1] for row in history.search("")} == {str(old_shot), str(missing_shot)}
+    assert old_shot.read_bytes() == b"synthetic screenshot"
+    assert os.path.isfile(history.LAST_PRUNE_BACKUP)
+
+
 @pytest.mark.parametrize("valid_database", [True, False], ids=["valid", "damaged"])
 def test_cli_prune_preview_is_read_only(tmp_path, monkeypatch, capsys, valid_database):
     import sys

@@ -9,7 +9,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from i18n import t
-from utils import HERE, like_literal, open_sqlite_readonly
+from utils import HERE, like_literal, open_existing_sqlite
 
 DB_PATH = os.path.join(HERE, "history.db")
 
@@ -352,6 +352,10 @@ class PrunePreviewError(RuntimeError):
     """无法读取要预览的历史库。"""
 
 
+class PruneApplyError(RuntimeError):
+    """无法完成历史索引清理。"""
+
+
 def trim_backups(keep=BACKUP_KEEP):
     """只留最近 keep 份 `history.db.bak-*`，删掉更早的。返回删掉的文件名列表。
 
@@ -399,7 +403,7 @@ def _snapshot_before_prune():
         staged = temporary.name
     backup = os.path.join(folder, os.path.basename(staged).removeprefix(".").removesuffix(".tmp"))
     try:
-        with (closing(sqlite3.connect(DB_PATH)) as source,
+        with (closing(open_existing_sqlite(DB_PATH)) as source,
               closing(sqlite3.connect(staged)) as target):
             source.backup(target)
         os.replace(staged, backup)
@@ -430,16 +434,11 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
             conds.append("kind=?")
             args.append(kind)
         where = " AND ".join(conds)
-        if dry_run:
-            try:
-                os.stat(DB_PATH)
-            except FileNotFoundError:
-                return 0
-            con = open_sqlite_readonly(DB_PATH)
-        else:
-            init()
-            con = sqlite3.connect(DB_PATH)
         try:
+            os.stat(DB_PATH)
+        except FileNotFoundError:
+            return 0
+        with closing(open_existing_sqlite(DB_PATH, writable=not dry_run)) as con, con:
             con.execute("BEGIN" if dry_run else "BEGIN IMMEDIATE")
             n = con.execute("SELECT COUNT(*) FROM items WHERE " + where,
                             args).fetchone()[0]
@@ -456,22 +455,15 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
                         LAST_PRUNE_BACKUP = _snapshot_before_prune()
                     except (OSError, sqlite3.Error) as error:
                         raise PruneBackupError(str(error)) from error
-                    trim_backups()
                 con.execute("DELETE FROM items WHERE " + where, args)
                 if gone:
                     con.executemany("DELETE FROM items WHERE id=?", [(entry_id,) for entry_id in gone])
-                con.commit()
-        finally:
-            con.close()
+        if LAST_PRUNE_BACKUP:
+            trim_backups()
         return int(total)
-    except PruneBackupError:
-        raise
     except (OSError, sqlite3.Error) as error:
-        if dry_run:
-            raise PrunePreviewError(str(error)) from error
-        return 0
-    except Exception:
-        return 0
+        failure = PrunePreviewError if dry_run else PruneApplyError
+        raise failure(str(error)) from error
 
 
 def delete_missing(paths=None):

@@ -7462,6 +7462,10 @@ def main():
             set_lang(_st.get("ui_lang", "zh"))
             _cli_print_err(t("msg_prune_preview_failed") % error)
             raise SystemExit(1)
+        except history.PruneApplyError as error:
+            set_lang(_st.get("ui_lang", "zh"))
+            _cli_print_err(t("msg_prune_apply_failed") % error)
+            raise SystemExit(1)
         try:
             size_after = os.path.getsize(history.DB_PATH)
         except Exception:

@@ -716,6 +716,53 @@ def test_prune_preview_reads_committed_wal_rows(db, tmp_path):
     assert {row[1] for row in index.search("")} == {old, new_missing}
 
 
+@pytest.mark.parametrize("state", ["missing", "damaged", "schema-missing"])
+def test_prune_apply_does_not_create_or_rebuild_history(tmp_path, monkeypatch, state):
+    import sqlite3
+    from contextlib import closing
+
+    path = tmp_path / "history # 100%.db"
+    monkeypatch.setattr(index, "DB_PATH", str(path))
+    if state == "missing":
+        assert index.prune(30) == 0
+        assert list(tmp_path.iterdir()) == []
+        return
+    if state == "damaged":
+        path.write_bytes(b"not a database")
+    else:
+        with closing(sqlite3.connect(path)) as connection, connection:
+            connection.execute("CREATE TABLE unrelated(value TEXT)")
+    original = path.read_bytes()
+
+    with pytest.raises(RuntimeError, match="not a database|no such table"):
+        index.prune(30)
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+    assert index.take_repair() == ""
+
+
+def test_prune_apply_reports_an_active_writer_without_discarding_rows(db, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    old = _mk(tmp_path, "old.png", age=40 * 86400)
+    connect = sqlite3.connect
+
+    def connect_without_wait(*args, **kwargs):
+        kwargs["timeout"] = 0
+        return connect(*args, **kwargs)
+
+    with closing(connect(db)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        monkeypatch.setattr(index.sqlite3, "connect", connect_without_wait)
+        with pytest.raises(RuntimeError, match="locked"):
+            index.prune(30)
+    assert [row[1] for row in index.search("")] == [old]
+    assert index.LAST_PRUNE_BACKUP == ""
+    assert not list(tmp_path.glob("history.db.bak-*"))
+    assert os.path.isfile(old)
+
+
 def test_prune_keeps_history_if_backup_cannot_be_published(db, tmp_path, monkeypatch):
     import sqlite3
     from contextlib import closing
