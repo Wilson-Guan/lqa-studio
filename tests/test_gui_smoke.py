@@ -4707,6 +4707,42 @@ def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path
     root.update()
 
 
+@pytest.mark.parametrize("missing_only", [False, True], ids=["normal", "small-missing"])
+def test_history_new_search_invalidates_pending_missing_scan(
+        studio_app, tmp_path, monkeypatch, missing_only):
+    from queue import Queue
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    alive = tmp_path / "first-alive.png"
+    gone = tmp_path / "first-gone.png"
+    later = tmp_path / "later-gone.png"
+    alive.write_bytes(b"x")
+    for path in (alive, gone, later):
+        studio_module.history.add("shot", str(path))
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1)
+    pending = Queue()
+    monkeypatch.setattr(studio, "_hist_missing_worker",
+                        lambda rows, seq: pending.put((rows, seq)))
+
+    studio.sw_hist_missing.set(True)
+    studio.var_hist.set("first")
+    studio._do_history_search()
+    rows, seq = pending.get(timeout=5)
+    assert {row[1] for row in rows} == {str(alive), str(gone)}
+
+    studio.sw_hist_missing.set(missing_only)
+    studio.var_hist.set("later" if missing_only else "alive")
+    studio._do_history_search()
+    expected = [str(later if missing_only else alive)]
+    assert studio._hist_paths == expected
+
+    studio._handle(("hist_missing_rows", (seq, [row for row in rows if row[1] == str(gone)])))
+    assert studio._hist_paths == expected
+    root.update()
+
+
 def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, tmp_path):
     """缺 tesseract 时不能只说「[WinError 2] 找不到指定的文件」，要点名缺什么。"""
     from PIL import Image

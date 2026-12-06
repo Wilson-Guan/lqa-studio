@@ -3063,6 +3063,8 @@ class Studio:
         flt = self._hist_filters()
         if flt is None:
             return
+        seq = getattr(self, "_hist_missing_seq", 0) + 1
+        self._hist_missing_seq = seq
         self._hist_flt = flt
         q, kind, date_from, date_to, order = flt
         rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
@@ -3076,8 +3078,6 @@ class Studio:
             if len(rows) > HIST_MISSING_SYNC:
                 # 上千条逐条查文件：网络盘上能把窗口冻住十几秒。
                 # 超过阈值就挪到后台，算完从队列回来再填。
-                self._hist_missing_seq = getattr(self, "_hist_missing_seq", 0) + 1
-                seq = self._hist_missing_seq
                 self._hist_total = len(rows)
                 self._fill_hist_rows([])
                 self.lb_hist_info.configure(text=t("msg_hist_checking") % len(rows))
