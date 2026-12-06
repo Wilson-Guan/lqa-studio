@@ -24,7 +24,7 @@ import tkinter.font as tkfont
 import numpy as np
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
@@ -91,6 +91,27 @@ def _mask_secret(value):
     if not s:
         return ""
     return s[:4] + "***" if len(s) > 6 else "***"
+
+
+@contextmanager
+def _new_csv_writer(path):
+    """关闭完整 CSV 后才发布，同名文件不覆盖。"""
+    import csv
+
+    folder = os.path.dirname(os.path.abspath(path))
+    staged = tempfile.NamedTemporaryFile(
+        mode="w", dir=folder, prefix=".lqa-csv-", suffix=".tmp",
+        delete=False, newline="", encoding="utf-8-sig",
+    )
+    try:
+        with staged:
+            yield csv.writer(staged)
+        publish_new_file(staged.name, path)
+    finally:
+        try:
+            os.unlink(staged.name)
+        except OSError:
+            pass
 
 
 def build_diagnostics(st, path, lite=False):
@@ -2499,12 +2520,10 @@ class Studio:
             rows = rows[:LANG_EXPORT_CAP]
         path = self._export_path("lang_search")
         try:
-            import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["idx", "key", "zh", "en"])
+            with _new_csv_writer(path) as writer:
+                writer.writerow(["idx", "key", "zh", "en"])
                 for idx, key, zh, en in rows:
-                    w.writerow([idx, key, zh or "", en or ""])
+                    writer.writerow([idx, key, zh or "", en or ""])
             if truncated:
                 self.toast.show(t("msg_export_truncated") % LANG_EXPORT_CAP, "warn")
             else:
@@ -3323,16 +3342,8 @@ class Studio:
         if truncated:
             rows = rows[:HIST_EXPORT_CAP]
         path = self._export_path("history")
-        staged = None
         try:
-            import csv as _csv
-            folder = os.path.dirname(os.path.abspath(path))
-            with tempfile.NamedTemporaryFile(
-                mode="w", dir=folder, prefix=".lqa-history-", suffix=".tmp",
-                delete=False, newline="", encoding="utf-8-sig",
-            ) as handle:
-                staged = handle.name
-                writer = _csv.writer(handle)
+            with _new_csv_writer(path) as writer:
                 # 「文本长度」列写真实长度：正文只导出前 200 字（便于在表格里看），
                 # 没有这列的话，看到 200 字会以为原文就这么长
                 writer.writerow(["类型", "路径", "名称", "大小", "文本", "文本长度", "时间"])
@@ -3340,19 +3351,12 @@ class Studio:
                     body = text or ""
                     writer.writerow([kind, item_path, name, size or 0, body[:200], len(body),
                                      time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
-            publish_new_file(staged, path)
             if truncated:
                 self.toast.show(t("msg_export_truncated") % HIST_EXPORT_CAP, "warn")
             else:
                 self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
-        finally:
-            if staged is not None:
-                try:
-                    os.unlink(staged)
-                except OSError:
-                    pass
 
     def _preview_hist(self):
         path = self._hist_selected_path(quiet=True)

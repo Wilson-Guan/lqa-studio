@@ -5256,9 +5256,12 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
 
 
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
-def test_hist_export_does_not_leave_partial_csv_or_overwrite(
-        studio_app, tmp_path, monkeypatch, problem):
+@pytest.mark.parametrize("scope", ["history", "language"])
+def test_csv_export_does_not_leave_partial_csv_or_overwrite(
+        studio_app, tmp_path, monkeypatch, problem, scope):
     import csv
+    import sqlite3
+    from contextlib import closing
     from types import SimpleNamespace
 
     import lqa_studio as studio_module
@@ -5267,11 +5270,25 @@ def test_hist_export_does_not_leave_partial_csv_or_overwrite(
     output = tmp_path / "out"
     output.mkdir()
     studio.out_root = str(output)
-    destination = output / "history_test.csv"
-    previous = b"previous history export"
+    destination = output / f"{scope}_test.csv"
+    previous = b"previous export"
     monkeypatch.setattr(studio, "_export_path", lambda _prefix: str(destination))
-    for name in ("first.png", "second.png"):
-        assert studio_module.history.add("shot", str(tmp_path / name), "synthetic text")
+    if scope == "history":
+        for name in ("first.png", "second.png"):
+            assert studio_module.history.add("shot", str(tmp_path / name), "synthetic text")
+        export = studio._export_hist_csv
+    else:
+        database = tmp_path / "langpack.sqlite"
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("create table lp (idx text, key text, zh text, en text)")
+            connection.executemany("insert into lp values (?,?,?,?)",
+                                   [("1", "first", "一", "Needle"),
+                                    ("2", "second", "二", "Needle")])
+        studio.st["langpack_db"] = str(database)
+        studio.var_lang.set("Needle")
+        studio._do_lang_search()
+        assert len(studio._lang_rows) == 2
+        export = studio._export_lang_csv
 
     if problem == "write":
         original_writer = csv.writer
@@ -5306,7 +5323,7 @@ def test_hist_export_does_not_leave_partial_csv_or_overwrite(
 
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
-    studio._export_hist_csv()
+    export()
 
     assert len(shown) == 1 and shown[0][1] == "err"
     if problem == "collision":
