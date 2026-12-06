@@ -595,6 +595,56 @@ def test_prune_backs_up_before_deleting(db, tmp_path):
     assert index.prune(0, backup=False) >= 0
 
 
+def test_prune_keeps_history_if_backup_cannot_be_published(db, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    old = _mk(tmp_path, "old.png", age=40 * 86400, text="keep this OCR")
+    real_replace = os.replace
+
+    def reject_backup(source, destination):
+        if os.path.basename(destination).startswith("history.db.bak-"):
+            raise PermissionError("synthetic backup is not writable")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", reject_backup)
+    assert index.prune(30, dry_run=True) == 1
+    with pytest.raises(RuntimeError, match="synthetic backup is not writable"):
+        index.prune(30)
+    assert index.LAST_PRUNE_BACKUP == ""
+    assert not list(tmp_path.glob("history.db.bak-*"))
+    assert not list(tmp_path.glob(".history.db.bak-*"))
+    assert index.search("keep this OCR")[0][1] == old
+    assert os.path.isfile(old)
+    with closing(sqlite3.connect(db)) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+def test_prune_snapshots_committed_wal_with_reader_active(db, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    old = _mk(tmp_path, "old.png", age=40 * 86400)
+    with closing(sqlite3.connect(db)) as reader:
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT path FROM items").fetchall() == [(old,)]
+        recent = _mk(tmp_path, "recent.png", text="committed in WAL")
+        real_connect = sqlite3.connect
+
+        def short_connection(path, *args, **kwargs):
+            kwargs.setdefault("timeout", 0.05)
+            return real_connect(path, *args, **kwargs)
+
+        monkeypatch.setattr(index.sqlite3, "connect", short_connection)
+        assert index.prune(30) == 1
+        assert reader.execute("SELECT path FROM items").fetchall() == [(old,)]
+        with closing(real_connect(index.LAST_PRUNE_BACKUP)) as backup:
+            assert backup.execute("SELECT path FROM items ORDER BY id").fetchall() == [(old,), (recent,)]
+            assert backup.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert [entry[1] for entry in index.search("")] == [recent]
+    assert os.path.isfile(old)
+
+
 def test_trim_backups_keeps_newest(tmp_path, monkeypatch):
     """备份只留最近几份：不然每次清理都攒一份，库本身没多大、备份反占盘。"""
     import os

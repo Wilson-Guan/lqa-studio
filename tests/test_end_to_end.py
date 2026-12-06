@@ -1099,3 +1099,25 @@ def test_cli_prune_reports_size_before_and_after(tmp_path):
     assert out.returncode == 0
     assert "将删除" in out.stdout
     assert "历史库：" not in out.stdout, "dry-run 不该说腾出了空间"
+
+
+def test_cli_prune_reports_failed_backup_without_claiming_success(monkeypatch, capsys):
+    import sys
+
+    import i18n
+    import lqa_studio as studio
+
+    def fail_backup(*args, **kwargs):
+        raise studio.history.PruneBackupError("synthetic backup failure")
+
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--prune-history", "30"])
+    monkeypatch.setattr(i18n, "_LANG", "zh")
+    monkeypatch.setattr(studio, "load_settings", lambda: {"ui_lang": "en"})
+    monkeypatch.setattr(studio.history, "prune", fail_backup)
+    with pytest.raises(SystemExit) as exit_status:
+        studio.main()
+    assert exit_status.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "no entries were removed" in output.err
+    assert "synthetic backup failure" in output.err

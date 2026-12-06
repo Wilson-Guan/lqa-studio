@@ -7451,7 +7451,12 @@ def main():
             size_before = os.path.getsize(history.DB_PATH)
         except Exception:
             size_before = 0
-        n = history.prune(days, dry_run=dry, kind=kind or None, missing=with_missing)
+        try:
+            n = history.prune(days, dry_run=dry, kind=kind or None, missing=with_missing)
+        except history.PruneBackupError as error:
+            set_lang(_st.get("ui_lang", "zh"))
+            _cli_print_err(t("msg_prune_backup_failed") % error)
+            raise SystemExit(1)
         try:
             size_after = os.path.getsize(history.DB_PATH)
         except Exception:

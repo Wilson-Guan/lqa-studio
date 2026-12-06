@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """产物历史索引：SQLite 记录截图/录音/录屏元数据，支持搜索回溯。"""
 import os
-import shutil
 import sqlite3
+import tempfile
 import time
+from contextlib import closing
+from datetime import datetime
 
 from utils import HERE, like_literal
 
@@ -332,6 +334,10 @@ LAST_PRUNE_BACKUP = ""
 BACKUP_KEEP = 3          # 只留最近几份 history.db.bak-*，否则备份本身也会把盘塞满
 
 
+class PruneBackupError(RuntimeError):
+    """清理前的历史库备份未能保存。"""
+
+
 def trim_backups(keep=BACKUP_KEEP):
     """只留最近 keep 份 `history.db.bak-*`，删掉更早的。返回删掉的文件名列表。
 
@@ -371,6 +377,26 @@ def last_backup():
         return "", 0.0
 
 
+def _snapshot_before_prune():
+    folder, name = os.path.split(os.path.abspath(DB_PATH))
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    with tempfile.NamedTemporaryFile(dir=folder, prefix=f".{name}.bak-{stamp}-",
+                                     suffix=".tmp", delete=False) as temporary:
+        staged = temporary.name
+    backup = os.path.join(folder, os.path.basename(staged).removeprefix(".").removesuffix(".tmp"))
+    try:
+        with (closing(sqlite3.connect(DB_PATH)) as source,
+              closing(sqlite3.connect(staged)) as target):
+            source.backup(target)
+        os.replace(staged, backup)
+        return backup
+    finally:
+        try:
+            os.unlink(staged)
+        except FileNotFoundError:
+            pass
+
+
 def prune(days, dry_run=False, backup=True, kind=None, missing=False):
     """删掉登记时间早于 days 天的索引记录（只删索引，不动文件）。返回会删/已删的条数。
 
@@ -393,6 +419,8 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
         where = " AND ".join(conds)
         con = sqlite3.connect(DB_PATH)
         try:
+            if not dry_run:
+                con.execute("BEGIN IMMEDIATE")
             n = con.execute("SELECT COUNT(*) FROM items WHERE " + where,
                             args).fetchone()[0]
             gone = []
@@ -404,19 +432,11 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
             total = n + len(gone)
             if not dry_run and total:
                 if backup:
-                    # 先把 WAL 落进主库，否则只复制主文件会漏掉最近的写入
                     try:
-                        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                        con.commit()
-                    except Exception:
-                        pass
-                    bak = "%s.bak-%s" % (DB_PATH, time.strftime("%Y%m%d_%H%M%S"))
-                    try:
-                        shutil.copyfile(DB_PATH, bak)
-                        LAST_PRUNE_BACKUP = bak
-                        trim_backups()
-                    except Exception:
-                        pass
+                        LAST_PRUNE_BACKUP = _snapshot_before_prune()
+                    except (OSError, sqlite3.Error) as error:
+                        raise PruneBackupError(str(error)) from error
+                    trim_backups()
                 con.execute("DELETE FROM items WHERE " + where, args)
                 if gone:
                     con.executemany("DELETE FROM items WHERE id=?", [(entry_id,) for entry_id in gone])
@@ -424,6 +444,8 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
         finally:
             con.close()
         return int(total)
+    except PruneBackupError:
+        raise
     except Exception:
         return 0
 
