@@ -1502,6 +1502,16 @@ class Studio:
 
         c2 = Card(p, t("card_result"), padding=12, header_gap=8, prominent=True)
         c2.pack(fill="both", expand=True, pady=10)
+        # 进度贴着结果标题显示；底部两排留给正文操作。
+        prow = tk.Frame(c2.header, bg=T.surface)
+        prow.pack(side="right")
+        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption), bd=0, padx=0, pady=0).pack(side="left")
+        self.prog_t = Progress(prow, width=132, height=8)
+        self.prog_t.pack(side="left", padx=round(8 * T.scale))
+        self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.text,
+                                  font=(T.f_num, T.fs_label), bd=0, padx=2, pady=0)
+        self.lb_prog_t.pack(side="left")
         # 底部两行按钮先钉住，文本框最后吃剩余高度：反过来 Text 默认请求
         # 24 行，最小窗口里整行操作按钮会被顶到卡片外（复制/导出/播放全都
         # 点不到，实测 1000x700 下整行不可见）
@@ -1531,16 +1541,6 @@ class Studio:
         Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
                width=96, height=32).pack(side="right", padx=(0, 8))
 
-        # 进度借用结果操作行左侧的空间，保存路径仍有独立整行。
-        prow = tk.Frame(foot, bg=T.surface)
-        prow.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_caption)).pack(side="left")
-        self.prog_t = Progress(prow, width=108)
-        self.prog_t.pack(side="left", padx=8)
-        self.lb_prog_t = tk.Label(prow, text="", bg=T.surface, fg=T.dim,
-                                    font=(T.f_num, T.fs_caption))
-        self.lb_prog_t.pack(side="left")
         self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_txt_saved.pack(side="bottom", fill="x", pady=(6, 0))
