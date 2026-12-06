@@ -660,6 +660,36 @@ def test_cli_print_survives_windowed_stdout():
         _sys.stdout = real
 
 
+@pytest.mark.parametrize("corrupt", [False, True], ids=["missing-table", "not-database"])
+def test_quote_check_reports_unreadable_language_database(tmp_path, corrupt):
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    db = tmp_path / "语言库 # 100%.db"
+    if corrupt:
+        db.write_bytes(b"not a SQLite database")
+    else:
+        connection = sqlite3.connect(db)
+        try:
+            connection.execute("create table unrelated (entry text)")
+        finally:
+            connection.close()
+    original = db.read_bytes()
+    destination = tmp_path / "report.csv"
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    result = subprocess.run(
+        [sys.executable, os.path.join(root, "语录体检.py"), str(tmp_path / "absent.wav"),
+         "--prefix", "qa_", "--db", str(db), "--out", str(destination), "--dry-run", "--json"],
+        cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=60, env=env)
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "无法读取语言包数据库" in result.stderr and db.name in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not destination.exists()
+    assert db.read_bytes() == original
+
+
 @pytest.mark.needs_ffmpeg
 def test_quote_check_rejects_out_of_range_min_score(tmp_path):
     """`--min-score` 越界要直接说清楚，不要带着荒谬阈值跑完几分钟。"""

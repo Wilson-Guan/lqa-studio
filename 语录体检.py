@@ -26,6 +26,7 @@ import difflib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import wave
@@ -272,7 +273,11 @@ def main():
         print("找不到语言包数据库：请用 --db 指定（或先在 LQA Studio 设置里选好）")
         return 2
 
-    quotes = load_quotes(args.prefix, db)
+    try:
+        quotes = load_quotes(args.prefix, db)
+    except sqlite3.Error as exc:
+        print("无法读取语言包数据库 %s：%s" % (db, exc), file=sys.stderr)
+        return 2
     if not quotes:
         # 前缀错了就别再花几分钟加载模型转写：一条候选都没有，结果必然全空
         print("前缀 %r 在 %s 里没有匹配到台词，检查前缀是否正确" % (args.prefix, db))
