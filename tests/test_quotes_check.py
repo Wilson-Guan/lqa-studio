@@ -101,6 +101,66 @@ def test_write_csv_falls_back_when_target_is_locked(tmp_path):
     assert "2" in free.read_text(encoding="utf-8-sig")
 
 
+def test_write_csv_leaves_existing_reports_untouched(tmp_path):
+    import csv
+    from pathlib import Path
+
+    mod = _load()
+    requested = tmp_path / "report.csv"
+    occupied = tmp_path / "report_2.csv"
+    requested.write_bytes(b"old report")
+    occupied.write_bytes(b"another old report")
+
+    actual = Path(mod.write_csv(str(requested), ["quote"], [{"quote": "Synthetic line"}]))
+
+    assert actual == tmp_path / "report_3.csv"
+    assert requested.read_bytes() == b"old report"
+    assert occupied.read_bytes() == b"another old report"
+    with actual.open(encoding="utf-8-sig", newline="") as handle:
+        assert list(csv.DictReader(handle)) == [{"quote": "Synthetic line"}]
+
+
+def test_quote_cli_does_not_overwrite_any_report(tmp_path, monkeypatch):
+    import csv
+    import json
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    mod = _load()
+    primary = tmp_path / "report.CSV"
+    separate_items = tmp_path / "report_2_条目.csv"
+    separate_summary = tmp_path / "report_2_summary.json"
+    originals = {primary: b"old CSV", separate_items: b"old items",
+                 separate_summary: b'{"old": true}'}
+    for path, content in originals.items():
+        path.write_bytes(content)
+
+    def model(*args, **kwargs):
+        return SimpleNamespace(transcribe=lambda *args, **kwargs: (
+            [SimpleNamespace(text="Synthetic line")], None))
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=model))
+    monkeypatch.setattr(mod, "resolve_db", lambda _explicit: "synthetic.db")
+    monkeypatch.setattr(mod, "load_quotes", lambda *_args: [("qa_01", "合成台词", "Synthetic line")])
+    monkeypatch.setattr(mod, "load_audio", lambda _path: mod.np.ones(mod.SR, dtype="float32"))
+    monkeypatch.setattr(mod, "segment", lambda *_args, **_kwargs: [(0.0, 1.0)])
+    monkeypatch.setattr(sys, "argv", ["语录体检.py", str(tmp_path / "sample.wav"),
+                                      "--prefix", "qa_", "--out", str(primary), "--json"])
+
+    assert mod.main() == 0
+    assert {path: path.read_bytes() for path in originals} == originals
+    summary = json.loads((tmp_path / "report_2_summary_2.json").read_text(encoding="utf-8"))
+    segments = Path(summary["reports"]["segments"])
+    items = Path(summary["reports"]["items"])
+    assert segments == tmp_path / "report_2.CSV"
+    assert items == tmp_path / "report_2_条目_2.csv"
+    for report in (segments, items):
+        with report.open(encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        assert len(rows) == 1 and rows[0]["asr"] == "Synthetic line"
+
+
 def test_verdict_threshold_is_adjustable():
     """「一致」的阈值可按项目调：默认 0.55，调高后同样的分数会降级。"""
     mod = _load()

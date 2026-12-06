@@ -30,6 +30,7 @@ import sqlite3
 import subprocess
 import sys
 import wave
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -177,24 +178,30 @@ def merge_segments(rows, best_match, max_merge=3):
     return items
 
 
-def write_csv(path, fieldnames, rows):
-    """写 CSV；目标被占用（Excel 正开着）就换个带序号的名字，返回真正写入的路径。
-
-    报告是在几分钟的转写之后才写的：因为「结果.csv 正被 Excel 打开」而整体失败，
-    等于把这一轮白跑掉。写入前先试原名，失败退到 `结果_2.csv`、`结果_3.csv` …
-    """
+@contextmanager
+def _new_report(path, *, encoding, newline=None):
+    """独占创建报告，同名或无法打开时尝试带序号的文件。"""
     base, ext = os.path.splitext(path)
-    for i in range(1, 20):
-        target = path if i == 1 else "%s_%d%s" % (base, i, ext)
+    for sequence in range(1, 20):
+        target = path if sequence == 1 else f"{base}_{sequence}{ext}"
         try:
-            with open(target, "w", newline="", encoding="utf-8-sig") as fh:
-                w = csv.DictWriter(fh, fieldnames=fieldnames)
-                w.writeheader()
-                w.writerows(rows)
-            return target
-        except OSError:
+            handle = open(target, "x", newline=newline, encoding=encoding)
+        except (FileExistsError, IsADirectoryError, PermissionError):
+            if sequence == 19:
+                raise
             continue
-    raise OSError("报告写不进去（同名文件都被占用）：%s" % path)
+        with handle:
+            yield target, handle
+        return
+
+
+def write_csv(path, fieldnames, rows):
+    """写 CSV，不覆盖已有报告，返回实际写入的路径。"""
+    with _new_report(path, encoding="utf-8-sig", newline="") as (target, handle):
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    return target
 
 
 def load_quotes(prefix, db=None):
@@ -357,12 +364,10 @@ def main():
     if os.path.abspath(out_path) != os.path.abspath(args.out or
                                                    (os.path.splitext(args.wav)[0] + "_体检.csv")):
         print("录音所在目录不可写，报告改写到：%s" % out_path)
-    asked = out_path
     out_path = write_csv(out_path, ["seg", "start", "end", "asr", "best_score",
                                     "best_idx", "best_en", "alt1", "alt2", "verdict"], rows)
-    if out_path != asked:
-        print("同名报告被占用（可能在 Excel 里开着），改写为：%s" % out_path)
-    item_path = write_csv(out_path.replace(".csv", "_条目.csv"),
+    report_stem = os.path.splitext(out_path)[0]
+    item_path = write_csv(report_stem + "_条目.csv",
                           ["start", "end", "k", "idx", "score", "asr"], items)
     print("条目级报告：%s" % item_path)
     hit = {r["best_idx"] for r in rows if r["verdict"] == "一致"}
@@ -389,9 +394,8 @@ def main():
             "reports": {"segments": os.path.abspath(out_path),
                         "items": os.path.abspath(item_path)},
         }
-        summary_path = os.path.splitext(out_path)[0] + "_summary.json"
-        with open(summary_path, "w", encoding="utf-8") as fh:
-            json.dump(summary, fh, ensure_ascii=False, indent=2)
+        with _new_report(report_stem + "_summary.json", encoding="utf-8") as (summary_path, handle):
+            json.dump(summary, handle, ensure_ascii=False, indent=2)
         print("汇总 JSON：%s" % summary_path)
     return 0
 

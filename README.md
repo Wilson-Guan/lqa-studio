@@ -50,6 +50,8 @@ python lqa_studio.py
 - `--diag [zip路径]` —— 无界面生成诊断包（自检 + 脱敏设置 + 日志尾部 + 历史摘要）；界面起不来时用它，不给路径就落在系统临时目录并打印完整路径。包里的 `selfcheck.json` 是机器可读版（每项带 ok/warn/missing），`meta.txt` 末尾有 missing/warnings 计数，另有历史库大小与上一次写入失败原因（`db_size` / `db_last_error`）、最近失败的功能步骤（`last_failures` / `last_failure`，明细在包内 `logs/failures.log`）、语言包文件名与条目数（`langpack_name` / `langpack_rows`）
 - `--smoke-shot` / `--smoke-win-shot` / `--smoke-video` —— 自检用：跑一次对应动作并打印结果后退出
 
+独立的 `语录体检.py` 遇到已有的分段 CSV、条目 CSV 或 JSON 汇总时会加序号另存，不覆盖旧报告；汇总记录本次实际生成的两个 CSV 路径。
+
 ## 快捷键
 
 | 键 | 作用 |
