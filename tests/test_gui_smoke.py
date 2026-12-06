@@ -3971,6 +3971,43 @@ def test_clean_missing_rolls_back_and_reports_write_failure(
     root.update()
 
 
+@pytest.mark.parametrize("missing_only", [False, True], ids=["all-missing", "current-batch"])
+def test_clean_missing_only_removes_records_in_confirmation(
+        studio_app, tmp_path, monkeypatch, missing_only):
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    confirmed = tmp_path / "confirmed.png"
+    reindexed = tmp_path / "reindexed.png"
+    available = tmp_path / "available.png"
+    added = tmp_path / "added.png"
+    available.write_bytes(b"synthetic screenshot")
+    for path in (confirmed, reindexed, available):
+        assert studio_module.history.add("shot", str(path))
+    studio.sw_hist_missing.set(missing_only)
+    studio._do_history_search()
+
+    def confirm(_title, _message):
+        available.unlink()
+        assert studio_module.history.add("shot", str(reindexed), "new record")
+        assert studio_module.history.add("shot", str(added))
+        return True
+
+    ask = Mock(side_effect=confirm)
+    monkeypatch.setattr(studio_module.messagebox, "askyesno", ask)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._clean_missing()
+
+    remaining = {row[1]: row[4] for row in studio_module.history.search("")}
+    assert remaining == {str(reindexed): "new record", str(available): "", str(added): ""}
+    confirm_key = "msg_clean_confirm_filtered" if missing_only else "msg_clean_confirm"
+    done_key = "msg_clean_done_filtered" if missing_only else "msg_clean_done"
+    ask.assert_called_once_with(studio_module.APP_NAME, studio_module.t(confirm_key) % 2)
+    assert shown == [(studio_module.t(done_key) % 1, "ok")]
+    root.update()
+
+
 def test_clean_missing_reports_when_file_restored_during_confirmation(
         studio_app, tmp_path, monkeypatch):
     import lqa_studio as studio_module

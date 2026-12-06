@@ -2932,7 +2932,12 @@ class Studio:
                 return
             subset = [row[1] for row in rows]
         # 清理前先说清楚范围与条数：只删索引、不动文件，但用户有权先知道会删几条
-        pending = history.count_missing(subset)
+        try:
+            confirmed = history.missing_entries(subset)
+        except Exception as exc:
+            self.toast.show(t("msg_query_fail") % exc, "err")
+            return
+        pending = len(confirmed)
         if not pending:
             self.toast.show(t("msg_clean_none"), "warn")
             return
@@ -2941,7 +2946,7 @@ class Studio:
         if not messagebox.askyesno(APP_NAME, ask):
             return
         try:
-            n = history.delete_missing(subset)
+            n = history.delete_confirmed_missing(confirmed)
         except Exception as exc:
             self.toast.show(t("msg_clean_failed") % exc, "err")
             return

@@ -337,15 +337,22 @@ def today_count():
                                 (t0,)).fetchone()[0], 0)
 
 
+def missing_entries(paths=None):
+    """取已确认失效的索引 ID 和路径；只读，不扩展指定范围。"""
+    scope = set(paths) if paths is not None else None
+    if scope == set() or is_path_confirmed_missing(DB_PATH):
+        return []
+    with closing(open_existing_sqlite(DB_PATH)) as connection:
+        rows = connection.execute("SELECT id, path FROM items").fetchall()
+    return [(entry_id, path) for entry_id, path in rows
+            if (scope is None or path in scope) and is_path_confirmed_missing(path)]
+
+
 def count_missing(paths=None):
     """有多少条记录指向的文件已不存在（paths 给了就只数这些）。"""
     try:
-        if paths is None:
-            with closing(open_existing_sqlite(DB_PATH)) as con:
-                rows = con.execute("SELECT path FROM items").fetchall()
-            paths = [p for (p,) in rows]
-        return sum(1 for path in paths if is_path_confirmed_missing(path))
-    except Exception:
+        return len(missing_entries(paths))
+    except (OSError, sqlite3.Error):
         return 0
 
 
@@ -481,17 +488,16 @@ def delete_missing(paths=None):
     paths 给了就只检查/删除这些路径（历史页「只看失效」+ 当前筛选下的清理，
     不动筛选外的条目）；不给就是全库清理。
     """
-    if is_path_confirmed_missing(DB_PATH):
+    return delete_confirmed_missing(missing_entries(paths))
+
+
+def delete_confirmed_missing(entries):
+    """仅清理确认过且仍失效的行；同路径重新登记的行不在范围内。"""
+    gone = [entry for entry in entries if is_path_confirmed_missing(entry[1])]
+    if not gone or is_path_confirmed_missing(DB_PATH):
         return 0
     with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection, connection:
-        if paths is None:
-            rows = connection.execute("SELECT id, path FROM items").fetchall()
-            gone = [(entry_id,) for entry_id, path in rows if is_path_confirmed_missing(path)]
-            sql = "DELETE FROM items WHERE id=?"
-        else:
-            gone = [(path,) for path in dict.fromkeys(paths) if is_path_confirmed_missing(path)]
-            sql = "DELETE FROM items WHERE path=?"
-        return connection.executemany(sql, gone).rowcount if gone else 0
+        return connection.executemany("DELETE FROM items WHERE id=? AND path=?", gone).rowcount
 
 
 def delete_by_path(path):
