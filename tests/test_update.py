@@ -128,3 +128,68 @@ def test_clean_update_leftovers_removes_zip_and_old_tmp(tmp_path):
     assert not (app / "_update_tmp").exists()
     # 没什么可清的时候也不能报错
     assert utils.clean_update_leftovers(str(app)) == []
+
+
+@pytest.mark.parametrize("entry", ["lang-search", "self-check", "duplicate", "startup"])
+def test_only_primary_startup_cleans_update_leftovers(tmp_path, monkeypatch, entry):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio
+
+    package = tmp_path / "_update.zip"
+    package.write_bytes(b"synthetic update")
+    extracted = tmp_path / "_update_tmp"
+    extracted.mkdir()
+    previous = 1_000_000
+    os.utime(extracted, (previous, previous))
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.execute("insert into lp values ('01', 'continue', '继续', 'Continue')")
+    options = {
+        "lang-search": ["--lang-search", "Continue", "--count", "--db", str(db)],
+        "self-check": ["--self-check"],
+        "duplicate": [],
+        "startup": [],
+    }
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", *options[entry]])
+    monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "load_settings", lambda: {})
+    monkeypatch.setattr(studio, "self_check_report", lambda _settings: ["synthetic check"])
+    monkeypatch.setattr(studio, "set_lang", lambda _language: None)
+    monkeypatch.setattr(studio, "activate_window", lambda _name: True)
+
+    def claim(_name):
+        assert entry in ("duplicate", "startup")
+        if entry == "startup":
+            assert package.is_file()
+            assert extracted.is_dir()
+        return entry == "startup"
+
+    class ReadyToBuildGui(Exception):
+        pass
+
+    def build_gui():
+        assert entry == "startup"
+        raise ReadyToBuildGui
+
+    monkeypatch.setattr(studio, "claim_single_instance", claim)
+    monkeypatch.setattr(studio.tk, "Tk", build_gui)
+
+    if entry == "lang-search":
+        with pytest.raises(SystemExit) as exit_status:
+            studio.main()
+        assert exit_status.value.code == 0
+    elif entry == "startup":
+        with pytest.raises(ReadyToBuildGui):
+            studio.main()
+    else:
+        studio.main()
+
+    if entry == "startup":
+        assert not package.exists()
+        assert not extracted.exists()
+    else:
+        assert package.read_bytes() == b"synthetic update"
+        assert extracted.is_dir()

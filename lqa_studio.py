@@ -7328,11 +7328,6 @@ def main():
         return
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     _st = load_settings()
-    # 自更新留下的整包/解压目录：正常路径会自己删，失败路径不会，攒着白占几百 MB
-    try:
-        clean_update_leftovers(HERE)
-    except Exception:
-        pass
     if "--self-check" in sys.argv or "--print-check" in sys.argv:
         # 无界面自检：同事机器上「把这几行发我」比截图快
         if "--json" in sys.argv:
@@ -7514,6 +7509,11 @@ def main():
             # 脚本/自动化带的叫不要在无人盯的模态框上卡住
             message_box(APP_NAME, t("msg_already_running"))
         return
+    # 自更新留下的整包/解压目录：正常路径会自己删，失败路径不会，攒着白占几百 MB
+    try:
+        clean_update_leftovers(HERE)
+    except Exception:
+        pass
     _theme = _st.get("theme", "dark")
     T.apply(_theme)
     root = tk.Tk()
