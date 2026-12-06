@@ -266,7 +266,8 @@ def _read(fn, default, attempts=3):
 
 
 def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
-           offset=0):
+           offset=0, *, readonly=False):
+    """查询历史；只读调用不创建或修复数据库，读取错误向调用方报告。"""
     # 关键词里的 % 和 _ 要当字面字符（LQA 文案里 %s、player_name 很常见）
     like = like_literal(query)
     conds = ["(name LIKE ? ESCAPE '!' OR text LIKE ? ESCAPE '!')"]
@@ -286,6 +287,11 @@ def search(query, limit=100, kind=None, date_from=None, date_to=None, order="cre
            + " AND ".join(conds)
            + " ORDER BY %s DESC, id DESC LIMIT ? OFFSET ?" % order_sql)
     args.extend([max(int(limit or 0), 0), max(int(offset or 0), 0)])
+    if readonly:
+        if is_path_confirmed_missing(DB_PATH):
+            return []
+        with closing(open_existing_sqlite(DB_PATH)) as connection:
+            return connection.execute(sql, args).fetchall()
     return _read(lambda con: con.execute(sql, args).fetchall(), [])
 
 

@@ -3241,7 +3241,12 @@ class Studio:
             return
         q, kind, date_from, date_to, order = flt
         # 导出跟随当前筛选：以前固定导出全库，筛完再导出会得到一堆无关行
-        rows = history.search(q, HIST_EXPORT_CAP + 1, kind, date_from, date_to, order)
+        try:
+            rows = history.search(q, HIST_EXPORT_CAP + 1, kind, date_from, date_to, order,
+                                  readonly=True)
+        except Exception as exc:
+            self.toast.show(t("msg_query_fail") % exc, "err")
+            return
         if not rows:
             self.toast.show(tr("没有历史记录"), "warn")
             return

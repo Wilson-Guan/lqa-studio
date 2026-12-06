@@ -5121,6 +5121,36 @@ def test_hist_export_truncation_uses_results_snapshot(studio_app, tmp_path, monk
     root.update()
 
 
+@pytest.mark.parametrize("state", ["missing", "corrupt"])
+def test_hist_export_never_creates_or_recovers_database(
+        studio_app, tmp_path, monkeypatch, state):
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    database = tmp_path / "export-history.db"
+    original = b"synthetic corrupt history" if state == "corrupt" else None
+    if original is not None:
+        database.write_bytes(original)
+    monkeypatch.setattr(studio_module.history, "DB_PATH", str(database))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._export_hist_csv()
+
+    assert (database.read_bytes() if database.exists() else None) == original
+    assert not list(tmp_path.glob("export-history.db.bad-*"))
+    assert not list(output.glob("history_*.csv"))
+    assert len(shown) == 1
+    if state == "missing":
+        assert shown[0] == (studio_module.tr("没有历史记录"), "warn")
+    else:
+        assert shown[0][1] == "err"
+        assert shown[0][0].startswith(studio_module.t("msg_query_fail").split("%s")[0])
+    root.update()
+
+
 def test_hist_menu_can_copy_file_name(studio_app, monkeypatch, tmp_path):
     """右键菜单要有「复制文件名」：报 bug 时常常只要名字，不用整条路径。"""
     import lqa_studio as L
