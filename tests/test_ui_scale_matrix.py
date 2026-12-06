@@ -1,4 +1,3 @@
-import tkinter as tk
 from tkinter import font as tkfont
 
 import pytest
@@ -62,15 +61,12 @@ def assert_scroll_reachable(studio, root, page, label):
     ids=("full-250", "capped-168"),
 )
 def test_app_scale_min_window(monkeypatch, tmp_path, request, lang, edition, palette,
-                              display, expected_scale):
+                              display, expected_scale, make_tk_root):
     import i18n
     import lqa_studio as app
     import utils
 
-    try:
-        root = tk.Tk()
-    except tk.TclError as error:
-        pytest.skip(f"Tk display unavailable: {error}")
+    root = make_tk_root()
 
     saved_lang, saved_dark = i18n.get_lang(), T.bg == DARK["bg"]
     saved_scale = T.scale

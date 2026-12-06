@@ -9,6 +9,7 @@ r"""测试隔离：绝不让用例写进仓库里的真实状态文件。
 import importlib
 import shutil
 import subprocess
+import warnings
 
 import pytest
 
@@ -19,6 +20,27 @@ def _have_tool(cmd):
                               timeout=10).returncode == 0
     except Exception:
         return False
+
+
+@pytest.fixture
+def make_tk_root():
+    """Only skip when Tk reports an unavailable display, not a broken runtime."""
+    import tkinter as tk
+
+    def create():
+        try:
+            return tk.Tk()
+        except tk.TclError as error:
+            reason = str(error).casefold()
+            if reason.startswith(("no display name", "couldn't connect to display")):
+                pytest.skip(f"Tk display unavailable: {error}")
+            if reason != 'invalid command name "tcl_findlibrary"':
+                raise
+            warnings.warn(f"Tk initialization: {error}; retrying once", RuntimeWarning,
+                          stacklevel=2)
+        return tk.Tk()
+
+    return create
 
 
 def pytest_configure(config):

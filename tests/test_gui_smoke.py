@@ -19,11 +19,8 @@ PAGES = ("shot", "audio", "screen", "text", "lang", "history", "settings", "abou
 
 
 @pytest.fixture()
-def studio_root(monkeypatch):
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+def studio_root(monkeypatch, make_tk_root):
+    root = make_tk_root()
     root.withdraw()
 
     import lqa_studio as L
@@ -59,6 +56,39 @@ def studio_app(studio_root, monkeypatch):
     studio = lqa_studio.Studio(studio_root)
     studio_root.update()
     return studio, studio_root
+
+
+@pytest.mark.parametrize("message,display_unavailable,attempts", [
+    ("no display name and no $DISPLAY environment variable", True, 1),
+    ("couldn't connect to display \":99\"", True, 1),
+    ('invalid command name "tcl_findLibrary"', False, 2),
+    ("Can't find a usable init.tcl", False, 1),
+])
+def test_studio_root_only_skips_unavailable_display(
+        monkeypatch, request, message, display_unavailable, attempts):
+    factory = Mock(side_effect=tk.TclError(message))
+    monkeypatch.setattr(tk, "Tk", factory)
+
+    with pytest.raises((tk.TclError, pytest.skip.Exception)) as failure:
+        request.getfixturevalue("studio_root")
+
+    expected = pytest.skip.Exception if display_unavailable else tk.TclError
+    assert isinstance(failure.value, expected)
+    assert message in str(failure.value)
+    assert factory.call_count == attempts
+
+
+def test_studio_root_retries_transient_tcl_initialization_once(monkeypatch, request):
+    root = Mock()
+    factory = Mock(side_effect=[tk.TclError('invalid command name "tcl_findLibrary"'), root])
+    monkeypatch.setattr(tk, "Tk", factory)
+
+    with pytest.warns(RuntimeWarning, match="retrying once"):
+        try:
+            assert request.getfixturevalue("studio_root") is root
+        except pytest.skip.Exception as error:
+            pytest.fail(f"Transient initialization was incorrectly skipped: {error}")
+    assert factory.call_count == 2
 
 
 def _open_settings(root, tmp_path, **settings):
