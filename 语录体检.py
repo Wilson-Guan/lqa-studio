@@ -255,7 +255,7 @@ def main():
                     help="一条语录最多拼接几段（长句被切成 4 段以上时调大，默认 3）")
     ap.add_argument("--json", action="store_true",
                     help="额外输出机器可读的汇总（报告旁 <名>_summary.json；"
-                         "配合 --dry-run 时直接打到 stdout）")
+                         "配合 --dry-run 时 stdout 只输出 JSON，提示发往 stderr）")
     try:
         from utils import APP_VER as _ver
     except Exception:
@@ -263,14 +263,16 @@ def main():
     ap.add_argument("--version", action="version",
                     version="LQA Studio quote-check v%s" % _ver)
     args = ap.parse_args()
+    preview_messages = sys.stderr if args.dry_run and args.json else sys.stdout
 
     if not 0.3 <= args.min_score <= 1.0:
-        print("--min-score 需要在 0.3 到 1.0 之间（默认 0.55）")
+        print("--min-score 需要在 0.3 到 1.0 之间（默认 0.55）", file=preview_messages)
         return 2
 
     db = resolve_db(args.db)
     if not db:
-        print("找不到语言包数据库：请用 --db 指定（或先在 LQA Studio 设置里选好）")
+        print("找不到语言包数据库：请用 --db 指定（或先在 LQA Studio 设置里选好）",
+              file=preview_messages)
         return 2
 
     try:
@@ -280,16 +282,18 @@ def main():
         return 2
     if not quotes:
         # 前缀错了就别再花几分钟加载模型转写：一条候选都没有，结果必然全空
-        print("前缀 %r 在 %s 里没有匹配到台词，检查前缀是否正确" % (args.prefix, db))
+        print("前缀 %r 在 %s 里没有匹配到台词，检查前缀是否正确" % (args.prefix, db),
+              file=preview_messages)
         return 2
 
     audio = load_audio(args.wav)
     segs = segment(audio, min_gap=args.min_gap)
     print("音频 %.1fs，切出 %d 段；候选台词 %d 条（%s）；判定阈值 %.2f、最多拼 %d 段" %
           (len(audio) / SR, len(segs), len(quotes), args.prefix,
-           args.min_score, args.max_merge))
+           args.min_score, args.max_merge), file=preview_messages)
     if not segs:
-        print("没切出任何语音段：确认录音不是全程静音（或调大 --min-gap 之前的阈值）")
+        print("没切出任何语音段：确认录音不是全程静音（或调大 --min-gap 之前的阈值）",
+              file=preview_messages)
         return 2
 
     if args.dry_run:

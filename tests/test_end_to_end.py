@@ -307,7 +307,8 @@ def test_quote_check_dry_run_needs_no_model(tmp_path):
                          "--prefix", "19551501", "--db", db, "--dry-run", "--json"],
                         cwd=root, capture_output=True, text=True, timeout=180)
     assert js.returncode == 0, js.stderr[-400:]
-    data = json.loads(js.stdout[js.stdout.index("{"):])
+    data = json.loads(js.stdout)
+    assert "切出" in js.stderr
     assert data["dry_run"] is True
     assert data["min_score"] == 0.55 and data["max_merge"] == 3, "判定条件要写进结果"
     assert data["segments"] and data["candidates"] == 1
@@ -690,20 +691,25 @@ def test_quote_check_reports_unreadable_language_database(tmp_path, corrupt):
     assert db.read_bytes() == original
 
 
-@pytest.mark.needs_ffmpeg
-def test_quote_check_rejects_out_of_range_min_score(tmp_path):
+@pytest.mark.parametrize("output_json", [False, True], ids=["text", "json"])
+def test_quote_check_rejects_out_of_range_min_score(tmp_path, output_json):
     """`--min-score` 越界要直接说清楚，不要带着荒谬阈值跑完几分钟。"""
     import subprocess
     import sys
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-    out = subprocess.run([sys.executable, os.path.join(root, "语录体检.py"), "x.wav",
-                          "--prefix", "1", "--min-score", "2"],
+    command = [sys.executable, os.path.join(root, "语录体检.py"), "x.wav",
+               "--prefix", "1", "--min-score", "2", "--dry-run"]
+    if output_json:
+        command.append("--json")
+    out = subprocess.run(command,
                          cwd=root, capture_output=True, text=True, encoding="utf-8",
                          errors="replace", timeout=120, env=env)
     assert out.returncode == 2
-    assert "0.3" in out.stdout and "1.0" in out.stdout
+    diagnostics = out.stderr if output_json else out.stdout
+    assert "0.3" in diagnostics and "1.0" in diagnostics
+    assert not (out.stdout if output_json else out.stderr)
 
 
 @pytest.mark.needs_ffmpeg
@@ -743,7 +749,7 @@ def test_quote_check_accepts_max_merge_option(tmp_path):
                          cwd=root, capture_output=True, text=True, encoding="utf-8",
                          errors="replace", timeout=180, env=env)
     assert out.returncode == 0, out.stderr[-400:]
-    data = json.loads(out.stdout[out.stdout.index("{"):])
+    data = json.loads(out.stdout)
     assert data["segments"] >= 1
     assert data["max_merge"] == 5 and data["min_score"] == 0.55, "参数要回显在结果里"
 
