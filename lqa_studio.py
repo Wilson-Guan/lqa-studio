@@ -58,7 +58,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
 
 from audio import AudioCapture, DISK_FULL
 from i18n import t, tr, set_lang
-from osutil import IS_MAC
+from osutil import IS_MAC, is_path_confirmed_missing
 import index as history
 
 # 录屏磁盘阈值：开录前低于 MIN 直接拒，低于 WARN 只提醒；录制中跌破 CRIT 自动收尾
@@ -2972,7 +2972,7 @@ class Studio:
         if not path:
             self.lb_hist_sel.configure(text="")
             return
-        mark = "" if os.path.exists(path) else "  " + t("hist_missing")
+        mark = "  " + t("hist_missing") if is_path_confirmed_missing(path) else ""
         preview = ""
         sel = self.lb_hist.curselection()
         if sel:
@@ -3027,7 +3027,7 @@ class Studio:
         for rkind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
             klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(rkind, rkind)
-            gone = "" if os.path.exists(path) else "  " + t("hist_missing")
+            gone = "  " + t("hist_missing") if is_path_confirmed_missing(path) else ""
             self.lb_hist.insert("end", "%s  %s   ·   %s   ·   %s%s" %
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
@@ -3080,7 +3080,7 @@ class Studio:
             # 这类视图本来就是给「清理」用的，不需要翻页
             rows = history.search(q, HIST_MISSING_SCAN, kind, date_from, date_to, order)
             if len(rows) > HIST_MISSING_SYNC:
-                # 上千条逐条 os.path.exists：网络盘上能把窗口冻住十几秒。
+                # 上千条逐条查文件：网络盘上能把窗口冻住十几秒。
                 # 超过阈值就挪到后台，算完从队列回来再填。
                 self._hist_missing_seq = getattr(self, "_hist_missing_seq", 0) + 1
                 seq = self._hist_missing_seq
@@ -3090,14 +3090,14 @@ class Studio:
                 threading.Thread(target=self._hist_missing_worker,
                                  args=(rows, seq), daemon=True).start()
                 return
-            rows = [r for r in rows if not os.path.exists(r[1])]
+            rows = [row for row in rows if is_path_confirmed_missing(row[1])]
             self._hist_total = len(rows)
         self._fill_hist_rows(rows, missing_only=missing_only)
 
     def _hist_missing_worker(self, rows, seq):
         """后台判断哪些条目的文件已经不在，算完交回界面线程。"""
         try:
-            missing = [r for r in rows if not os.path.exists(r[1])]
+            missing = [row for row in rows if is_path_confirmed_missing(row[1])]
         except Exception:
             missing = []
         self.q.put(("hist_missing_rows", (seq, missing)))

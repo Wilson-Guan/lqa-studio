@@ -3417,7 +3417,7 @@ def test_custom_resolution_validated(studio_app, monkeypatch):
     root.update()
 
 
-def test_history_missing_only_filter(studio_app, tmp_path):
+def test_history_missing_only_filter(studio_app, tmp_path, monkeypatch):
     """历史页勾「只看失效」后只列文件已不存在的条目（清理前对照用）。"""
     import os
     import lqa_studio as L
@@ -3430,10 +3430,22 @@ def test_history_missing_only_filter(studio_app, tmp_path):
     L.history.add("shot", str(p1))
     L.history.add("shot", str(p2))
     os.remove(str(p2))
+    denied = str(tmp_path / "denied.png")
+    assert L.history.add("shot", denied)
+    stat = os.stat
+
+    def stat_with_denied_path(path, *args, **kwargs):
+        if path == denied:
+            raise PermissionError("synthetic access denied")
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat_with_denied_path)
 
     studio.sw_hist_missing.set(False)
     studio._do_history_search()
-    assert studio.lb_hist.size() == 2
+    assert studio.lb_hist.size() == 3
+    denied_row = next(label for label in studio.lb_hist.get(0, "end") if "denied.png" in label)
+    assert L.t("hist_missing") not in denied_row
 
     studio.sw_hist_missing.set(True)
     studio._do_history_search()
@@ -3442,7 +3454,7 @@ def test_history_missing_only_filter(studio_app, tmp_path):
     assert studio.btn_hist_more.winfo_manager() == ""
 
     studio._clear_hist_filters()
-    assert studio.lb_hist.size() == 2
+    assert studio.lb_hist.size() == 3
     assert studio.sw_hist_missing.get() is False
     root.update()
 

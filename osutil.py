@@ -45,6 +45,17 @@ def _external_open_blocked():
     return os.environ.get("LQA_STUDIO_NO_OPEN") == "1"
 
 
+def is_path_confirmed_missing(path):
+    """只有明确的文件或目录不存在才算失效；权限和共享盘故障不算。"""
+    try:
+        os.stat(path)
+    except FileNotFoundError as error:
+        return getattr(error, "winerror", None) in (None, 2, 3)
+    except (OSError, ValueError):
+        return False
+    return False
+
+
 def open_path(path):
     """用系统默认程序打开文件/目录。返回是否真的发出去了。
 

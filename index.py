@@ -9,6 +9,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from i18n import t
+from osutil import is_path_confirmed_missing
 from utils import HERE, like_literal, open_existing_sqlite
 
 DB_PATH = os.path.join(HERE, "history.db")
@@ -335,7 +336,7 @@ def count_missing(paths=None):
             rows = con.execute("SELECT path FROM items").fetchall()
             paths = [p for (p,) in rows]
         con.close()
-        return sum(1 for p in paths if not os.path.exists(p))
+        return sum(1 for path in paths if is_path_confirmed_missing(path))
     except Exception:
         return 0
 
@@ -447,7 +448,7 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
                 sel = ("SELECT id, path FROM items WHERE (created >= ? OR created IS NULL)"
                        + (" AND kind=?" if kind else ""))
                 rows = con.execute(sel, args).fetchall()
-                gone = [entry_id for entry_id, path in rows if not os.path.exists(path)]
+                gone = [entry_id for entry_id, path in rows if is_path_confirmed_missing(path)]
             total = n + len(gone)
             if not dry_run and total:
                 if backup:
@@ -477,11 +478,11 @@ def delete_missing(paths=None):
         con = sqlite3.connect(DB_PATH)
         if paths is None:
             rows = con.execute("SELECT id, path FROM items").fetchall()
-            gone = [i for i, p in rows if not os.path.exists(p)]
+            gone = [entry_id for entry_id, path in rows if is_path_confirmed_missing(path)]
             if gone:
                 con.executemany("DELETE FROM items WHERE id=?", [(i,) for i in gone])
         else:
-            gone = [p for p in paths if not os.path.exists(p)]
+            gone = [path for path in paths if is_path_confirmed_missing(path)]
             if gone:
                 con.executemany("DELETE FROM items WHERE path=?", [(p,) for p in gone])
         con.commit()

@@ -491,6 +491,37 @@ def test_count_missing_scoped(db, tmp_path):
     assert index.count_missing([b]) == 0
 
 
+@pytest.mark.parametrize("operation", ["scoped", "all", "prune"])
+def test_missing_cleanup_keeps_entries_that_cannot_be_checked(db, tmp_path, monkeypatch, operation):
+    gone = str(tmp_path / "gone.png")
+    denied = str(tmp_path / "denied.png")
+    offline = str(tmp_path / "offline.png")
+    present = _mk(tmp_path, "present.png")
+    for path in (gone, denied, offline):
+        assert index.add("shot", path)
+    stat = os.stat
+
+    def stat_with_unavailable_paths(path, *args, **kwargs):
+        if path == denied:
+            raise PermissionError("synthetic access denied")
+        if path == offline:
+            unavailable = FileNotFoundError("synthetic network path unavailable")
+            unavailable.winerror = 53
+            raise unavailable
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat_with_unavailable_paths)
+    if operation == "prune":
+        count = index.prune(30, dry_run=True, missing=True)
+        removed = index.prune(30, missing=True)
+    else:
+        scope = [gone, denied, offline] if operation == "scoped" else None
+        count = index.count_missing(scope)
+        removed = index.delete_missing(scope)
+    assert (count, removed) == (1, 1)
+    assert {row[1] for row in index.search("")} == {present, denied, offline}
+
+
 def test_write_retry_treats_readonly_as_transient(db, monkeypatch):
     """Windows 上偶发「attempt to write a readonly database」也要重试。"""
     import sqlite3
