@@ -226,18 +226,23 @@ def test_standalone_clis_report_version_and_config(tmp_path):
     import utils
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    utf8_env = dict(os.environ, PYTHONIOENCODING="utf-8")
     for name in ("批量插图.py", "语录体检.py"):
         out = subprocess.run([sys.executable, os.path.join(root, name), "--version"],
-                             cwd=root, capture_output=True, text=True, timeout=120)
+                             cwd=root, capture_output=True, encoding="utf-8",
+                             timeout=120, env=utf8_env)
         assert out.returncode == 0, out.stderr
         assert utils.APP_VER in out.stdout
 
-    # 非中文控制台（CI 的 cp1252）下打印中文不能崩：--help / --version 都要 0
-    env = dict(os.environ, PYTHONIOENCODING="cp1252")
-    for name, flag in (("批量插图.py", "--help"), ("语录体检.py", "--help")):
-        r = subprocess.run([sys.executable, os.path.join(root, name), flag],
-                           cwd=root, capture_output=True, text=True, timeout=120, env=env)
-        assert r.returncode == 0, (name, r.stderr[-300:])
+    # 非中文控制台（CI 的 cp1252）下打印中文不能崩
+    encoding = "cp1252"
+    env = dict(os.environ, PYTHONIOENCODING=encoding)
+    for name, help_marker in (("批量插图.py", "--skip-existing"), ("语录体检.py", "--max-merge")):
+        result = subprocess.run([sys.executable, os.path.join(root, name), "--help"],
+                                cwd=root, capture_output=True, encoding=encoding,
+                                timeout=120, env=env)
+        assert result.returncode == 0, (name, result.stderr[-300:])
+        assert help_marker in result.stdout, (name, result.stdout)
 
     # 批量插图：没有 token 时明确报「未配置」并以 2 退出（--dry-run 不受影响）
     spec = importlib.util.spec_from_file_location(
