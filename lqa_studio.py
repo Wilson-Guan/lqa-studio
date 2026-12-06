@@ -3054,7 +3054,7 @@ class Studio:
             msg += "  ·  " + t("hist_filtered")
         self.lb_hist_info.configure(text=msg)
         # 还有下一页就露出「加载更多」，翻到底就收起
-        if shown < total:
+        if not missing_only and shown < total:
             if not self.btn_hist_more.winfo_manager():
                 self.btn_hist_more.pack(side="right")
         else:
@@ -3080,7 +3080,7 @@ class Studio:
                 # 上千条逐条查文件：网络盘上能把窗口冻住十几秒。
                 # 超过阈值就挪到后台，算完从队列回来再填。
                 self._hist_total = len(rows)
-                self._fill_hist_rows([])
+                self._fill_hist_rows([], missing_only=True)
                 self.lb_hist_info.configure(text=t("msg_hist_checking") % len(rows))
                 threading.Thread(target=self._hist_missing_worker,
                                  args=(rows, seq), daemon=True).start()
@@ -3113,14 +3113,15 @@ class Studio:
         self._style_hist_rows()
         self._update_hist_empty_state()
         self._hist_info(self._hist_total)
-        if missing_only:
-            self.btn_hist_more.pack_forget()
         try:
             self.lb_hist_sel.configure(text="")
         except Exception:
             pass
 
     def _load_more_hist(self):
+        missing_switch = getattr(self, "sw_hist_missing", None)
+        if missing_switch is not None and missing_switch.get():
+            return
         flt = getattr(self, "_hist_flt", None)
         if not flt:
             return

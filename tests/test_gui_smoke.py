@@ -4737,6 +4737,46 @@ def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path
     root.update()
 
 
+@pytest.mark.parametrize("scan_finished", [False, True], ids=["pending", "finished"])
+def test_history_missing_scan_does_not_run_normal_pagination(
+        studio_app, tmp_path, monkeypatch, scan_finished):
+    from queue import Queue
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    alive = tmp_path / "available.png"
+    gone = tmp_path / "deleted.png"
+    alive.write_bytes(b"x")
+    for path in (gone, alive):
+        studio_module.history.add("shot", str(path))
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1)
+    monkeypatch.setattr(studio_module, "HIST_PAGE", 1)
+    pending = Queue()
+    monkeypatch.setattr(studio, "_hist_missing_worker",
+                        lambda rows, seq: pending.put((rows, seq)))
+
+    studio.sw_hist_missing.set(True)
+    studio._do_history_search()
+    rows, seq = pending.get(timeout=5)
+    expected = []
+    if scan_finished:
+        studio._handle(("hist_missing_rows", (seq, [row for row in rows if row[1] == str(gone)])))
+        expected = [str(gone)]
+    assert studio._hist_paths == expected
+    assert not studio.btn_hist_more.winfo_manager()
+    studio._load_more_hist()
+    assert studio._hist_paths == expected
+
+    studio.sw_hist_missing.set(False)
+    studio._do_history_search()
+    assert studio.btn_hist_more.winfo_manager()
+    assert len(studio._hist_paths) == 1
+    studio._load_more_hist()
+    assert set(studio._hist_paths) == {str(alive), str(gone)}
+    root.update()
+
+
 @pytest.mark.parametrize("mode", ["normal", "sync-missing", "background-missing"])
 def test_history_missing_results_are_not_probed_again_on_render(
         studio_app, tmp_path, monkeypatch, mode):
