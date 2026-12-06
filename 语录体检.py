@@ -30,7 +30,6 @@ import sqlite3
 import subprocess
 import sys
 import wave
-from contextlib import closing
 
 import numpy as np
 
@@ -208,12 +207,9 @@ def write_csv(path, fieldnames, rows):
 
 
 def load_quotes(prefix, db=None):
-    from utils import open_langpack_readonly
+    from utils import load_langpack_quotes
 
-    with closing(open_langpack_readonly(db or DB)) as conn:
-        rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
-                            (prefix + "%",)).fetchall()
-    return [(r[0], r[1] or "", r[2] or "") for r in rows if r[2]]
+    return load_langpack_quotes(db or DB, prefix)
 
 
 def score(asr_norm, en_norm):

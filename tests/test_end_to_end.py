@@ -730,6 +730,47 @@ def test_langpack_idx_prefix_anchors_literal_to_start(tmp_path):
             [row[0] for row in rows]) == (1, ["qa_!%01"])
 
 
+@pytest.mark.parametrize("reader", ["cli", "gui"])
+def test_quote_check_prefix_is_literal_in_both_readers(tmp_path, monkeypatch, reader):
+    from contextlib import closing
+    from importlib import import_module
+    from queue import Queue
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    prefix = "qa_!%"
+    matching = ("qa_!%01", "中", "Press any key to continue")
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?)", [
+            matching,
+            ("qaX!bar02", "中", "Inventory is full"),
+            ("qa_!%03", "中", ""),
+            ("other_qa_!%04", "中", "Another candidate"),
+        ])
+
+    if reader == "cli":
+        assert import_module("语录体检").load_quotes(prefix, db) == [matching]
+        return
+
+    app = studio_module.Studio.__new__(studio_module.Studio)
+    app.q = Queue()
+    fake_model = SimpleNamespace(
+        transcribe=lambda *_args, **_kwargs: ([SimpleNamespace(text="Inventory is full")], None))
+    monkeypatch.setattr(app, "_get_model", lambda: fake_model)
+    monkeypatch.setattr(app, "_finish_job", lambda _job: None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda _path: np.ones(16000, dtype=np.float32))
+    monkeypatch.setattr(studio_module, "segment_quotes", lambda _audio: [(0.0, 1.0)])
+
+    app._quotes_worker("synthetic.wav", prefix, db, "en")
+    results, = [args for kind, args in app.q.queue if kind == "quotes_done"]
+    assert [row[4] for row in results] == [matching[0]]
+
+
 def test_cli_print_survives_windowed_stdout():
     """打包成窗口程序时 sys.stdout 是 None：命令行开关不能因为「没有控制台」而崩。"""
     import importlib.util

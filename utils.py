@@ -25,7 +25,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.279"
+APP_VER = "1.8.280"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1139,6 +1139,15 @@ def open_langpack_readonly(db):
     if not uri.startswith("file:///"):
         uri = uri.replace("file://", "file:////", 1)
     return sqlite3.connect(uri + "?mode=ro", uri=True)
+
+
+def load_langpack_quotes(db, prefix):
+    """读取指定字面前缀下具有英文台词的语段。"""
+    with closing(open_langpack_readonly(db)) as connection:
+        rows = connection.execute(
+            "select idx, zh, en from lp where idx like ? escape '!' order by idx",
+            (like_literal(prefix, prefix=True),)).fetchall()
+    return [(idx, zh or "", en) for idx, zh, en in rows if en]
 
 
 def self_check_items(st, out_dirs=None):

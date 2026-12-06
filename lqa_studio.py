@@ -40,7 +40,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, self_check_items,
-                   open_langpack_readonly,
+                   open_langpack_readonly, load_langpack_quotes,
                    quick_check,
                    tool_version,
                    diarize_audio, llm_judge, watch_directory,
@@ -2682,10 +2682,7 @@ class Studio:
                 self.q.put(("log_lang", tr("解码失败或无音轨")))
                 return
             segs = segment_quotes(audio)
-            with closing(open_langpack_readonly(db)) as con:
-                qrows = con.execute("select idx, zh, en from lp where idx like ? order by idx",
-                                    (prefix + "%",)).fetchall()
-            quotes = [(r[0], r[1] or "", r[2] or "") for r in qrows if r[2]]
+            quotes = load_langpack_quotes(db, prefix)
             self.q.put(("log_lang", t("msg_quotes_summary") %
                         (len(audio) / 16000.0, len(segs), len(quotes), prefix)))
             if not quotes:
