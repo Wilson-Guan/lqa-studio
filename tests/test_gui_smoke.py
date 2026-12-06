@@ -1984,11 +1984,13 @@ def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path):
         root.destroy()
 
 
-def test_resume_batch_without_pending_is_safe(monkeypatch):
+@pytest.mark.parametrize("has_missing", (False, True))
+def test_resume_batch_without_pending_is_safe(monkeypatch, tmp_path, has_missing):
     """没有待续跑时点「续跑」不能开线程、不能崩。"""
     app, root = _batch_app(monkeypatch)
     try:
-        app._batch_pending = []
+        app._batch_pending = [str(tmp_path / "missing.wav")] if has_missing else []
+        app._handle(("batch_pending", len(app._batch_pending)))
         spawned = []
         import threading as _th
         real = _th.Thread
@@ -2001,8 +2003,93 @@ def test_resume_batch_without_pending_is_safe(monkeypatch):
         monkeypatch.setattr(_th, "Thread", Rec)
         app._resume_batch()
         assert spawned == [], "没有待续跑不该起线程"
+        assert app._batch_pending == []
+        assert app.btn_resume._state == "disabled"
     finally:
         root.destroy()
+
+
+@pytest.fixture()
+def batch_resume_studio(studio_app):
+    studio, root = studio_app
+    saved_scaling = root.tk.call("tk", "scaling")
+    try:
+        yield studio
+    finally:
+        for timer in root.tk.splitlist(root.tk.call("after", "info")):
+            root.tk.call("after", "cancel", timer)
+        root.tk.call("tk", "scaling", saved_scaling)
+
+
+@pytest.mark.parametrize("edition", ("pro", "lite"))
+def test_batch_resume_button_survives_rebuild(batch_resume_studio, tmp_path, monkeypatch, edition):
+    import lqa_studio as app
+
+    studio = batch_resume_studio
+    completed = tmp_path / "complete.wav"
+    retry = tmp_path / "retry.wav"
+    for media in (completed, retry):
+        media.write_bytes(b"synthetic audio")
+    calls = []
+
+    def transcribe(path, _sink, *, quiet):
+        assert quiet
+        calls.append(path)
+        if path == str(retry) and calls.count(path) == 1:
+            return False
+        output = (tmp_path / os.path.basename(path)).with_suffix(".txt")
+        output.write_text("transcribed", encoding="utf-8")
+        return True
+
+    def deliver_resume_events():
+        while not studio.q.empty():
+            item = studio.q.get_nowait()
+            if item[0] == "batch_pending":
+                studio._handle(item)
+
+    monkeypatch.setattr(studio, "_transcribe", transcribe)
+    monkeypatch.setattr(studio, "_batch_summary", lambda _files: None)
+    studio.select("text")
+    assert studio.btn_resume._state == "disabled"
+    studio._batch_transcribe_worker([str(completed), str(retry)])
+    deliver_resume_events()
+    assert studio._batch_pending == [str(retry)]
+    assert studio.btn_resume._state == "normal"
+
+    studio.st["mode"] = edition
+    studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+    assert studio.btn_resume._state == "normal"
+
+    with monkeypatch.context() as thread_patch:
+        thread_patch.setattr(app.threading, "Thread", lambda target, args, daemon:
+                             Mock(start=lambda: target(*args)))
+        studio.btn_resume._on_press(None)
+        studio.btn_resume._on_release(None)
+    deliver_resume_events()
+    assert calls == [str(completed), str(retry), str(retry)]
+    assert not studio._batch_pending
+    assert studio.btn_resume._state == "disabled"
+
+
+def test_batch_resume_keeps_pending_when_thread_cannot_start(batch_resume_studio, tmp_path, monkeypatch):
+    import lqa_studio as app
+
+    studio = batch_resume_studio
+    media = tmp_path / "retry.wav"
+    media.write_bytes(b"synthetic audio")
+    studio._batch_pending = [str(media)]
+    studio._handle(("batch_pending", 1))
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    with monkeypatch.context() as thread_patch:
+        thread_patch.setattr(app.threading, "Thread", Mock(return_value=Mock(
+            start=Mock(side_effect=RuntimeError("thread unavailable")))))
+        studio._resume_batch()
+    assert studio._batch_pending == [str(media)]
+    assert not studio._trans_busy
+    assert studio.btn_resume._state == "normal"
+    shown.assert_called_once_with(app.t("msg_transcribe_fail") % "thread unavailable", "err")
 
 
 def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, monkeypatch, tmp_path):

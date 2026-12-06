@@ -402,6 +402,7 @@ class Studio:
         self.q = queue.Queue()
         self._trans_cancel = threading.Event()
         self._trans_busy = False
+        self._batch_pending = []
         # 所有转写共用同一个 WhisperModel，它不保证线程安全：转写页 / 批量 /
         # 监听目录 / 录音流水线可能同时开跑，必须串起来
         self._trans_lock = threading.Lock()
@@ -1441,7 +1442,7 @@ class Studio:
         self.btn_resume = Button(action_group, t("btn_resume_batch"), "ghost",
                                  self._resume_batch, width=84, height=28)
         self.btn_resume.pack(side="left", padx=(0, 6))
-        self.btn_resume.configure_state("disabled")
+        self._sync_batch_resume_button()
         Button(action_group, t("btn_stop_transcribe"), "ghost", self.stop_transcribe,
                width=76, height=28).pack(side="left")
 
@@ -4343,11 +4344,9 @@ class Studio:
         elif kind == "quotes_done":
             self._quote_results = val
         elif kind == "batch_pending":
-            try:
-                self.btn_resume.configure_state("normal")
-                self.toast.show(t("msg_batch_pending") % val, "warn")
-            except Exception:
-                pass
+            pending = self._sync_batch_resume_button()
+            if pending:
+                self.toast.show(t("msg_batch_pending") % pending, "warn")
         elif kind == "term_done":
             self._term_results = val
         elif kind == "root_size":
@@ -5963,6 +5962,9 @@ class Studio:
         if not files:
             self._trans_busy = False
             return
+        self._start_batch(files)
+
+    def _start_batch(self, files):
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
@@ -6013,27 +6015,27 @@ class Studio:
             remaining = [f for f in files
                          if not os.path.exists(os.path.splitext(f)[0] + ".txt")]
             self._batch_pending = remaining if (cancelled or failed) else []
-            if self._batch_pending:
-                self.q.put(("batch_pending", len(self._batch_pending)))
+            self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))
         finally:
             self._trans_busy = False
 
+    def _sync_batch_resume_button(self):
+        pending = len(self._batch_pending)
+        self.btn_resume.configure_state("normal" if pending else "disabled")
+        return pending
+
     def _resume_batch(self):
         """续跑上次没转完的文件（已有 txt 的会被 worker 自动跳过）。"""
-        files = list(getattr(self, "_batch_pending", []) or [])
-        files = [f for f in files if os.path.exists(f)]
+        files = [path for path in self._batch_pending if os.path.exists(path)]
         if not files:
+            self._batch_pending = []
+            self._sync_batch_resume_button()
             self.toast.show(t("msg_batch_nothing_pending"), "warn")
             return
         if not self._claim_transcribe():
             return
-        self.txt_t.configure(state="normal")
-        self.txt_t.delete("1.0", "end")
-        self.txt_t.configure(state="disabled", fg=T.text)
-        self.txt_t._ph = False
-        self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
-        threading.Thread(target=self._batch_transcribe_worker, args=(files,), daemon=True).start()
+        self._start_batch(files)
 
     def _batch_summary(self, files):
         try:
