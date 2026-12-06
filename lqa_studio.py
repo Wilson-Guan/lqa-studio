@@ -1770,15 +1770,12 @@ class Studio:
         if not words:
             words = [q]
         col = lang_col_value(self.cb_lang_col.get())
-        where, args = langpack_filter(words, col)      # 界面按关键词查，不筛前缀
-        self._lang_db = db
-        self._lang_where = (where, args)
-        self._lang_words = words
         try:
-            rows = self._lang_page(0)
+            rows = langpack_page(db, words, col)
         except Exception as e:
             self.toast.show(t("msg_query_fail") % e, "err")
             return
+        self._lang_db, self._lang_words, self._lang_col = db, words, col
         self._lang_rows = rows
         self._lang_off = len(rows)
         self.txt_lang.configure(state="normal")
@@ -1797,15 +1794,7 @@ class Studio:
 
     def _lang_page(self, offset, limit=200):
         """按当前关键词取一页（offset 翻页）。"""
-        import sqlite3
-        where, args = self._lang_where
-        con = sqlite3.connect(self._lang_db)
-        try:
-            sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
-                   + " order by idx limit ? offset ?")
-            return con.execute(sql, list(args) + [limit, offset]).fetchall()
-        finally:
-            con.close()
+        return langpack_page(self._lang_db, self._lang_words, self._lang_col, offset, limit)
 
     def _create_list_empty_state(self, parent, icon, title, hint):
         overlay = tk.Frame(parent, bg=T.surface2)
@@ -2521,7 +2510,7 @@ class Studio:
     def _lang_all_rows(self, chunk=1000, cap=None):
         """按当前查询把全部命中取出来（分块取，避免一次拉起十几万行）。"""
         cap = cap or LANG_EXPORT_CAP
-        if not getattr(self, "_lang_where", None):
+        if not getattr(self, "_lang_db", None):
             return []
         out = []
         offset = 0

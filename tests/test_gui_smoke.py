@@ -4975,6 +4975,56 @@ def test_lang_export_does_not_write_partial_results_on_query_failure(
     root.update()
 
 
+def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_path, monkeypatch):
+    import csv
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    good_db = tmp_path / "working.db"
+    expected_ids = [f"k{index:03d}" for index in range(205)]
+    with closing(sqlite3.connect(good_db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)",
+                               ((idx, "key", "中", f"Needle {idx}") for idx in expected_ids))
+    broken_db = tmp_path / "missing-table.db"
+    broken_db.touch()
+
+    studio.st["langpack_db"] = str(good_db)
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    assert [entry[0] for entry in studio._lang_rows] == expected_ids[:200]
+
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda message, kind: shown.append((message, kind)))
+    studio.st["langpack_db"] = str(broken_db)
+    studio.var_lang.set("Other")
+    studio._do_lang_search()
+    assert shown and shown[-1][1] == "err"
+    assert [entry[0] for entry in studio._lang_rows] == expected_ids[:200]
+
+    studio._load_more_lang()
+    assert [entry[0] for entry in studio._lang_rows] == expected_ids
+    assert len(shown) == 1
+
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    studio._export_lang_csv()
+    exported, = output.glob("lang_search_*.csv")
+    with exported.open(encoding="utf-8-sig", newline="") as handle:
+        assert [row["idx"] for row in csv.DictReader(handle)] == expected_ids
+    assert shown[-1] == (studio_module.t("msg_exported_path") % str(exported), "ok")
+
+    studio.st["langpack_db"] = str(good_db)
+    studio.var_lang.set("Needle k204")
+    studio._do_lang_search()
+    assert [entry[0] for entry in studio._lang_rows] == ["k204"]
+    root.update()
+
+
 def test_hist_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
     """历史导出撞上限时也要说「已截断」，与语言包导出保持一致。"""
     import lqa_studio as L
