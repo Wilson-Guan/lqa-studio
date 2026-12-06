@@ -6,7 +6,9 @@ import tempfile
 import time
 from contextlib import closing
 from datetime import datetime
+from uuid import uuid4
 
+from i18n import t
 from utils import HERE, like_literal
 
 DB_PATH = os.path.join(HERE, "history.db")
@@ -58,6 +60,44 @@ def _create():
         con.close()
 
 
+def _recover_corrupt_db(error):
+    global LAST_REPAIR, _READY_PATH
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    backup = f"{DB_PATH}.bad-{stamp}-{uuid4().hex[:8]}"
+    moved = []
+    try:
+        for suffix in ("-wal", "-shm", "-journal", ""):
+            source = DB_PATH + suffix
+            if suffix and not os.path.lexists(source):
+                continue
+            destination = backup + suffix
+            os.replace(source, destination)
+            moved.append((source, destination))
+    except OSError as backup_error:
+        retained = []
+        for source, destination in reversed(moved):
+            try:
+                if os.path.lexists(source):
+                    raise FileExistsError(source)
+                os.replace(destination, source)
+            except OSError:
+                retained.append(os.path.basename(destination))
+        if retained:
+            LAST_REPAIR = t("msg_hist_repair_partial") % (backup_error, ", ".join(retained))
+        else:
+            LAST_REPAIR = t("msg_hist_repair_backup_failed") % backup_error
+        return False
+    name = os.path.basename(backup)
+    try:
+        _create()
+    except Exception as rebuild_error:
+        LAST_REPAIR = t("msg_hist_repair_rebuild_failed") % (name, rebuild_error)
+        return False
+    _READY_PATH = DB_PATH
+    LAST_REPAIR = t("msg_hist_repair_done") % (error, name)
+    return True
+
+
 def init():
     """建表/自愈。库文件损坏时先备份再重建，而不是让所有写入静默失败。
 
@@ -80,37 +120,7 @@ def init():
             damaged = str(e).lower() in ("database disk image is malformed", "file is not a database")
         else:
             damaged = (code & 0xff) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
-        if not damaged:
-            return False
-        bak = "%s.bad-%s" % (DB_PATH, time.strftime("%Y%m%d_%H%M%S"))
-        moved = False
-        # WAL 模式下还有 -wal / -shm 两个伴随文件：坏库连它们一起挪走，
-        # 否则新库会读到旧日志，自愈等于白做
-        for suffix in ("", "-wal", "-shm"):
-            src = DB_PATH + suffix
-            if not os.path.exists(src):
-                continue
-            try:
-                os.replace(src, bak + suffix)
-                moved = True
-            except Exception:
-                if suffix == "":
-                    try:
-                        os.remove(src)
-                        moved = True
-                    except Exception:
-                        pass
-        LAST_REPAIR = "history.db 已损坏（%s）%s" % (
-            e, ("，已备份为 %s 并重建索引" % os.path.basename(bak)) if moved
-            else "，且无法备份/删除，请手动处理")
-        if not moved:
-            return False
-        try:
-            _create()
-            _READY_PATH = DB_PATH
-            return True
-        except Exception:
-            return False
+        return _recover_corrupt_db(e) if damaged else False
     except Exception:
         return False
 

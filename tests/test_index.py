@@ -150,6 +150,85 @@ def test_corrupt_db_is_backed_up_and_rebuilt(tmp_path, monkeypatch):
     assert index.health() == ""
 
 
+@pytest.mark.parametrize("denied_suffix", ["", "-shm"], ids=["database", "sidecar"])
+def test_corrupt_database_preserves_all_files_if_backup_fails(tmp_path, monkeypatch, denied_suffix):
+    import sqlite3
+
+    path = tmp_path / "history.db"
+    contents = {"": b"damaged database", "-wal": b"unmerged history",
+                "-shm": b"shared state", "-journal": b"rollback journal"}
+    for suffix, payload in contents.items():
+        path.with_name(path.name + suffix).write_bytes(payload)
+    monkeypatch.setattr(index, "DB_PATH", str(path))
+    create_calls = []
+
+    def fail_to_create():
+        create_calls.append("create")
+        raise sqlite3.DatabaseError("file is not a database")
+
+    replace = os.replace
+
+    def denied(source, destination):
+        if str(source) == str(path) + denied_suffix:
+            raise PermissionError("synthetic backup access denied")
+        replace(source, destination)
+
+    monkeypatch.setattr(index, "_create", fail_to_create)
+    monkeypatch.setattr(os, "replace", denied)
+    assert index.init() is False
+    assert {suffix: path.with_name(path.name + suffix).read_bytes() for suffix in contents} == contents
+    assert tuple(tmp_path.glob("history.db.bad-*")) == ()
+    assert create_calls == ["create"]
+    assert "synthetic backup access denied" in index.take_repair()
+
+
+def test_corrupt_database_reports_backup_path_if_restore_is_blocked(tmp_path, monkeypatch):
+    import sqlite3
+
+    path = tmp_path / "history.db"
+    wal = path.with_name(path.name + "-wal")
+    path.write_bytes(b"damaged database")
+    wal.write_bytes(b"unmerged history")
+    monkeypatch.setattr(index, "DB_PATH", str(path))
+    replace = os.replace
+
+    def fail_to_create():
+        raise sqlite3.DatabaseError("file is not a database")
+
+    def deny_partial(source, destination):
+        if source == str(path) or destination == str(wal):
+            raise PermissionError("synthetic move denied")
+        replace(source, destination)
+
+    monkeypatch.setattr(index, "_create", fail_to_create)
+    monkeypatch.setattr(os, "replace", deny_partial)
+    assert index.init() is False
+    assert path.read_bytes() == b"damaged database"
+    backups = list(tmp_path.glob("history.db.bad-*"))
+    assert len(backups) == 1 and backups[0].read_bytes() == b"unmerged history"
+    assert backups[0].name in index.take_repair()
+
+
+def test_corrupt_database_reports_failed_rebuild_without_losing_backup(tmp_path, monkeypatch):
+    import sqlite3
+
+    path = tmp_path / "history.db"
+    payload = b"damaged database"
+    path.write_bytes(payload)
+    monkeypatch.setattr(index, "DB_PATH", str(path))
+    create_calls = iter((sqlite3.DatabaseError("file is not a database"),
+                         PermissionError("synthetic rebuild access denied")))
+
+    def fail_to_create():
+        raise next(create_calls)
+
+    monkeypatch.setattr(index, "_create", fail_to_create)
+    assert index.init() is False
+    backups = list(tmp_path.glob("history.db.bad-*"))
+    assert len(backups) == 1 and backups[0].read_bytes() == payload
+    assert "synthetic rebuild access denied" in index.take_repair()
+
+
 def test_locked_schema_initialization_does_not_quarantine_database(db, tmp_path, monkeypatch):
     import sqlite3
     from contextlib import closing
