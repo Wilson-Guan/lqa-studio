@@ -4809,18 +4809,23 @@ def test_lang_export_covers_all_matches_not_just_first_page(studio_app, tmp_path
     root.update()
 
 
-def test_lang_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
-    """命中超过导出上限时要说「已截断」，不能让用户以为导全了。"""
+@pytest.mark.parametrize("match_count", [9, 10, 11])
+def test_lang_export_cap_matches_rows_written(studio_app, tmp_path, monkeypatch, match_count):
+    """只有实际少导了匹配项才提示截断；刚好到上限不算。"""
+    import csv
     import sqlite3
 
-    import lqa_studio as L
+    import lqa_studio as studio_module
 
     studio, root = studio_app
+    cap = 10
     db = str(tmp_path / "lp.db")
     con = sqlite3.connect(db)
     con.execute("create table lp (idx text, key text, zh text, en text)")
     con.executemany("insert into lp values (?,?,?,?)",
-                    [("k%03d" % i, "key", "中", "Needle %d" % i) for i in range(30)])
+                    [("k%03d" % index, "key", "中", "Needle %d" % index)
+                     for index in range(match_count)])
+    con.execute("insert into lp values (?,?,?,?)", ("k000-other", "key", "中", "Other"))
     con.commit()
     con.close()
 
@@ -4828,7 +4833,7 @@ def test_lang_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
     studio.var_lang.set("Needle")
     studio._do_lang_search()
 
-    monkeypatch.setattr(L, "LANG_EXPORT_CAP", 10)
+    monkeypatch.setattr(studio_module, "LANG_EXPORT_CAP", cap)
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
     out = tmp_path / "out"
@@ -4836,8 +4841,14 @@ def test_lang_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
     studio.out_root = str(out)
     studio._export_lang_csv()
 
-    assert shown and shown[-1][1] == "warn"
-    assert "10" in shown[-1][0] and "截断" in shown[-1][0]
+    path, = out.glob("lang_search_*.csv")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        written = [row["idx"] for row in csv.DictReader(handle)]
+    assert written == ["k%03d" % index for index in range(min(match_count, cap))]
+    if match_count > cap:
+        assert shown == [(studio_module.t("msg_export_truncated") % cap, "warn")]
+    else:
+        assert shown == [(studio_module.t("msg_exported_path") % str(path), "ok")]
     root.update()
 
 

@@ -2493,8 +2493,10 @@ class Studio:
             return
         # 导出应是「这次搜索的全部命中」，而不是屏幕上已加载的那一页：
         # 界面上是 200 条一页、按了「加载更多」才有下一页，导出却只给 200 条会很坑
-        rows = self._lang_all_rows() or rows
-        truncated = len(rows) >= LANG_EXPORT_CAP
+        rows = self._lang_all_rows(cap=LANG_EXPORT_CAP + 1) or rows
+        truncated = len(rows) > LANG_EXPORT_CAP
+        if truncated:
+            rows = rows[:LANG_EXPORT_CAP]
         path = self._export_path("lang_search")
         try:
             import csv as _csv
@@ -2519,13 +2521,14 @@ class Studio:
         offset = 0
         try:
             while len(out) < cap:
-                rows = self._lang_page(offset, chunk)
+                limit = min(chunk, cap - len(out))
+                rows = self._lang_page(offset, limit)
                 if not rows:
                     break
                 out.extend(rows)
-                if len(rows) < chunk:
+                if len(rows) < limit:
                     break
-                offset += chunk
+                offset += limit
         except Exception:
             return out
         return out
