@@ -42,9 +42,15 @@ def studio_root(monkeypatch, make_tk_root):
         yield root
     finally:
         try:
-            root.destroy()
-        except tk.TclError:
-            pass
+            for job in root.tk.call("after", "info"):
+                root.tk.call("after", "cancel", job)
+        finally:
+            try:
+                exists = root.winfo_exists()
+            except tk.TclError:
+                exists = False
+            if exists:
+                root.destroy()
 
 
 @pytest.fixture()
@@ -94,6 +100,7 @@ def test_studio_root_retries_transient_tcl_initialization_once(
             lines.append(f'couldn\'t read file "{theme.as_posix()}": no such file or directory')
         message = "\n".join(lines)
     root = Mock()
+    root.tk.call.return_value = ()
     factory = Mock(side_effect=[tk.TclError(message), root])
     monkeypatch.setattr(tk, "Tk", factory)
 
@@ -118,6 +125,29 @@ def test_studio_root_does_not_retry_missing_tk_script(monkeypatch, request, tmp_
     with pytest.raises(tk.TclError, match="clamTheme"):
         request.getfixturevalue("studio_root")
     assert factory.call_count == 1
+
+
+@pytest.mark.parametrize("destroy_early", [False, True], ids=["fixture-destroys", "already-destroyed"])
+def test_studio_root_cancels_pending_timers_at_teardown(request, destroy_early):
+    timers = []
+
+    def check_teardown():
+        for root, jobs in timers:
+            assert not set(jobs).intersection(root.tk.call("after", "info"))
+            try:
+                assert not root.winfo_exists()
+            except tk.TclError:
+                pass
+            assert tk._default_root is not root
+
+    request.addfinalizer(check_teardown)
+    root = request.getfixturevalue("studio_root")
+    child = tk.Frame(root)
+    jobs = (root.after(60_000, lambda: None), child.after(60_000, lambda: None))
+    timers.append((root, jobs))
+    assert set(jobs).issubset(root.tk.call("after", "info"))
+    if destroy_early:
+        root.destroy()
 
 
 def test_gui_suites_use_the_shared_tk_startup_gate():
