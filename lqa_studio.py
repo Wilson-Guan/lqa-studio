@@ -3068,8 +3068,6 @@ class Studio:
         self._hist_missing_seq = seq
         self._hist_flt = flt
         q, kind, date_from, date_to, order = flt
-        rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
-        self._hist_total = history.count_matches(q, kind, date_from, date_to)
         missing_only = bool(getattr(self, "sw_hist_missing", None)
                             and self.sw_hist_missing.get())
         if missing_only:
@@ -3087,6 +3085,9 @@ class Studio:
                 return
             rows = [row for row in rows if is_path_confirmed_missing(row[1])]
             self._hist_total = len(rows)
+        else:
+            rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
+            self._hist_total = history.count_matches(q, kind, date_from, date_to)
         self._fill_hist_rows(rows, missing_only=missing_only)
 
     def _hist_missing_worker(self, rows, seq):

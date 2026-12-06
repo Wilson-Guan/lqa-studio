@@ -4737,6 +4737,36 @@ def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path
     root.update()
 
 
+@pytest.mark.parametrize("missing_only", [False, True], ids=["normal", "missing"])
+def test_history_search_only_queries_active_mode(studio_app, tmp_path, monkeypatch, missing_only):
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    available = tmp_path / "synthetic-available.png"
+    absent = tmp_path / "synthetic-absent.png"
+    available.write_bytes(b"x")
+    for path in (available, absent):
+        studio_module.history.add("shot", str(path))
+
+    search = Mock(wraps=studio_module.history.search)
+    count_matches = Mock(wraps=studio_module.history.count_matches)
+    monkeypatch.setattr(studio_module.history, "search", search)
+    monkeypatch.setattr(studio_module.history, "count_matches", count_matches)
+    studio.var_hist.set("synthetic")
+    studio.sw_hist_missing.set(missing_only)
+    studio._do_history_search()
+
+    assert set(studio._hist_paths) == (
+        {str(absent)} if missing_only else {str(available), str(absent)}
+    )
+    assert studio._hist_total == (1 if missing_only else 2)
+    assert search.call_count == 1
+    expected_limit = studio_module.HIST_MISSING_SCAN if missing_only else studio_module.HIST_PAGE
+    assert search.call_args.args[:2] == ("synthetic", expected_limit)
+    assert count_matches.call_count == (0 if missing_only else 1)
+    root.update()
+
+
 def test_history_obsolete_scan_stops_probing_after_new_search(
         studio_app, tmp_path, monkeypatch):
     from threading import Event, get_ident
