@@ -397,9 +397,10 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
                             args).fetchone()[0]
             gone = []
             if missing:
-                sel = "SELECT id, path FROM items" + (" WHERE kind=?" if kind else "")
-                rows = con.execute(sel, [kind] if kind else []).fetchall()
-                gone = [(i, p) for i, p in rows if not os.path.exists(p)]
+                sel = ("SELECT id, path FROM items WHERE (created >= ? OR created IS NULL)"
+                       + (" AND kind=?" if kind else ""))
+                rows = con.execute(sel, args).fetchall()
+                gone = [entry_id for entry_id, path in rows if not os.path.exists(path)]
             total = n + len(gone)
             if not dry_run and total:
                 if backup:
@@ -418,7 +419,7 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
                         pass
                 con.execute("DELETE FROM items WHERE " + where, args)
                 if gone:
-                    con.executemany("DELETE FROM items WHERE id=?", [(i,) for i, _p in gone])
+                    con.executemany("DELETE FROM items WHERE id=?", [(entry_id,) for entry_id in gone])
                 con.commit()
         finally:
             con.close()

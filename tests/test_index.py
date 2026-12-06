@@ -674,3 +674,30 @@ def test_prune_can_also_drop_missing_files(db, tmp_path):
     assert index.prune(30, missing=True) == 1
     assert [r[2] for r in index.search("")] == ["alive.png"]
     assert os.path.exists(alive)
+
+
+@pytest.mark.parametrize("dry_run", [True, False], ids=["preview", "apply"])
+def test_prune_counts_old_and_missing_rows_only_once(db, tmp_path, dry_run):
+    import sqlite3
+    from contextlib import closing
+
+    old_present = _mk(tmp_path, "old-present.png", age=40 * 86400)
+    current_present = _mk(tmp_path, "keep.png")
+    old_missing = str(tmp_path / "old-missing.png")
+    current_missing = str(tmp_path / "current-missing.png")
+    undated_missing = str(tmp_path / "undated-missing.png")
+    other_kind = str(tmp_path / "other-kind.wav")
+    for name, kind in ((old_missing, "shot"), (current_missing, "shot"),
+                       (undated_missing, "shot"), (other_kind, "audio")):
+        assert index.add(kind, name)
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("UPDATE items SET created=0 WHERE path IN (?, ?)",
+                           (old_missing, other_kind))
+        connection.execute("UPDATE items SET created=NULL WHERE path=?", (undated_missing,))
+
+    assert index.prune(30, kind="shot", missing=True, dry_run=dry_run) == 4
+    expected = {current_present, other_kind}
+    if dry_run:
+        expected.update((old_present, old_missing, current_missing, undated_missing))
+    assert {row[1] for row in index.search("")} == expected
+    assert os.path.exists(old_present) and os.path.exists(current_present)
