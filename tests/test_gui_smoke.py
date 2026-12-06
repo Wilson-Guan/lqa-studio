@@ -4737,6 +4737,52 @@ def test_history_missing_scan_runs_in_background_when_large(studio_app, tmp_path
     root.update()
 
 
+@pytest.mark.parametrize("mode", ["normal", "sync-missing", "background-missing"])
+def test_history_missing_results_are_not_probed_again_on_render(
+        studio_app, tmp_path, monkeypatch, mode):
+    from collections import defaultdict
+    from queue import Queue
+    from threading import get_ident
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    alive = str(tmp_path / "alive.png")
+    gone = str(tmp_path / "gone.png")
+    for path in (alive, gone):
+        studio_module.history.add("shot", path)
+
+    probes = defaultdict(list)
+    main_thread = get_ident()
+
+    def probe(path):
+        probes[path].append(get_ident())
+        return path == gone
+
+    background = mode == "background-missing"
+    missing_only = mode != "normal"
+    monkeypatch.setattr(studio_module, "is_path_confirmed_missing", probe)
+    monkeypatch.setattr(studio_module, "HIST_MISSING_SYNC", 1 if background else 2)
+    studio.q = Queue()
+    studio.sw_hist_missing.set(missing_only)
+    studio._do_history_search()
+    if background:
+        deadline = time.monotonic() + 5
+        while True:
+            item = studio.q.get(timeout=max(deadline - time.monotonic(), 0))
+            if item[0] == "hist_missing_rows":
+                studio._handle(item)
+                break
+
+    assert set(studio._hist_paths) == ({gone} if missing_only else {alive, gone})
+    assert studio_module.t("hist_missing") in studio.lb_hist.get(studio._hist_paths.index(gone))
+    assert set(probes) == {alive, gone}
+    for threads in probes.values():
+        assert len(threads) == 1
+        assert (threads[0] != main_thread) == background
+    root.update()
+
+
 @pytest.mark.parametrize("missing_only", [False, True], ids=["normal", "small-missing"])
 def test_history_new_search_invalidates_pending_missing_scan(
         studio_app, tmp_path, monkeypatch, missing_only):

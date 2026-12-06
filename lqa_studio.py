@@ -3017,11 +3017,12 @@ class Studio:
             self.sw_hist_missing.set(False)
         self._do_history_search()
 
-    def _hist_append(self, rows):
+    def _hist_append(self, rows, *, known_missing=False):
         for rkind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
             klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(rkind, rkind)
-            gone = "  " + t("hist_missing") if is_path_confirmed_missing(path) else ""
+            missing = known_missing or is_path_confirmed_missing(path)
+            gone = "  " + t("hist_missing") if missing else ""
             self.lb_hist.insert("end", "%s  %s   ·   %s   ·   %s%s" %
                                 (klabel, when, human_size(size or 0), name, gone))
             self._hist_paths.append(path)
@@ -3108,7 +3109,7 @@ class Studio:
         self._hist_paths = []
         self._hist_texts = []
         self._hist_hover_row = None
-        self._hist_append(rows)
+        self._hist_append(rows, known_missing=missing_only)
         self._style_hist_rows()
         self._update_hist_empty_state()
         self._hist_info(self._hist_total)
