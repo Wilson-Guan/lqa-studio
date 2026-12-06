@@ -4886,11 +4886,52 @@ def test_lang_export_cap_matches_rows_written(studio_app, tmp_path, monkeypatch,
     root.update()
 
 
-@pytest.mark.parametrize("failed_offset", [0, 1000])
-def test_lang_export_does_not_write_partial_results_on_query_failure(
-        studio_app, tmp_path, monkeypatch, failed_offset):
+def test_lang_export_does_not_mix_pages_from_different_snapshots(
+        studio_app, tmp_path, monkeypatch):
     import csv
     import sqlite3
+    from contextlib import closing
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    ids = [f"k{index:04d}" for index in range(1205)]
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)",
+                               ((idx, "key", "中", "Needle") for idx in ids))
+    studio.st["langpack_db"] = str(db)
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    assert len(studio._lang_rows) == 200
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    original_page = studio._lang_page
+
+    def page_during_update(offset, limit):
+        rows = original_page(offset, limit)
+        if offset == 0:
+            with closing(sqlite3.connect(db)) as connection, connection:
+                connection.execute("insert into lp values (?,?,?,?)",
+                                   ("a-new-first", "key", "中", "Needle"))
+        return rows
+
+    monkeypatch.setattr(studio, "_lang_page", page_during_update)
+    studio._export_lang_csv()
+    path, = output.glob("lang_search_*.csv")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        assert [row["idx"] for row in csv.DictReader(handle)] == ids
+    with closing(sqlite3.connect(db)) as connection:
+        assert connection.execute("select count(*) from lp").fetchone()[0] == len(ids) + 1
+    root.update()
+
+
+@pytest.mark.parametrize("failure_at", ["open", "fetch"])
+def test_lang_export_does_not_write_partial_results_on_query_failure(
+        studio_app, tmp_path, monkeypatch, failure_at):
+    import csv
+    import sqlite3
+    from types import SimpleNamespace
 
     import lqa_studio as studio_module
 
@@ -4912,18 +4953,29 @@ def test_lang_export_does_not_write_partial_results_on_query_failure(
     output = tmp_path / "out"
     output.mkdir()
     studio.out_root = str(output)
-    page = studio._lang_page
+    open_db = studio_module.open_langpack_readonly
     problem = "language database temporarily unavailable"
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda message, kind: shown.append((message, kind)))
 
-    def interrupted_page(offset, limit):
-        if offset == failed_offset:
+    def interrupted_query(db_path):
+        if failure_at == "open":
             raise sqlite3.OperationalError(problem)
-        return page(offset, limit)
+        connection = open_db(db_path)
+
+        def execute(*args):
+            cursor = connection.execute(*args)
+
+            def fetch_all():
+                assert len(cursor.fetchmany(1000)) == 1000
+                raise sqlite3.OperationalError(problem)
+
+            return SimpleNamespace(fetchall=fetch_all)
+
+        return SimpleNamespace(execute=execute, close=connection.close)
 
     with monkeypatch.context() as faults:
-        faults.setattr(studio, "_lang_page", interrupted_page)
+        faults.setattr(studio_module, "open_langpack_readonly", interrupted_query)
         studio._export_lang_csv()
         assert not list(output.glob("lang_search_*.csv"))
         assert shown == [(studio_module.t("msg_query_fail") % problem, "err")]

@@ -2512,21 +2512,11 @@ class Studio:
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
-    def _lang_all_rows(self, chunk=1000, cap=None):
-        """按当前查询把全部命中取出来（分块取，避免一次拉起十几万行）。"""
-        cap = cap or LANG_EXPORT_CAP
+    def _lang_all_rows(self, cap=None):
+        """一次限量查询，避免把数据库更新前后的结果拼进同一次导出。"""
         if not getattr(self, "_lang_db", None):
             return []
-        out = []
-        offset = 0
-        while len(out) < cap:
-            limit = min(chunk, cap - len(out))
-            rows = self._lang_page(offset, limit)
-            out.extend(rows)
-            if len(rows) < limit:
-                break
-            offset += limit
-        return out
+        return self._lang_page(0, cap or LANG_EXPORT_CAP)
 
     def _export_scan_csv(self):
         results = getattr(self, "_scan_results", None)
