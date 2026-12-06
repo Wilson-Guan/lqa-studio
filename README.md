@@ -46,7 +46,7 @@ python lqa_studio.py
 - `--self-check` —— 无界面跑一遍环境自检并打印（缺依赖排查时直接复制发给同事）；加 `--json` 输出结构化结果（带 `schema_version`；`items[].level` 为 ok/warn/missing），缺必需组件时退出码 2，脚本可直接判断
 - `--lang-search <关键词> [--col all|key|zh|en] [--idx-prefix 19551501] [--limit N] [--count] [--db 语言包.sqlite]` —— 不开窗口查语言包；stdout 输出 TSV 行或 `--count` 的总数，未匹配时列表为空。关键词里的 `%`、`_` 按字面匹配。无匹配、查库失败和默认库路径提示走 stderr。
   - TSV 不带表头，按 `idx/key/zh/en` 顺序输出；字段可能带双引号和换行，请用保留换行的 TSV 解析器（如 Python 的 `csv.reader(..., dialect="excel-tab")`，打开文件时设置 `newline=""`），不要逐行按制表符拆分。
-- `--prune-history <天数> [--kind shot|audio|screen|video] [--missing] [--dry-run]` —— 无界面清理旧索引（只删历史记录，不动产物文件；`--missing` 顺带清掉指向已删文件的记录）。清理前先备份历史库；备份失败时保留所有记录并退出 1，`--dry-run` 只预览。
+- `--prune-history <天数> [--kind shot|audio|screen|video] [--missing] [--dry-run]` —— 无界面清理旧索引（只删历史记录，不动产物文件；`--missing` 顺带清掉指向已删文件的记录）。清理前先备份历史库；备份失败时保留所有记录并退出 1。`--dry-run` 不建库、不修库、不写设置；已有索引无法读取时退出 1。
 - `--diag [zip路径]` —— 无界面生成诊断包（自检 + 脱敏设置 + 日志尾部 + 历史摘要）；界面起不来时用它，不给路径就落在系统临时目录并打印完整路径。包里的 `selfcheck.json` 是机器可读版（每项带 ok/warn/missing），`meta.txt` 末尾有 missing/warnings 计数，另有历史库大小与上一次写入失败原因（`db_size` / `db_last_error`）、最近失败的功能步骤（`last_failures` / `last_failure`，明细在包内 `logs/failures.log`）、语言包文件名与条目数（`langpack_name` / `langpack_rows`）
 - `--smoke-shot` / `--smoke-win-shot` / `--smoke-video` —— 自检用：跑一次对应动作并打印结果后退出
 

@@ -1121,3 +1121,42 @@ def test_cli_prune_reports_failed_backup_without_claiming_success(monkeypatch, c
     assert output.out == ""
     assert "no entries were removed" in output.err
     assert "synthetic backup failure" in output.err
+
+
+@pytest.mark.parametrize("valid_database", [True, False], ids=["valid", "damaged"])
+def test_cli_prune_preview_is_read_only(tmp_path, monkeypatch, capsys, valid_database):
+    import sys
+
+    import i18n
+    import lqa_studio as studio
+    import utils
+
+    database = tmp_path / "history # 100%.db"
+    settings = tmp_path / "settings.json"
+    original_settings = b'{"ui_lang": "en", "fps": "invalid"}'
+    settings.write_bytes(original_settings)
+    monkeypatch.setattr(studio.history, "DB_PATH", str(database))
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(settings))
+    monkeypatch.setattr(i18n, "_LANG", "zh")
+    if valid_database:
+        assert studio.history.add("shot", str(tmp_path / "gone.png"))
+    else:
+        database.write_bytes(b"not a database")
+    original_history = database.read_bytes()
+    originals = set(tmp_path.iterdir())
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--prune-history", "30",
+                                      "--missing", "--dry-run"])
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio.main()
+    output = capsys.readouterr()
+    if valid_database:
+        assert exit_status.value.code == 0
+        assert "将删除 1 条" in output.out and output.err == ""
+    else:
+        assert exit_status.value.code == 1
+        assert output.out == "" and "Could not preview history cleanup" in output.err
+    assert database.read_bytes() == original_history
+    assert settings.read_bytes() == original_settings
+    coordination = {database.with_name(database.name + suffix) for suffix in ("-wal", "-shm")}
+    assert set(tmp_path.iterdir()) - coordination == originals - coordination

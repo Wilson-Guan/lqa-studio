@@ -7327,7 +7327,8 @@ def main():
         _cli_print("%s v%s" % (APP_NAME, APP_VER))
         return
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
-    _st = load_settings()
+    preview_prune = "--prune-history" in sys.argv and "--dry-run" in sys.argv
+    _st = load_settings(persist_repairs=False) if preview_prune else load_settings()
     if "--self-check" in sys.argv or "--print-check" in sys.argv:
         # 无界面自检：同事机器上「把这几行发我」比截图快
         if "--json" in sys.argv:
@@ -7437,7 +7438,7 @@ def main():
         except Exception:
             _cli_print("用法：--prune-history <保留天数> [--dry-run]（只删索引，不动文件）")
             raise SystemExit(2)
-        dry = "--dry-run" in sys.argv
+        dry = preview_prune
         kind = ""
         if "--kind" in sys.argv:
             kpos = sys.argv.index("--kind")
@@ -7457,6 +7458,10 @@ def main():
             set_lang(_st.get("ui_lang", "zh"))
             _cli_print_err(t("msg_prune_backup_failed") % error)
             raise SystemExit(1)
+        except history.PrunePreviewError as error:
+            set_lang(_st.get("ui_lang", "zh"))
+            _cli_print_err(t("msg_prune_preview_failed") % error)
+            raise SystemExit(1)
         try:
             size_after = os.path.getsize(history.DB_PATH)
         except Exception:
@@ -7468,7 +7473,7 @@ def main():
         else:
             body = "%d 条%s早于 %d 天前的索引记录" % (n, scope, days)
         if dry:
-            _cli_print("将删除 %s（未改动任何文件；去掉 --dry-run 才真删）" % body)
+            _cli_print("将删除 %s（未删除任何记录；去掉 --dry-run 才真删）" % body)
         else:
             _cli_print("已删除 %s（只删索引，文件都在原处）" % body)
             if size_before and size_after:

@@ -9,7 +9,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from i18n import t
-from utils import HERE, like_literal
+from utils import HERE, like_literal, open_sqlite_readonly
 
 DB_PATH = os.path.join(HERE, "history.db")
 
@@ -348,6 +348,10 @@ class PruneBackupError(RuntimeError):
     """清理前的历史库备份未能保存。"""
 
 
+class PrunePreviewError(RuntimeError):
+    """无法读取要预览的历史库。"""
+
+
 def trim_backups(keep=BACKUP_KEEP):
     """只留最近 keep 份 `history.db.bak-*`，删掉更早的。返回删掉的文件名列表。
 
@@ -420,17 +424,23 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
     global LAST_PRUNE_BACKUP
     LAST_PRUNE_BACKUP = ""
     try:
-        init()
         cutoff = time.time() - max(0.0, float(days)) * 86400
         conds, args = ["created < ?"], [cutoff]
         if kind:
             conds.append("kind=?")
             args.append(kind)
         where = " AND ".join(conds)
-        con = sqlite3.connect(DB_PATH)
+        if dry_run:
+            try:
+                os.stat(DB_PATH)
+            except FileNotFoundError:
+                return 0
+            con = open_sqlite_readonly(DB_PATH)
+        else:
+            init()
+            con = sqlite3.connect(DB_PATH)
         try:
-            if not dry_run:
-                con.execute("BEGIN IMMEDIATE")
+            con.execute("BEGIN" if dry_run else "BEGIN IMMEDIATE")
             n = con.execute("SELECT COUNT(*) FROM items WHERE " + where,
                             args).fetchone()[0]
             gone = []
@@ -456,6 +466,10 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
         return int(total)
     except PruneBackupError:
         raise
+    except (OSError, sqlite3.Error) as error:
+        if dry_run:
+            raise PrunePreviewError(str(error)) from error
+        return 0
     except Exception:
         return 0
 
