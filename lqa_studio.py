@@ -1393,20 +1393,42 @@ class Studio:
         c2.pack(fill="x", pady=10)
         row2 = tk.Frame(c2.inner, bg=T.surface)
         row2.pack(fill="x")
+        row2.grid_columnconfigure(1, weight=1)
+        gap = int(round(16 * T.scale))
         self.btn_vid = Button(row2, t("btn_vid_start"), "primary", self.toggle_video,
                               width=130, icon=I_PLAY)
-        self.btn_vid.pack(side="left")
-        self.lb_vtimer = tk.Label(row2, text="00:00", bg=T.surface, fg=T.text,
-                                  font=(T.f_num, 16, "bold"))
-        self.lb_vtimer.pack(side="left", padx=16)
-        self.lb_vpath = tk.Label(row2, text=tr("待机"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
-        self.lb_vpath.pack(side="left")
-        tk.Label(row2, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_label)).pack(side="left", padx=(20, 4))
-        self.cb_autostop = ttk.Combobox(row2, values=["0", "10", "30", "60", "120", "300"],
+        self.btn_vid.grid(row=0, column=0, sticky="nw", padx=(0, gap))
+
+        readout = tk.Frame(row2, bg=T.surface)
+        readout.grid(row=0, column=1, sticky="new", padx=(0, gap))
+        self.lb_vtimer = tk.Label(readout, text="00:00", bg=T.surface, fg=T.text,
+                                  font=(T.f_num, T.fs_heading, "bold"), bd=0, padx=0, pady=0)
+        self.lb_vtimer.pack(anchor="w")
+        self.lb_vpath = tk.Label(readout, text=tr("待机"), bg=T.surface, fg=T.dim,
+                                 font=(T.f_ui, T.fs_caption), justify="left", anchor="w",
+                                 bd=0, padx=0, pady=0)
+        self.lb_vpath.pack(fill="x")
+
+        def fit_status(event):
+            # 文件名只占中间的弹性列，换行时不移动开始/停止和定时设置。
+            if event.width > 1 and int(self.lb_vpath.cget("wraplength")) != event.width:
+                self.lb_vpath.configure(wraplength=event.width)
+            # Canvas 内的卡片已定高；状态折行后按新的内容高度重排。
+            c2.after_idle(c2._sync_inner)
+
+        readout.bind("<Configure>", fit_status)
+        auto = tk.Frame(row2, bg=T.surface)
+        auto.grid(row=0, column=2, sticky="ne")
+        auto_labels = tk.Frame(auto, bg=T.surface)
+        auto_labels.pack(side="left", padx=(0, int(round(8 * T.scale))))
+        tk.Label(auto_labels, text=t("label_auto_stop"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_label), bd=0, padx=0, pady=0, anchor="w").pack(fill="x")
+        tk.Label(auto_labels, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2,
+                 font=(T.f_ui, T.fs_caption), bd=0, padx=0, pady=0, anchor="w").pack(fill="x")
+        self.cb_autostop = ttk.Combobox(auto, values=["0", "10", "30", "60", "120", "300"],
                                         state="readonly", width=5)
         self.cb_autostop.set("0")
         self.cb_autostop.pack(side="left")
-        tk.Label(row2, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
         c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
