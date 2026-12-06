@@ -233,7 +233,10 @@ def langpack_filter(words, col="all", idx_prefix=""):
         args.append(like_literal(idx_prefix) + "%")
     for w in words:
         like = like_literal(w)
-        if col == "zh":
+        if col == "key":
+            where.append("(key like ? escape '!')")
+            args += [like]
+        elif col == "zh":
             where.append("(zh like ? escape '!')")
             args += [like]
         elif col == "en":
