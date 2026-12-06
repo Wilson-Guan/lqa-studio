@@ -3736,7 +3736,7 @@ def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypat
     monkeypatch.setattr(L, "HERE", str(tmp_path))
     out = tmp_path / "diag.zip"
     monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out))
-    monkeypatch.setattr(L, "self_check_report", lambda st: ["ok"])
+    monkeypatch.setattr(L, "self_check_items", lambda st: [])
     monkeypatch.setattr(studio, "_deps", lambda: [])
     studio._export_diagnostics()
     assert out.exists()
@@ -3948,7 +3948,7 @@ def test_diagnostics_meta_has_support_facts(studio_app, tmp_path, monkeypatch):
     monkeypatch.setattr(L, "HERE", str(tmp_path))
     zip_path = tmp_path / "d.zip"
     monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(zip_path))
-    monkeypatch.setattr(L, "self_check_report", lambda st: ["ok"])
+    monkeypatch.setattr(L, "self_check_items", lambda st: [])
     monkeypatch.setattr(studio, "_deps", lambda: [])
     studio._export_diagnostics()
     with zipfile.ZipFile(str(zip_path)) as z:
@@ -4306,7 +4306,7 @@ def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
     logs.mkdir()
     (logs / "error.log").write_text("boom sk-secret-12345678\n", encoding="utf-8")
     monkeypatch.setattr(L, "HERE", str(tmp_path))
-    monkeypatch.setattr(L, "self_check_report", lambda st: ["check ok"])
+    monkeypatch.setattr(L, "self_check_items", lambda st: [])
 
     st = dict(U.default_settings())
     st["feishu_token"] = "FAKEsheetToken0001"

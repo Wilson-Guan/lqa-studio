@@ -40,6 +40,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, self_check_items,
+                   format_self_check_report,
                    open_langpack_readonly, load_langpack_quotes,
                    quick_check,
                    tool_version,
@@ -100,25 +101,19 @@ def build_diagnostics(st, path, lite=False):
     """
     import zipfile
     secret_values = [st.get(k) for k in SECRET_KEYS]
+    check_items = self_check_items(st)
+    check_missing = [item["key"].strip() for item in check_items if item["level"] == "missing"]
+    check_warnings = [item["key"].strip() for item in check_items if item["level"] == "warn"]
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("selfcheck.txt", "\n".join(self_check_report(st)))
-        # 机器可读的一份：同事发来诊断包后，先用 selfcheck.json 看「缺哪一项」，
-        # 不用对着中文文本逐行猜
-        try:
-            check_items = self_check_items(st)
-            z.writestr("selfcheck.json", json.dumps({
-                "schema_version": SELF_CHECK_SCHEMA,
-                "app": APP_NAME, "version": APP_VER,
-                "mode": "lite" if lite else "pro",
-                "items": [dict(key=it["key"].strip(), value=it["value"],
-                               level=it["level"]) for it in check_items],
-                "missing": [it["key"].strip() for it in check_items
-                            if it["level"] == "missing"],
-                "warnings": [it["key"].strip() for it in check_items
-                            if it["level"] == "warn"],
-            }, ensure_ascii=False, indent=2))
-        except Exception:
-            check_items = []
+        z.writestr("selfcheck.txt", "\n".join(format_self_check_report(check_items)))
+        z.writestr("selfcheck.json", json.dumps({
+            "schema_version": SELF_CHECK_SCHEMA,
+            "app": APP_NAME, "version": APP_VER,
+            "mode": "lite" if lite else "pro",
+            "items": [dict(key=item["key"].strip(), value=item["value"],
+                           level=item["level"]) for item in check_items],
+            "missing": check_missing, "warnings": check_warnings,
+        }, ensure_ascii=False, indent=2))
         safe = dict(st)
         for k in SECRET_KEYS:
             if safe.get(k):
@@ -203,10 +198,8 @@ def build_diagnostics(st, path, lite=False):
                                              for _t, k, m in recent_failures[:2])) or "-"),
             "crashes=%d" % crash_count,
             "last_crash=%s" % (last_crash or "-"),
-            "selfcheck_missing=%d" % sum(1 for it in check_items
-                                         if it.get("level") == "missing"),
-            "selfcheck_warnings=%d" % sum(1 for it in check_items
-                                          if it.get("level") == "warn"),
+            "selfcheck_missing=%d" % len(check_missing),
+            "selfcheck_warnings=%d" % len(check_warnings),
             "created=%s" % time.strftime("%Y-%m-%d %H:%M:%S"),
         ]))
     return path

@@ -706,15 +706,14 @@ def test_self_check_items_and_report_are_the_same_source():
     """结构化自检与可复制清单必须同源：行数、顺序、内容一致，级别只在结构化版里。"""
     st = dict(utils.default_settings())
     items = utils.self_check_items(st)
-    lines = utils.self_check_report(st)
+    lines = utils.format_self_check_report(items)
 
     assert items and len(items) == len(lines)
     assert all(set(("key", "value", "level")) == set(it) for it in items)
     assert all(it["level"] in ("ok", "warn", "missing") for it in items)
     for it, line in zip(items, lines):
         assert line.startswith(it["key"] + ":")
-        assert line.split(":", 1)[1].strip(), "每行都要有值"
-    # 值里可能有会变的项（磁盘剩余两次调用差 0.1 GB），只比不会变的那条
+        assert line.split(":", 1)[1].strip() == it["value"].strip()
     version_line = dict(zip([it["key"] for it in items], lines))["版本"]
     assert utils.APP_VER in version_line
 

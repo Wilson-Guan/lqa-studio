@@ -381,6 +381,43 @@ def test_cli_diag_writes_package_without_gui(tmp_path):
     assert "selfcheck_warnings=%d" % len(check["warnings"]) in meta
 
 
+def test_diagnostics_uses_one_self_check_for_text_json_and_totals(tmp_path, monkeypatch):
+    import json
+    import zipfile
+
+    import lqa_studio as studio
+    import utils
+
+    samples = []
+
+    def collect(_settings, _out_dirs=None):
+        samples.append("collected")
+        return [
+            {"key": "Disk", "value": f"sample {len(samples)}", "level": "ok"},
+            {"key": "Encoder", "value": "fallback available", "level": "warn"},
+            {"key": "Decoder", "value": "not installed", "level": "missing"},
+        ]
+
+    monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "self_check_items", collect)
+    monkeypatch.setattr(utils, "self_check_items", collect)
+    archive = tmp_path / "support.zip"
+    studio.build_diagnostics({}, archive, lite=True)
+
+    with zipfile.ZipFile(archive) as bundle:
+        text = bundle.read("selfcheck.txt").decode("utf-8")
+        report = json.loads(bundle.read("selfcheck.json"))
+        meta = bundle.read("meta.txt").decode("utf-8").splitlines()
+
+    assert samples == ["collected"]
+    assert [line.split(":", 1)[1].strip() for line in text.splitlines()] == [
+        item["value"] for item in report["items"]
+    ]
+    assert report["mode"] == "lite"
+    assert report["missing"] == ["Decoder"] and report["warnings"] == ["Encoder"]
+    assert {"selfcheck_missing=1", "selfcheck_warnings=1"} <= set(meta)
+
+
 def test_cli_self_check_json_is_machine_readable(tmp_path):
     """`--self-check --json`：结构化输出，缺必需组件时退出码 2（人读版仍返回 0）。"""
     import json

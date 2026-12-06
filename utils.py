@@ -26,7 +26,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.297"
+APP_VER = "1.8.298"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1412,16 +1412,18 @@ def self_check_items(st, out_dirs=None):
 
 
 def self_check_report(st, out_dirs=None):
-    """环境自检：能拉出一份可复制的体检清单，分发到别人机器上先看这个。
+    """采集并渲染一份可复制的环境自检清单。"""
+    return format_self_check_report(self_check_items(st, out_dirs))
 
-    只读环境，不修改任何东西；每一项都用 try 包住，单项失败不影响其它项。
-    """
+
+def format_self_check_report(items):
+    """把已采集的自检项渲染为人读文本，不重复执行检测。"""
     def disp_len(text):
         # 中文是双宽，直接 %-12s 会排得参差不齐
         return sum(2 if ord(ch) > 0x2E80 else 1 for ch in text)
 
     lines = []
-    for it in self_check_items(st, out_dirs):
+    for it in items:
         head = it["key"] + ":"
         lines.append("%s %s" % (head + " " * max(1, 12 - disp_len(head)), it["value"]))
     return lines
