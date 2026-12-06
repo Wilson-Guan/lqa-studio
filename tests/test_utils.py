@@ -762,8 +762,40 @@ def test_self_check_flags_short_screen(monkeypatch):
 def test_can_write_dir_detects_readonly_and_missing(tmp_path):
     """只读/不存在的目录要判成不可写：历史、设置、自更新都会靠它。"""
     assert utils.can_write_dir(str(tmp_path)) is True
-    assert not (tmp_path / ".lqa_write_probe").exists(), "探针文件要删掉"
+    assert list(tmp_path.iterdir()) == [], "探针文件要删掉"
     assert utils.can_write_dir(str(tmp_path / "nope")) is False
+
+
+def test_can_write_dir_keeps_existing_probe_named_file(tmp_path):
+    original = tmp_path / ".lqa_write_probe"
+    original.write_bytes(b"keep these original bytes")
+
+    assert utils.can_write_dir(tmp_path) is True
+    assert list(tmp_path.iterdir()) == [original]
+    assert original.read_bytes() == b"keep these original bytes"
+
+
+def test_self_check_write_probes_preserve_files(tmp_path, monkeypatch):
+    app_dir = tmp_path / "app"
+    out_dir = tmp_path / "output"
+    app_dir.mkdir()
+    out_dir.mkdir()
+    originals = {app_dir / ".lqa_write_probe": b"app sentinel",
+                 out_dir / ".lqa_write_probe": b"output sentinel"}
+    for path, payload in originals.items():
+        path.write_bytes(payload)
+
+    def unavailable(*args, **kwargs):
+        raise FileNotFoundError("synthetic offline environment")
+
+    monkeypatch.setattr(utils, "HERE", str(app_dir))
+    monkeypatch.setattr(utils, "run_hidden", unavailable)
+    monkeypatch.setattr(utils, "check_update", lambda *_args: {})
+    settings = dict(utils.default_settings(), mode="lite", out_root=str(out_dir))
+    items = {entry["key"]: entry for entry in utils.self_check_items(settings)}
+    assert items["程序目录"]["level"] == items["输出可写"]["level"] == "ok"
+    assert {path: path.read_bytes() for path in originals} == originals
+    assert set(app_dir.iterdir()) | set(out_dir.iterdir()) == set(originals)
 
 
 def test_self_check_flags_readonly_app_dir(monkeypatch):

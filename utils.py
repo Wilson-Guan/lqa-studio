@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import closing
 
@@ -25,7 +26,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.295"
+APP_VER = "1.8.296"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -271,7 +272,6 @@ def decode_16k(path, cancel=None):
             # 损坏/异常大的文件会让 ffmpeg 一直卡着；调用方在转写锁里，不能拖死全局
             return np.zeros(0, dtype="float32")
         return np.frombuffer(raw, dtype="float32")
-    import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".f32", prefix="lqa_dec_")
     os.close(fd)
     try:
@@ -800,6 +800,12 @@ def dir_size(path, max_files=5000):
     return total
 
 
+def _probe_dir_write(path):
+    """独占创建一个临时文件，写完仅清理本次创建的探针。"""
+    with tempfile.NamedTemporaryFile(mode="wb", dir=path, prefix=".lqa_write_probe-") as probe:
+        probe.write(b"ok")
+
+
 def can_write_dir(path):
     """能否在目录里创建文件（真的写一个探针再删掉，不靠权限位推断）。
 
@@ -809,10 +815,7 @@ def can_write_dir(path):
     try:
         if not os.path.isdir(path):
             return False
-        probe = os.path.join(path, ".lqa_write_probe")
-        with open(probe, "w", encoding="utf-8") as fh:
-            fh.write("ok")
-        os.remove(probe)
+        _probe_dir_write(path)
         return True
     except Exception:
         return False
@@ -1281,10 +1284,7 @@ def self_check_items(st, out_dirs=None):
             add("语言包库", shorten(db, 48))
     try:
         os.makedirs(root, exist_ok=True)
-        probe = os.path.join(root, ".lqa_write_probe")
-        with open(probe, "w", encoding="utf-8") as fh:
-            fh.write("ok")
-        os.remove(probe)
+        _probe_dir_write(root)
         add("输出可写", "是")
     except Exception as e:
         add("输出可写", "否：%s" % e, "missing")

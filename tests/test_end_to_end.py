@@ -315,7 +315,11 @@ def test_quote_check_report_falls_back_to_writable_dir(tmp_path):
 
     good = tmp_path / "ok" / "a_体检.csv"
     good.parent.mkdir()
+    original = good.parent / ".lqa_write_probe"
+    original.write_bytes(b"existing file")
     assert mod.writable_path(str(good)) == str(good)
+    assert list(good.parent.iterdir()) == [original]
+    assert original.read_bytes() == b"existing file"
 
     # Windows 上不存在的盘符目录必然不可写
     written = mod.writable_path("Z:/definitely/not/here/a_体检.csv")

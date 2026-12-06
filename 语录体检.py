@@ -121,25 +121,16 @@ def writable_path(path):
     转写十几分钟才写报告，最后一步因为目录只读（共享盘/权限/U 盘拔出）失败
     等于白跑，所以这里退让而不是抛异常。
     """
-    def usable(p):
-        d = os.path.dirname(os.path.abspath(p)) or "."
-        try:
-            if not os.path.isdir(d):
-                return False
-            probe = os.path.join(d, ".lqa_write_probe")
-            with open(probe, "w") as fh:
-                fh.write("x")
-            os.remove(probe)
-            return True
-        except Exception:
-            return False
+    import utils
+
+    def usable(candidate):
+        return utils.can_write_dir(os.path.dirname(os.path.abspath(candidate)))
 
     if usable(path):
         return path
     base = os.path.basename(path)
     cands = []
     try:
-        import utils
         root = utils.load_settings().get("out_root") or ""
         if root:
             cands.append(os.path.join(root, base))
