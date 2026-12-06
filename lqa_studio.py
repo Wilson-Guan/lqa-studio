@@ -24,6 +24,7 @@ import tkinter.font as tkfont
 import numpy as np
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from contextlib import closing
 
 import utils as utils_mod
 from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
@@ -39,6 +40,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, self_check_items,
+                   open_langpack_readonly,
                    quick_check,
                    tool_version,
                    diarize_audio, llm_judge, watch_directory,
@@ -244,21 +246,10 @@ def langpack_filter(words, col="all", idx_prefix=""):
     return where, args
 
 
-def _open_langpack_readonly(db):
-    """打开已有语言库，不在路径失效时创建新库。"""
-    import sqlite3
-    from pathlib import Path
-
-    uri = Path(db).absolute().as_uri()
-    if not uri.startswith("file:///"):
-        uri = uri.replace("file://", "file:////", 1)
-    return sqlite3.connect(uri + "?mode=ro", uri=True)
-
-
 def langpack_count(db, words, col="all", idx_prefix=""):
     """当前条件下的命中总数（只数不取，脚本判断覆盖率时用）。"""
     where, args = langpack_filter(words, col, idx_prefix)
-    con = _open_langpack_readonly(db)
+    con = open_langpack_readonly(db)
     try:
         return int(con.execute("select count(*) from lp where " + " and ".join(where),
                                list(args)).fetchone()[0])
@@ -269,7 +260,7 @@ def langpack_count(db, words, col="all", idx_prefix=""):
 def langpack_page(db, words, col="all", offset=0, limit=200, idx_prefix=""):
     """按关键词取一页语言包条目（idx, key, zh, en）。"""
     where, args = langpack_filter(words, col, idx_prefix)
-    con = _open_langpack_readonly(db)
+    con = open_langpack_readonly(db)
     try:
         sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
                + " order by idx limit ? offset ?")
@@ -2276,10 +2267,8 @@ class Studio:
 
     def _ph_worker(self, db):
         try:
-            import sqlite3
-            con = sqlite3.connect(db)
-            rows = con.execute("select idx, zh, en from lp where en is not null and en != ''").fetchall()
-            con.close()
+            with closing(open_langpack_readonly(db)) as con:
+                rows = con.execute("select idx, zh, en from lp where en is not null and en != ''").fetchall()
             bad = []
             for idx, zh, en in rows:
                 z, e = check_placeholders(zh, en)
@@ -2690,11 +2679,9 @@ class Studio:
                 self.q.put(("log_lang", tr("解码失败或无音轨")))
                 return
             segs = segment_quotes(audio)
-            import sqlite3
-            con = sqlite3.connect(db)
-            qrows = con.execute("select idx, zh, en from lp where idx like ? order by idx",
-                                (prefix + "%",)).fetchall()
-            con.close()
+            with closing(open_langpack_readonly(db)) as con:
+                qrows = con.execute("select idx, zh, en from lp where idx like ? order by idx",
+                                    (prefix + "%",)).fetchall()
             quotes = [(r[0], r[1] or "", r[2] or "") for r in qrows if r[2]]
             self.q.put(("log_lang", t("msg_quotes_summary") %
                         (len(audio) / 16000.0, len(segs), len(quotes), prefix)))
@@ -5510,10 +5497,8 @@ class Studio:
 
     def _ocr_match_worker(self, text, db, sink="ocr"):
         try:
-            import sqlite3
-            con = sqlite3.connect(db)
-            en_rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
-            con.close()
+            with closing(open_langpack_readonly(db)) as con:
+                en_rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
             cands = []
             for idx, en in en_rows:
                 n = normalize_quotes(en)

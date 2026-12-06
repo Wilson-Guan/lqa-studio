@@ -510,9 +510,65 @@ def test_langpack_queries_do_not_create_missing_database(tmp_path, query_name):
     assert not missing_db.exists()
 
 
+@pytest.mark.parametrize("module_name,reader,arguments", [
+    ("terminology", "scan_all_terms", ({},)),
+    ("语录体检", "load_quotes", ("qa_",)),
+])
+def test_auxiliary_langpack_readers_do_not_create_database(tmp_path, module_name, reader, arguments):
+    from importlib import import_module
+
+    db = tmp_path / "gone # 100%.db"
+    read_rows = getattr(import_module(module_name), reader)
+    with pytest.raises(sqlite3.OperationalError):
+        read_rows(*arguments, str(db))
+    assert not db.exists()
+
+
+@pytest.mark.parametrize("worker,log_kind,error_key", [
+    ("_ph_worker", "log_lang", "msg_ph_fail"),
+    ("_quotes_worker", "log_lang", "msg_quotes_fail"),
+    ("_ocr_match_worker", "ocr", "msg_match_fail"),
+])
+def test_langpack_workers_do_not_create_database(tmp_path, monkeypatch, worker, log_kind, error_key):
+    from queue import Queue
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "gone # 100%.db"
+    arguments = {
+        "_ph_worker": (str(db),),
+        "_quotes_worker": ("synthetic.wav", "qa_", str(db), "en"),
+        "_ocr_match_worker": ("synthetic OCR", str(db)),
+    }
+    app = studio_module.Studio.__new__(studio_module.Studio)
+    app.q = Queue()
+    monkeypatch.setattr(app, "_finish_job", lambda _job: None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda _path: [0.0])
+    monkeypatch.setattr(studio_module, "segment_quotes", lambda _audio: [])
+
+    getattr(app, worker)(*arguments[worker])
+    headline = studio_module.t(error_key).split("%s", 1)[0]
+    assert any(kind == log_kind and text.startswith(headline) for kind, text in app.q.queue)
+    assert not db.exists()
+
+
+def test_self_check_langpack_disappearance_does_not_create_database(tmp_path, monkeypatch):
+    import utils
+
+    db = tmp_path / "gone # 100%.db"
+    real_exists = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda path: path == str(db) or real_exists(path))
+    monkeypatch.setattr(utils, "HERE", str(tmp_path))
+    settings = dict(mode="pro", out_root=str(tmp_path / "out"), langpack_db=str(db))
+
+    items = {item["key"]: item for item in utils.self_check_items(settings)}
+    assert items["语言包条目"]["level"] == "warn"
+    assert not db.exists()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows UNC path")
 def test_langpack_readonly_uri_preserves_unc_path(monkeypatch):
-    import lqa_studio as studio_module
+    from utils import open_langpack_readonly
 
     calls = []
     connection = object()
@@ -522,8 +578,7 @@ def test_langpack_readonly_uri_preserves_unc_path(monkeypatch):
         return connection
 
     monkeypatch.setattr(sqlite3, "connect", open_database)
-    assert (studio_module._open_langpack_readonly(r"\\qa.invalid\share\lp # 100%.db")
-            is connection)
+    assert open_langpack_readonly(r"\\qa.invalid\share\lp # 100%.db") is connection
     assert calls == [("file:////qa.invalid/share/lp%20%23%20100%25.db?mode=ro", {"uri": True})]
 
 

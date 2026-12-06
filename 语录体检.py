@@ -26,10 +26,10 @@ import difflib
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 import wave
+from contextlib import closing
 
 import numpy as np
 
@@ -208,10 +208,11 @@ def write_csv(path, fieldnames, rows):
 
 
 def load_quotes(prefix, db=None):
-    conn = sqlite3.connect(db or DB)
-    rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
-                        (prefix + "%",)).fetchall()
-    conn.close()
+    from utils import open_langpack_readonly
+
+    with closing(open_langpack_readonly(db or DB)) as conn:
+        rows = conn.execute("select idx, zh, en from lp where idx like ? order by idx",
+                            (prefix + "%",)).fetchall()
     return [(r[0], r[1] or "", r[2] or "") for r in rows if r[2]]
 
 

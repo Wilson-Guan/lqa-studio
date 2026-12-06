@@ -6,8 +6,9 @@ import os
 import re
 import subprocess
 import time
+from contextlib import closing
 
-from utils import HERE
+from utils import HERE, open_langpack_readonly
 
 CACHE_PATH = os.path.join(HERE, "terminology_cache.json")
 LOCAL_TERMS_PATH = os.path.join(HERE, "local_terms.json")
@@ -284,8 +285,6 @@ def _words(s):
 def scan_all_terms(terms=None, db_path=None, progress=None):
     """全量扫描语言包 en 列，返回可疑术语条目 [(idx, en, [(词, 对应中文)])]。
     可疑 = 大写短语与某标准译法词级重叠 ≥2 但不完全相同。progress 可选回调。"""
-    import sqlite3
-    from utils import HERE
     if terms is None:
         terms = load_terms()
     en_std = {}
@@ -307,9 +306,8 @@ def scan_all_terms(terms=None, db_path=None, progress=None):
                     by_word.setdefault(w, []).append(low)
     term_order = {low: i for i, low in enumerate(en_words)}
     db = db_path or os.path.join(HERE, "langpack.db")
-    con = sqlite3.connect(db)
-    rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
-    con.close()
+    with closing(open_langpack_readonly(db)) as con:
+        rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
     results = []
     total = len(rows)
     memo = {}          # 同一个短语在成百上千条里重复出现，查一次就够

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import closing
 
 import numpy as np
 
@@ -24,7 +25,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.271"
+APP_VER = "1.8.272"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1129,6 +1130,17 @@ def primary_screen_size():
         return 0, 0
 
 
+def open_langpack_readonly(db):
+    """打开已有语言库；路径失效时不创建新库。"""
+    import sqlite3
+    from pathlib import Path
+
+    uri = Path(db).absolute().as_uri()
+    if not uri.startswith("file:///"):
+        uri = uri.replace("file://", "file:////", 1)
+    return sqlite3.connect(uri + "?mode=ro", uri=True)
+
+
 def self_check_items(st, out_dirs=None):
     """环境自检的结构化版本：返回 [{key, value, level}]，level ∈ ok/warn/missing。
 
@@ -1266,10 +1278,8 @@ def self_check_items(st, out_dirs=None):
         "ok" if free is None or free > 1024 ** 3 else "warn")
     if db and os.path.exists(db) and not lite:
         try:
-            import sqlite3
-            con = sqlite3.connect(db)
-            n = con.execute("select count(*) from lp").fetchone()[0]
-            con.close()
+            with closing(open_langpack_readonly(db)) as con:
+                n = con.execute("select count(*) from lp").fetchone()[0]
             add("语言包条目", "%d 条" % n)
         except Exception as e:
             add("语言包条目", "读取失败：%s" % e, "warn")
