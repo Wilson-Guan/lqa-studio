@@ -7362,12 +7362,15 @@ def main():
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
                        "[--idx-prefix 19551501] [--limit N] [--count] [--db 语言包.sqlite]")
             raise SystemExit(2)
-        db = ""
-        if "--db" in sys.argv:
-            dpos = sys.argv.index("--db")
-            if len(sys.argv) > dpos + 1:
-                db = sys.argv[dpos + 1]
-        db = db or (_st.get("langpack_db") or "")
+        explicit_db = "--db" in sys.argv
+        if explicit_db:
+            db_pos = sys.argv.index("--db") + 1
+            db = sys.argv[db_pos] if db_pos < len(sys.argv) else ""
+            if not db.strip() or db.startswith("--"):
+                _cli_print_err("--db 需要一个语言包数据库文件路径")
+                raise SystemExit(2)
+        else:
+            db = _st.get("langpack_db") or ""
         col = "all"
         if "--col" in sys.argv:
             cpos = sys.argv.index("--col")
@@ -7385,10 +7388,13 @@ def main():
                 except Exception:
                     _cli_print("--limit 需要一个正整数")
                     raise SystemExit(2)
-        if not db or not os.path.exists(db):
-            _cli_print("找不到语言包数据库：请用 --db 指定（或先在设置里选好）")
+        if not os.path.isfile(db):
+            if explicit_db:
+                _cli_print_err("--db 指定的语言包数据库不是文件：%s" % db)
+            else:
+                _cli_print_err("找不到语言包数据库：请用 --db 指定（或先在设置里选好）")
             raise SystemExit(2)
-        if "--db" not in sys.argv:
+        if not explicit_db:
             # 没显式给 --db 时说明实际用的是哪个库：多项目多语言包时防止查错库
             _cli_print_err("语言包：%s" % db)
         prefix = ""

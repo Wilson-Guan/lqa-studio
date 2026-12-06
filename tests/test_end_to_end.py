@@ -642,6 +642,43 @@ def test_cli_lang_search_queries_langpack(tmp_path):
     assert run("--lang-search", "x", "--db", str(tmp_path / "nope.db")).returncode == 2
 
 
+@pytest.mark.parametrize("path_kind", ["absent", "empty", "next-option", "directory", "missing", "default"])
+def test_cli_lang_search_only_uses_configured_db_when_unspecified(
+        tmp_path, monkeypatch, capsys, path_kind):
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    fallback = tmp_path / "configured.db"
+    with closing(sqlite3.connect(fallback)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.execute("insert into lp values ('qa_01', 'Key', '中', 'Needle')")
+    missing = str(tmp_path / "missing.db")
+    options = {"absent": ["--db"], "empty": ["--db", ""], "next-option": [],
+               "directory": ["--db", str(tmp_path)], "missing": ["--db", missing], "default": []}
+    args = ["lqa_studio.py", "--lang-search", "Needle", "--count"] + options[path_kind]
+    if path_kind == "next-option":
+        args.insert(-1, "--db")
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {"langpack_db": str(fallback)})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv", args)
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    output = capsys.readouterr()
+    if path_kind == "default":
+        assert exit_status.value.code == 0 and output.out.strip() == "1"
+        assert str(fallback) in output.err
+    else:
+        assert exit_status.value.code == 2
+        assert output.out == ""
+        assert "--db" in output.err
+        if path_kind in ("directory", "missing"):
+            assert options[path_kind][-1] in output.err
+        assert str(fallback) not in output.err
+
+
 def test_cli_print_survives_windowed_stdout():
     """打包成窗口程序时 sys.stdout 是 None：命令行开关不能因为「没有控制台」而崩。"""
     import importlib.util
