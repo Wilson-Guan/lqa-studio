@@ -31,6 +31,12 @@ jobs:
   build:
     needs: test
     runs-on: windows-latest
+    env:
+      RELEASE_ASSETS: |
+        LQA-Studio.zip
+        installer/LQA-Studio-Setup.exe
+        LQA-Studio-Lite.zip
+        installer/LQA-Studio-Lite-Setup.exe
     steps:
       - uses: actions/checkout@v4
 
@@ -109,12 +115,20 @@ jobs:
           "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
           "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer_lite.iss
 
+      - name: Verify release assets
+        shell: pwsh
+        run: |
+          foreach ($path in ($env:RELEASE_ASSETS.Trim() -split '\r?\n')) {
+            $file = Get-Item -LiteralPath $path -ErrorAction Stop
+            if ($file.PSIsContainer -or $file.Length -le 0) {
+              throw "Release asset must be a non-empty file: $path"
+            }
+            Write-Host "$path ($($file.Length) bytes)"
+          }
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            LQA-Studio.zip
-            installer/LQA-Studio-Setup.exe
-            LQA-Studio-Lite.zip
-            installer/LQA-Studio-Lite-Setup.exe
+          files: ${{ env.RELEASE_ASSETS }}
+          fail_on_unmatched_files: true
           generate_release_notes: true
