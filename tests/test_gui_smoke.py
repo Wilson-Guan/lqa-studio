@@ -5078,26 +5078,46 @@ def test_quotes_export_reports_locked_path_and_retries(
     root.update()
 
 
-def test_hist_export_warns_when_capped(studio_app, tmp_path, monkeypatch):
-    """历史导出撞上限时也要说「已截断」，与语言包导出保持一致。"""
-    import lqa_studio as L
+@pytest.mark.parametrize("match_count", [1, 2, 3])
+def test_hist_export_truncation_uses_results_snapshot(studio_app, tmp_path, monkeypatch, match_count):
+    import csv
+
+    import lqa_studio as studio_module
 
     studio, root = studio_app
-    out = tmp_path / "out"
-    out.mkdir()
-    studio.out_root = str(out)
-    for i in range(3):
-        p = tmp_path / ("a%d.png" % i)      # 同一路径只留一条记录，这里要三条不同的
-        p.write_bytes(b"x")
-        L.history.add("shot", str(p))
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    cap = 2
+    names = [f"shot-{number}.png" for number in range(match_count)]
+    for name in names:
+        path = tmp_path / name
+        path.write_bytes(b"x")
+        studio_module.history.add("shot", str(path))
+    late = tmp_path / "late.png"
+    late.write_bytes(b"x")
+    query = studio_module.history.search
 
-    monkeypatch.setattr(L, "HIST_EXPORT_CAP", 2)
+    def search_then_add(*args, **kwargs):
+        rows = query(*args, **kwargs)
+        studio_module.history.add("shot", str(late))
+        return rows
+
+    monkeypatch.setattr(studio_module.history, "search", search_then_add)
+    monkeypatch.setattr(studio_module, "HIST_EXPORT_CAP", cap)
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
     studio._export_hist_csv()
 
-    assert shown and shown[-1][1] == "warn"
-    assert "2" in shown[-1][0] and "截断" in shown[-1][0]
+    path, = output.glob("history_*.csv")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        assert [row["名称"] for row in csv.DictReader(handle)] == names[-cap:][::-1]
+    assert studio_module.history.count() == match_count + 1
+    if match_count > cap:
+        assert shown == [(studio_module.t("msg_export_truncated") % cap, "warn")]
+    else:
+        assert shown == [(studio_module.t("msg_hist_exported") %
+                          (match_count, str(path)), "ok")]
     root.update()
 
 

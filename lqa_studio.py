@@ -3241,11 +3241,13 @@ class Studio:
             return
         q, kind, date_from, date_to, order = flt
         # 导出跟随当前筛选：以前固定导出全库，筛完再导出会得到一堆无关行
-        rows = history.search(q, HIST_EXPORT_CAP, kind, date_from, date_to, order)
-        total = history.count_matches(q, kind, date_from, date_to)
+        rows = history.search(q, HIST_EXPORT_CAP + 1, kind, date_from, date_to, order)
         if not rows:
             self.toast.show(tr("没有历史记录"), "warn")
             return
+        truncated = len(rows) > HIST_EXPORT_CAP
+        if truncated:
+            rows = rows[:HIST_EXPORT_CAP]
         path = self._export_path("history")
         try:
             import csv as _csv
@@ -3258,8 +3260,7 @@ class Studio:
                     body = text or ""
                     w.writerow([kind, p, name, size or 0, body[:200], len(body),
                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created))])
-            if total > len(rows):
-                # 超过上限时明说：不然用户以为「筛选里的都导出来了」
+            if truncated:
                 self.toast.show(t("msg_export_truncated") % HIST_EXPORT_CAP, "warn")
             else:
                 self.toast.show(t("msg_hist_exported") % (len(rows), path), "ok")
