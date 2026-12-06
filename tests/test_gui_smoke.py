@@ -3443,6 +3443,77 @@ def test_shot_report_labels_judgment_not_ocr(studio_app, monkeypatch, tmp_path):
     root.update()
 
 
+@pytest.mark.parametrize("initial_mode", ["lite", "pro"])
+def test_shot_report_button_copies_basic_info_in_lite(studio_root, monkeypatch, tmp_path, initial_mode):
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=initial_mode, ui_scale="1.0",
+                    out_root=str(tmp_path / "captures"), onboarded=True, watch_enabled=False)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    monkeypatch.setattr(studio_module, "save_settings", lambda _settings: True)
+    monkeypatch.setattr(studio_module, "enum_windows", lambda: [])
+    monkeypatch.setattr(studio_module.Toast, "show", lambda *_args, **_kwargs: None)
+    copied = []
+    monkeypatch.setattr(studio_module, "copy_text", lambda text: copied.append(text) or True)
+
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (initial_mode == "lite")
+    source = tmp_path / "sample.png"
+    Image.new("RGB", (40, 30)).save(source)
+    studio._last_shot_win = "Synthetic window"
+    translate = studio_module.t
+    basic_report = [
+        translate("rep_shot") % str(source),
+        translate("rep_time") % time.strftime("%Y-%m-%d %H:%M:%S",
+                                             time.localtime(source.stat().st_mtime)),
+        translate("rep_size") % "40x30",
+        translate("rep_window") % "Synthetic window",
+    ]
+
+    def copy_report():
+        studio._show_gal(str(source))
+        widgets = [studio.pages["shot"]]
+        for widget in widgets:
+            widgets.extend(widget.winfo_children())
+        button, = [widget for widget in widgets if isinstance(widget, studio_module.Button)
+                   and widget._text == translate("btn_copy_report")]
+        button._on_press(None)
+        button._on_release(None)
+        assert len(copied) == 1
+        return copied.pop()
+
+    def switch_to(mode):
+        studio.cb_mode.set(translate("mode_" + mode))
+        studio.save_st()
+        studio_root.update()
+        assert studio.is_lite == (mode == "lite") and studio.st["mode"] == mode
+
+    def pro_report(text):
+        return "\n".join(basic_report + [translate("rep_ocr"), "```", text, "```"])
+
+    if initial_mode == "pro":
+        old_result = studio.txt_ocr
+        studio._handle(("ocr", "OCR from the previous Pro view"))
+        assert copy_report() == pro_report("OCR from the previous Pro view")
+        switch_to("lite")
+        assert not old_result.winfo_exists()
+    else:
+        assert not hasattr(studio, "txt_ocr")
+
+    assert copy_report() == "\n".join(basic_report)
+
+    switch_to("pro")
+    assert studio.txt_ocr.winfo_exists()
+    assert copy_report() == pro_report(translate("rep_no_ocr"))
+    for empty_result in ("", " \n\t "):
+        studio._handle(("ocr", empty_result))
+        assert copy_report() == pro_report(translate("rep_no_ocr"))
+    studio._handle(("ocr", "Current Pro OCR"))
+    assert copy_report() == pro_report("Current Pro OCR")
+
+
 def test_hist_missing_filter_shows_missing_count(studio_app, tmp_path):
     """「只看失效」时信息行要写「N 条失效」，而不是「N 条匹配」。"""
     import os

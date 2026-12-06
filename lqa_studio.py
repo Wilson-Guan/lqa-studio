@@ -5216,18 +5216,17 @@ class Studio:
                 size = "%dx%d" % im.size
         except Exception:
             pass
-        ocr = ""
-        if not getattr(self.txt_ocr, "_ph", True):
-            ocr = self.txt_ocr.get("1.0", "end").strip()
         lines = [t("rep_shot") % path, t("rep_time") % when, t("rep_size") % size]
         win = getattr(self, "_last_shot_win", "")
         if win:
             lines.append(t("rep_window") % win)
-        # 跑过「匹配语言包」后结果框里是判读行（含 "=> ["），标题不能还写 OCR
-        lines.append(t("rep_match") if re.search(r"=>\s*\[", ocr) else t("rep_ocr"))
-        lines.append("```")
-        lines.append(ocr or t("rep_no_ocr"))
-        lines.append("```")
+        if not self.is_lite:
+            ocr = "" if getattr(self.txt_ocr, "_ph", True) else self.txt_ocr.get("1.0", "end").strip()
+            # 跑过「匹配语言包」后结果框里是判读行（含 "=> ["），标题不能还写 OCR
+            lines.append(t("rep_match") if re.search(r"=>\s*\[", ocr) else t("rep_ocr"))
+            lines.append("```")
+            lines.append(ocr or t("rep_no_ocr"))
+            lines.append("```")
         text = chr(10).join(lines)
         self._copy_or_show(text, t("btn_copy_report"))
 
