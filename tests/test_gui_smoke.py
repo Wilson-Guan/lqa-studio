@@ -3483,7 +3483,7 @@ def test_history_missing_only_filter(studio_app, tmp_path):
     root.update()
 
 
-def test_exports_land_in_output_root(studio_app, tmp_path):
+def test_exports_land_in_output_root(studio_app, tmp_path, monkeypatch):
     """导出文件落用户选的输出目录，不在（可能不可写的）安装目录。"""
     import lqa_studio as L
 
@@ -3497,7 +3497,9 @@ def test_exports_land_in_output_root(studio_app, tmp_path):
     studio._export_hist_csv()
     files = list(out.glob("history_*.csv"))
     assert files, "导出应落在 out_root"
-    studio._lang_rows = [("1", "k", "中", "en")]
+    rows = [("1", "k", "中", "en")]
+    studio._lang_rows = rows
+    monkeypatch.setattr(studio, "_lang_all_rows", lambda cap: rows)
     studio._export_lang_csv()
     assert list(out.glob("lang_search_*.csv"))
     root.update()
@@ -4915,6 +4917,61 @@ def test_lang_export_cap_matches_rows_written(studio_app, tmp_path, monkeypatch,
         assert shown == [(studio_module.t("msg_export_truncated") % cap, "warn")]
     else:
         assert shown == [(studio_module.t("msg_exported_path") % str(path), "ok")]
+    root.update()
+
+
+@pytest.mark.parametrize("failed_offset", [0, 1000])
+def test_lang_export_does_not_write_partial_results_on_query_failure(
+        studio_app, tmp_path, monkeypatch, failed_offset):
+    import csv
+    import sqlite3
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    match_count = 1205
+    db = tmp_path / "lp.db"
+    with sqlite3.connect(db) as connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)",
+                               ((f"k{index:04d}", "key", "中", f"Needle {index}")
+                                for index in range(match_count)))
+    connection.close()
+
+    studio.st["langpack_db"] = str(db)
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    assert len(studio._lang_rows) == 200
+
+    output = tmp_path / "out"
+    output.mkdir()
+    studio.out_root = str(output)
+    page = studio._lang_page
+    problem = "language database temporarily unavailable"
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda message, kind: shown.append((message, kind)))
+
+    def interrupted_page(offset, limit):
+        if offset == failed_offset:
+            raise sqlite3.OperationalError(problem)
+        return page(offset, limit)
+
+    with monkeypatch.context() as faults:
+        faults.setattr(studio, "_lang_page", interrupted_page)
+        studio._export_lang_csv()
+        assert not list(output.glob("lang_search_*.csv"))
+        assert shown == [(studio_module.t("msg_query_fail") % problem, "err")]
+
+    studio._export_lang_csv()
+    path, = output.glob("lang_search_*.csv")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        assert sum(1 for _row in csv.DictReader(handle)) == match_count
+    assert shown[-1] == (studio_module.t("msg_exported_path") % str(path), "ok")
+
+    monkeypatch.setattr(studio, "_lang_page", lambda offset, limit: [])
+    studio._export_lang_csv()
+    assert list(output.glob("lang_search_*.csv")) == [path]
+    assert shown[-1] == (studio_module.t("msg_lang_no_hit") % "Needle", "warn")
     root.update()
 
 

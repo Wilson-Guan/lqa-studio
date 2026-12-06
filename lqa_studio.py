@@ -2487,13 +2487,19 @@ class Studio:
         self.toast.show(t("msg_exported_n_path") % (n, path), "ok")
 
     def _export_lang_csv(self):
-        rows = getattr(self, "_lang_rows", None)
-        if not rows:
+        if not getattr(self, "_lang_rows", None):
             self.toast.show(tr("先搜索"), "warn")
             return
         # 导出应是「这次搜索的全部命中」，而不是屏幕上已加载的那一页：
         # 界面上是 200 条一页、按了「加载更多」才有下一页，导出却只给 200 条会很坑
-        rows = self._lang_all_rows(cap=LANG_EXPORT_CAP + 1) or rows
+        try:
+            rows = self._lang_all_rows(cap=LANG_EXPORT_CAP + 1)
+        except Exception as exc:
+            self.toast.show(t("msg_query_fail") % exc, "err")
+            return
+        if not rows:
+            self.toast.show(t("msg_lang_no_hit") % " ".join(self._lang_words), "warn")
+            return
         truncated = len(rows) > LANG_EXPORT_CAP
         if truncated:
             rows = rows[:LANG_EXPORT_CAP]
@@ -2519,18 +2525,13 @@ class Studio:
             return []
         out = []
         offset = 0
-        try:
-            while len(out) < cap:
-                limit = min(chunk, cap - len(out))
-                rows = self._lang_page(offset, limit)
-                if not rows:
-                    break
-                out.extend(rows)
-                if len(rows) < limit:
-                    break
-                offset += limit
-        except Exception:
-            return out
+        while len(out) < cap:
+            limit = min(chunk, cap - len(out))
+            rows = self._lang_page(offset, limit)
+            out.extend(rows)
+            if len(rows) < limit:
+                break
+            offset += limit
         return out
 
     def _export_scan_csv(self):
