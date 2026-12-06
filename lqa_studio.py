@@ -7411,18 +7411,18 @@ def main():
             try:
                 _cli_print(str(langpack_count(db, words, col, prefix)))
             except Exception as e:
-                _cli_print("查询失败：%s" % e)
+                _cli_print_err("查询失败：%s" % e)
                 raise SystemExit(1)
             raise SystemExit(0)
         try:
             rows = langpack_page(db, words, col, 0, limit, prefix)
         except Exception as e:
-            _cli_print("查询失败：%s" % e)
+            _cli_print_err("查询失败：%s" % e)
             raise SystemExit(1)
         for idx, key, zh, en in rows:
             _cli_print("%s\t%s\t%s\t%s" % (idx or "", key or "", zh or "", en or ""))
         if not rows:
-            _cli_print("没有匹配的条目（关键词 %r）" % q)
+            _cli_print_err("没有匹配的条目（关键词 %r）" % q)
         raise SystemExit(0)
     if "--prune-history" in sys.argv:
         # 无界面清理旧索引：长期用下来老记录会拖慢搜索/统计，脚本也能定期跑

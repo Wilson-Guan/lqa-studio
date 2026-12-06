@@ -630,7 +630,8 @@ def test_cli_lang_search_queries_langpack(tmp_path):
 
     # 无结果、参数错误、库不存在分别给明确结论
     none = run("--lang-search", "nothing-here", "--db", db)
-    assert none.returncode == 0 and "没有匹配" in none.stdout
+    assert none.returncode == 0
+    assert none.stdout == "" and "没有匹配" in none.stderr
     assert run("--lang-search", "x", "--db", db, "--col", "bogus").returncode == 2
     assert run("--lang-search", "x", "--db", str(tmp_path / "nope.db")).returncode == 2
 
@@ -817,6 +818,32 @@ def test_cli_lang_search_rejects_incomplete_filters(tmp_path, monkeypatch, capsy
     assert exit_status.value.code == 2
     assert output.out == ""
     assert flag in output.err
+
+
+@pytest.mark.parametrize("count_only", [False, True], ids=["rows", "count"])
+def test_cli_lang_search_keeps_database_errors_out_of_result_stream(
+        tmp_path, monkeypatch, capsys, count_only):
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "wrong-schema.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table unrelated (entry text)")
+    args = ["lqa_studio.py", "--lang-search", "Needle", "--db", str(db)]
+    if count_only:
+        args.append("--count")
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    output = capsys.readouterr()
+    assert exit_status.value.code == 1
+    assert output.out == ""
+    assert "查询失败" in output.err and "no such table: lp" in output.err
 
 
 def test_cli_print_survives_windowed_stdout():
