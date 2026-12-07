@@ -94,18 +94,16 @@ def _mask_secret(value):
 
 
 @contextmanager
-def _csv_writer(path, *, replace_existing=False):
-    """关闭完整 CSV 后才发布，默认不覆盖同名文件。"""
-    import csv
-
+def _staged_export(path, *, prefix, encoding="utf-8", newline=None, replace_existing=False):
+    """在目标目录写完整文件，关闭后才发布。"""
     folder = os.path.dirname(os.path.abspath(path))
     staged = tempfile.NamedTemporaryFile(
-        mode="w", dir=folder, prefix=".lqa-csv-", suffix=".tmp",
-        delete=False, newline="", encoding="utf-8-sig",
+        mode="w", dir=folder, prefix=prefix, suffix=".tmp",
+        delete=False, newline=newline, encoding=encoding,
     )
     try:
         with staged:
-            yield csv.writer(staged)
+            yield staged
         publish = os.replace if replace_existing else publish_new_file
         publish(staged.name, path)
     finally:
@@ -113,6 +111,16 @@ def _csv_writer(path, *, replace_existing=False):
             os.unlink(staged.name)
         except OSError:
             pass
+
+
+@contextmanager
+def _csv_writer(path, *, replace_existing=False):
+    """关闭完整 CSV 后才发布，默认不覆盖同名文件。"""
+    import csv
+
+    with _staged_export(path, prefix=".lqa-csv-", encoding="utf-8-sig", newline="",
+                        replace_existing=replace_existing) as stream:
+        yield csv.writer(stream)
 
 
 def build_diagnostics(st, path, lite=False):
@@ -4709,8 +4717,8 @@ class Studio:
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(text + "\n")
+            with _staged_export(path, prefix=".lqa-text-", replace_existing=True) as stream:
+                stream.write(text + "\n")
             self._last_txt = path
             self.toast.show(t("msg_saved_at") % path, "ok")
         except Exception as e:
@@ -4848,8 +4856,8 @@ class Studio:
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(srt)
+            with _staged_export(path, prefix=".lqa-text-", replace_existing=True) as stream:
+                stream.write(srt)
             n = srt.count(" --> ")
             self.toast.show(t("msg_exported") % n, "ok")
         except Exception as e:

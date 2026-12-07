@@ -5515,6 +5515,99 @@ def test_save_as_csv_preserves_existing_report_until_publish(
     root.update()
 
 
+@pytest.mark.parametrize("scope", ["transcribe-txt", "audio-txt", "srt"])
+@pytest.mark.parametrize("scenario", ["new-write", "replace-write", "replace-publish", "replace-success"])
+def test_save_as_text_publishes_only_complete_output(studio_app, tmp_path, monkeypatch, scope, scenario):
+    from pathlib import Path
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    transcript = studio.txt_a if scope == "audio-txt" else studio.txt_t
+    transcript.configure(state="normal")
+    transcript.delete("1.0", "end")
+    transcript._ph = False
+    text = "[  1.00-  2.50] 合成转写"
+    transcript.insert("1.0", text)
+    output = tmp_path / "exports"
+    output.mkdir()
+    target = output / ("chosen.srt" if scope == "srt" else "chosen.txt")
+    expected = ("1\n00:00:01,000 --> 00:00:02,500\n合成转写\n"
+                if scope == "srt" else text + "\n")
+    previous = b"previous valid export\r\n"
+    if scenario != "new-write":
+        target.write_bytes(previous)
+    previous_txt = str(tmp_path / "source.txt")
+    studio._last_txt = previous_txt
+    shown = []
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **kwargs: str(target))
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    if scenario.endswith("-write"):
+        named_temp = studio_module.tempfile.NamedTemporaryFile
+
+        def fail_after_partial_write(stream):
+            write = stream.write
+
+            def interrupted(text):
+                write(text[:3])
+                raise OSError("injected text write failure")
+
+            monkeypatch.setattr(stream, "write", interrupted)
+            return stream
+
+        def open_for_export(path, mode, **kwargs):
+            stream = open(path, mode, **kwargs)
+            return fail_after_partial_write(stream) if path == str(target) and mode == "w" else stream
+
+        def stage_for_export(**kwargs):
+            stream = named_temp(**kwargs)
+            return fail_after_partial_write(stream) if Path(stream.name).parent == output else stream
+
+        monkeypatch.setattr(studio_module, "open", open_for_export, raising=False)
+        monkeypatch.setattr(studio_module.tempfile, "NamedTemporaryFile", stage_for_export)
+    else:
+        replace = studio_module.os.replace
+        attempted = []
+
+        def publish(source, destination):
+            if destination == str(target):
+                staged = Path(source)
+                assert staged.parent == output
+                assert staged.read_text(encoding="utf-8") == expected
+                assert target.read_bytes() == previous
+                attempted.append(destination)
+                if scenario == "replace-publish":
+                    raise PermissionError(13, "injected text publish failure", source, None, destination)
+            return replace(source, destination)
+
+        monkeypatch.setattr(studio_module.os, "replace", publish)
+
+    if scope == "srt":
+        studio._export_srt()
+    else:
+        studio._save_as(transcript)
+
+    if not scenario.endswith("-write"):
+        assert attempted == [str(target)]
+    if scenario == "replace-success":
+        assert shown[-1][1] == "ok", shown
+        assert target.read_bytes() == expected.replace("\n", os.linesep).encode("utf-8")
+        assert studio._last_txt == (previous_txt if scope == "srt" else str(target))
+    else:
+        assert shown[-1][1] == "err", shown
+        if scope == "srt" and scenario == "replace-publish":
+            assert shown[-1][0] == studio_module.t("msg_export_locked") % target.name
+        assert studio._last_txt == previous_txt
+        if scenario == "new-write":
+            assert not target.exists()
+        else:
+            assert target.read_bytes() == previous
+    expected_paths = [] if scenario == "new-write" else [target]
+    assert list(output.iterdir()) == expected_paths
+    root.update()
+
+
 def test_hist_export_reports_true_text_length(studio_app, tmp_path):
     """导出正文只给前 200 字，但「文本长度」列必须是真实长度。"""
     import csv
