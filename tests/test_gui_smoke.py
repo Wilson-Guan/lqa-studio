@@ -3633,14 +3633,27 @@ def test_clean_missing_requires_confirmed_current_scope(
     root.update()
 
 
-def test_export_paths_do_not_overwrite(studio_app, tmp_path):
-    """同一秒连点两次导出不能互相覆盖（unique_path 加后缀）。"""
-    studio, root = studio_app
+@pytest.mark.parametrize(("second_stamp", "expected_name"), [
+    ("20261207_083736", "history_20261207_083736-1.csv"),
+    ("20261207_083737", "history_20261207_083737.csv"),
+], ids=["same-second", "next-second"])
+def test_export_paths_do_not_overwrite(
+        studio_app, tmp_path, monkeypatch, second_stamp, expected_name):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
     studio.out_root = str(tmp_path)
-    a = studio._export_path("history")
-    open(a, "w", encoding="utf-8").write("x")
-    b = studio._export_path("history")
-    assert a != b and b.endswith("-1.csv"), (a, b)
+    timestamps = iter(["20261207_083736", second_stamp])
+    existing = tmp_path / "history_20261207_083736.csv"
+    with monkeypatch.context() as clock:
+        clock.setattr(studio_module, "time", SimpleNamespace(strftime=lambda _format: next(timestamps)))
+        assert studio._export_path("history") == str(existing)
+        existing.write_text("previous report", encoding="utf-8")
+        assert studio._export_path("history") == str(tmp_path / expected_name)
+    assert existing.read_text(encoding="utf-8") == "previous report"
+    assert not (tmp_path / expected_name).exists()
 
 
 def test_instant_save_failure_is_visible(studio_app, monkeypatch):
