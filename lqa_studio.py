@@ -2084,7 +2084,7 @@ class Studio:
                   or "拒绝访问" in text)
         if locked:
             name = ""
-            filename = getattr(exc, "filename", "")
+            filename = getattr(exc, "filename2", None) or getattr(exc, "filename", "")
             if filename:
                 name = os.path.basename(str(filename))
             return t("msg_export_locked") % (name or "?")
@@ -2671,12 +2671,10 @@ class Studio:
             return
         try:
             path = self._export_path("quotes")
-            import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["开始", "结束", "判定", "得分", "idx", "转写文本"])
-                for s, e, verdict, sc, idx, text in results:
-                    w.writerow(["%.2f" % s, "%.2f" % e, verdict, "%.2f" % sc, idx, text])
+            with _csv_writer(path) as writer:
+                writer.writerow(["开始", "结束", "判定", "得分", "idx", "转写文本"])
+                for start, end, verdict, score, idx, text in results:
+                    writer.writerow(["%.2f" % start, "%.2f" % end, verdict, "%.2f" % score, idx, text])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as exc:
             self.toast.show(self._export_err(exc), "err")

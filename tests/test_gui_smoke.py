@@ -5256,7 +5256,7 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
 
 
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
-@pytest.mark.parametrize("scope", ["history", "language", "term-compare", "term-scan", "ledger"])
+@pytest.mark.parametrize("scope", ["history", "language", "term-compare", "term-scan", "ledger", "quotes"])
 def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         studio_app, tmp_path, monkeypatch, problem, scope):
     import csv
@@ -5298,12 +5298,18 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
     elif scope == "term-scan":
         studio._scan_results = [("1", "synthetic text", [("first term", "一"), ("second term", "二")])]
         export = studio._export_scan_csv
-    else:
+    elif scope == "ledger":
         assert studio_module.history.add_judgments([
             ("1", "format", "synthetic issue"),
             ("2", "terms", "synthetic issue"),
         ]) == 2
         export = studio._export_judgment_csv
+    else:
+        studio._quote_results = [
+            (0.0, 1.25, "一致", 0.95, "qa_001", "First synthetic result"),
+            (2.0, 3.25, "不同", 0.65, "qa_002", "Second synthetic result"),
+        ]
+        export = studio._export_quotes_csv
 
     if problem == "write":
         original_writer = csv.writer
@@ -5762,7 +5768,7 @@ def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_pat
     root.update()
 
 
-@pytest.mark.parametrize("failure_stage", ["prepare", "open"])
+@pytest.mark.parametrize("failure_stage", ["prepare", "publish"])
 def test_quotes_export_reports_locked_path_and_retries(
         studio_app, tmp_path, monkeypatch, failure_stage):
     import csv
@@ -5780,11 +5786,14 @@ def test_quotes_export_reports_locked_path_and_retries(
     def denied(*_args, **_kwargs):
         raise PermissionError(errno.EACCES, "access denied", str(destination))
 
+    def publish_denied(staged, target):
+        raise PermissionError(errno.EACCES, "access denied", staged, None, target)
+
     with monkeypatch.context() as faults:
         if failure_stage == "prepare":
             faults.setattr(studio, "_export_path", denied)
         else:
-            faults.setattr(studio_module, "open", denied, raising=False)
+            faults.setattr(studio_module, "publish_new_file", publish_denied)
         studio._export_quotes_csv()
     assert not destination.exists()
     assert shown == [(studio_module.t("msg_export_locked") % destination.name, "err")]
@@ -5792,7 +5801,10 @@ def test_quotes_export_reports_locked_path_and_retries(
     studio._export_quotes_csv()
     with destination.open(encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.reader(handle))
-    assert rows[1:] == [["0.00", "1.25", "一致", "0.95", "qa_001", "Synthetic result"]]
+    assert rows == [
+        ["开始", "结束", "判定", "得分", "idx", "转写文本"],
+        ["0.00", "1.25", "一致", "0.95", "qa_001", "Synthetic result"],
+    ]
     assert shown[-1] == (studio_module.t("msg_exported_path") % str(destination), "ok")
     root.update()
 
