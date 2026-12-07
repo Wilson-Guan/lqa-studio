@@ -39,10 +39,13 @@ def make_tk_root():
             can_retry = reason == 'invalid command name "tcl_findlibrary"'
             if reason.startswith(("can't find a usable init.tcl", "can't find a usable tk.tcl",
                                   'couldn\'t read file "')):
-                scripts = re.findall(r'couldn\'t read file "([^"\r\n]+)":', str(error))
-                can_retry = bool(scripts) and all(
-                    Path(script).suffix.lower() == ".tcl" and Path(script).is_file()
-                    for script in scripts)
+                names = re.findall(r'couldn\'t read file "([^"\r\n]+)":', str(error))
+                resources = [Path(name) for name in names]
+                can_retry = bool(resources) and all(
+                    path.is_file() and (path.suffix.lower() == ".tcl" or
+                                        (path.suffix.lower() == ".msg" and
+                                         path.parent.name.lower() == "msgs"))
+                    for path in resources)
             if not can_retry:
                 raise
             warnings.warn(f"Tk initialization: {error}; retrying once", RuntimeWarning,
