@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """核心纯函数单元测试。"""
 import numpy as np
+import pytest
 
 import os
 import subprocess
@@ -379,8 +380,11 @@ def test_save_settings_reports_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path / "ok.json"))
     assert utils.save_settings({"theme": "dark"}) is True
 
-    monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path))   # 路径是目录 -> 必然失败
+    directory = tmp_path / "not-a-file"
+    directory.mkdir()
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(directory))
     assert utils.save_settings({"theme": "dark"}) is False
+    assert set(tmp_path.iterdir()) == {directory, tmp_path / "ok.json"}
 
 
 def test_crash_log_records_thread_name(tmp_path):
@@ -581,14 +585,55 @@ def test_save_settings_is_atomic(tmp_path, monkeypatch):
     monkeypatch.setattr(U, "SETTINGS_PATH", str(path))
     assert U.save_settings({"a": 1}) is True
     assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
-    assert not (tmp_path / "settings.json.tmp").exists()
+    assert set(tmp_path.iterdir()) == {path}
+
+    assert U.save_settings({"a": 2, "invalid": object()}) is False
+    assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
+    assert set(tmp_path.iterdir()) == {path}
 
     # 替换失败：返回 False、原文件不变、临时文件清掉
     monkeypatch.setattr(U.os, "replace",
                         lambda *a, **k: (_ for _ in ()).throw(OSError("locked")))
     assert U.save_settings({"a": 2}) is False
     assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
-    assert not (tmp_path / "settings.json.tmp").exists()
+    assert set(tmp_path.iterdir()) == {path}
+
+
+@pytest.mark.parametrize("second_saves", [True, False], ids=["publish", "replace-fails"])
+def test_overlapping_settings_saves_have_independent_staging(tmp_path, monkeypatch, second_saves):
+    import json
+
+    path = tmp_path / "settings.json"
+    previous = {"theme": "light", "comment": "初始"}
+    first = {"theme": "dark", "comment": "第一次"}
+    second = {"theme": "light", "comment": "第二次"}
+    path.write_text(json.dumps(previous), encoding="utf-8")
+    unrelated = tmp_path / "settings.json.tmp"
+    unrelated.write_bytes(b"not owned by either save")
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    publish = os.replace
+    staged_paths = []
+    second_result = []
+    between = []
+
+    def concurrent_replace(staged, destination):
+        staged_paths.append(staged)
+        if len(staged_paths) == 1:
+            second_result.append(utils.save_settings(second))
+            between.append(json.loads(path.read_text(encoding="utf-8")))
+        elif not second_saves:
+            raise PermissionError("synthetic replace failure")
+        publish(staged, destination)
+
+    monkeypatch.setattr(utils.os, "replace", concurrent_replace)
+
+    assert utils.save_settings(first) is True
+    assert second_result == [second_saves]
+    assert between == [second if second_saves else previous]
+    assert len(set(staged_paths)) == 2
+    assert json.loads(path.read_text(encoding="utf-8")) == first
+    assert unrelated.read_bytes() == b"not owned by either save"
+    assert set(tmp_path.iterdir()) == {path, unrelated}
 
 
 def test_parse_resolution_rules():
