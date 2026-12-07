@@ -2277,17 +2277,15 @@ class Studio:
     def _export_local_terms(self):
         try:
             import terminology
-            import csv as _csv
             local = terminology.load_local_terms()
             if not local:
                 self.toast.show(tr("没有本地术语"), "warn")
                 return
             path = self._export_path("local_terms")
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["中文", "English"])
+            with _csv_writer(path) as writer:
+                writer.writerow(["中文", "English"])
                 for zh, en in local.items():
-                    w.writerow([zh, en])
+                    writer.writerow([zh, en])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")

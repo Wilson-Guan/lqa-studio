@@ -5256,7 +5256,9 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
 
 
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
-@pytest.mark.parametrize("scope", ["history", "language", "term-compare", "term-scan", "ledger", "quotes"])
+@pytest.mark.parametrize("scope", [
+    "history", "language", "term-compare", "term-scan", "ledger", "quotes", "local-terms",
+])
 def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         studio_app, tmp_path, monkeypatch, problem, scope):
     import csv
@@ -5304,12 +5306,17 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
             ("2", "terms", "synthetic issue"),
         ]) == 2
         export = studio._export_judgment_csv
-    else:
+    elif scope == "quotes":
         studio._quote_results = [
             (0.0, 1.25, "一致", 0.95, "qa_001", "First synthetic result"),
             (2.0, 3.25, "不同", 0.65, "qa_002", "Second synthetic result"),
         ]
         export = studio._export_quotes_csv
+    else:
+        import terminology
+
+        monkeypatch.setattr(terminology, "load_local_terms", lambda: {"一": "first", "二": "second"})
+        export = studio._export_local_terms
 
     if problem == "write":
         original_writer = csv.writer
@@ -5352,6 +5359,34 @@ def test_csv_export_does_not_leave_partial_csv_or_overwrite(
         assert list(output.iterdir()) == [destination]
     else:
         assert not list(output.iterdir())
+    root.update()
+
+
+def test_local_terms_csv_exports_original_columns_and_skips_empty(
+        studio_app, tmp_path, monkeypatch):
+    import csv
+
+    import lqa_studio as studio_module
+    import terminology
+
+    studio, root = studio_app
+    studio.out_root = str(tmp_path)
+    shown = []
+    terms = {}
+    monkeypatch.setattr(terminology, "load_local_terms", lambda: terms)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._export_local_terms()
+    assert shown == [(studio_module.tr("没有本地术语"), "warn")]
+    assert not list(tmp_path.glob("local_terms_*.csv"))
+
+    terms.update({"一": "first, synthetic", "二": "second"})
+    studio._export_local_terms()
+    exported, = tmp_path.glob("local_terms_*.csv")
+    with exported.open(encoding="utf-8-sig", newline="") as stream:
+        assert list(csv.reader(stream)) == [["中文", "English"], ["一", "first, synthetic"], ["二", "second"]]
+    assert shown[-1] == (studio_module.t("msg_exported_path") % str(exported), "ok")
+    assert not list(tmp_path.glob(".lqa-csv-*"))
     root.update()
 
 
