@@ -447,6 +447,11 @@ class Studio:
         # 所有转写共用同一个 WhisperModel，它不保证线程安全：转写页 / 批量 /
         # 监听目录 / 录音流水线可能同时开跑，必须串起来
         self._trans_lock = threading.Lock()
+        self._watch_q = queue.Queue()
+        self._watch_worker = None
+        self._watch_lock = threading.Lock()
+        self._watch_stop = None
+        self._watch_dir_current = ""
         self.cap = None
         self.cap_path = None
         self.video = None
@@ -617,11 +622,6 @@ class Studio:
         self._page_history()
         self._page_settings()
         self._page_about()
-        self._watch_q = queue.Queue()
-        self._watch_worker = None
-        self._watch_lock = threading.Lock()
-        self._watch_stop = None
-        self._watch_dir_current = ""
         self._apply_watch_setting()
         self._update_root_size()
 
@@ -7191,8 +7191,8 @@ class Studio:
 
     def _watch_transcribe(self, path):
         """排队串行转写：同时落地多个音频时，别让多个线程抢同一个模型。"""
-        self._watch_q.put(path)
         with self._watch_lock:
+            self._watch_q.put(path)
             if self._watch_worker is not None and self._watch_worker.is_alive():
                 return
             self._watch_worker = threading.Thread(target=self._watch_worker_loop, daemon=True)
@@ -7200,10 +7200,12 @@ class Studio:
 
     def _watch_worker_loop(self):
         while True:
-            try:
-                path = self._watch_q.get_nowait()
-            except queue.Empty:
-                return
+            with self._watch_lock:
+                try:
+                    path = self._watch_q.get_nowait()
+                except queue.Empty:
+                    self._watch_worker = None
+                    return
             try:
                 self._transcribe(path, "log_t")
             except Exception as e:

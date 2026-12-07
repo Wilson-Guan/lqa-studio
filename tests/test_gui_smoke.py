@@ -641,6 +641,105 @@ def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path, make_
     root.destroy()
 
 
+def test_watch_transcribes_new_file_while_drained_thread_is_exiting(tmp_path):
+    import queue
+    import threading
+
+    from lqa_studio import Studio
+
+    app = Studio.__new__(Studio)
+    app._watch_lock = threading.Lock()
+    app._watch_q = queue.Queue()
+    app._watch_worker = None
+    paths = [str(tmp_path / name) for name in ("first.wav", "last.wav")]
+    drained = threading.Event()
+    release = threading.Event()
+    completed = threading.Event()
+    results = []
+    workers = []
+    real_loop = app._watch_worker_loop
+
+    def transcribe(path, sink):
+        workers.append(threading.current_thread())
+        results.append((path, sink))
+        if path == paths[-1]:
+            completed.set()
+
+    def pause_at_exit():
+        real_loop()
+        drained.set()
+        release.wait()
+
+    app._transcribe = transcribe
+    app._watch_worker_loop = pause_at_exit
+    try:
+        app._watch_transcribe(paths[0])
+        assert drained.wait(5)
+        assert workers[0].is_alive()
+
+        app._watch_worker_loop = real_loop
+        app._watch_transcribe(paths[1])
+
+        assert app._watch_worker is not workers[0], "新音频入队后仍指向已不再取件的线程"
+        assert completed.wait(5), "没有下一次文件事件，新音频也必须被处理"
+        assert results == [(path, "log_t") for path in paths]
+    finally:
+        release.set()
+        for worker in {app._watch_worker, *workers} - {None}:
+            worker.join(5)
+
+
+def test_watch_transcription_queue_survives_ui_rebuild(studio_app, monkeypatch, tmp_path):
+    import threading
+
+    import lqa_studio as L
+
+    app, _root = studio_app
+    paths = [str(tmp_path / name) for name in ("active.wav", "queued.wav")]
+    entered = threading.Event()
+    release = threading.Event()
+    completed = threading.Event()
+    results = []
+    workers = []
+    stop_watch = threading.Event()
+    start_watcher = Mock(return_value=stop_watch)
+    monkeypatch.setattr(L, "watch_directory", start_watcher)
+    app.st.update(watch_enabled=True, watch_dir=str(tmp_path))
+    app._apply_watch_setting()
+
+    def transcribe(path, sink):
+        workers.append(threading.current_thread())
+        if path == paths[0]:
+            entered.set()
+            release.wait()
+        results.append((path, sink))
+        if path == paths[-1]:
+            completed.set()
+
+    monkeypatch.setattr(app, "_transcribe", transcribe)
+    try:
+        app._watch_transcribe(paths[0])
+        assert entered.wait(5)
+        app._watch_transcribe(paths[1])
+        app.st["theme"] = "light"
+        app._rebuild_ui()
+        release.set()
+
+        assert completed.wait(5), "重建界面丢掉了已入队但尚未开始的音频"
+        assert results == [(path, "log_t") for path in paths]
+        assert len(workers) == 2 and workers[0] is workers[1]
+        start_watcher.assert_called_once_with(str(tmp_path), app._on_watch_file)
+        assert app._watch_stop is stop_watch and not stop_watch.is_set()
+        app.st["watch_enabled"] = False
+        app._apply_watch_setting()
+        assert stop_watch.is_set()
+    finally:
+        release.set()
+        for worker in {app._watch_worker, *workers} - {None}:
+            worker.join(5)
+        stop_watch.set()
+
+
 def test_transcription_is_serialised(monkeypatch, tmp_path, make_tk_root):
     """所有转写共用同一个 WhisperModel，不许并发（转写页/批量/监听/录音流水线）。"""
     import threading
