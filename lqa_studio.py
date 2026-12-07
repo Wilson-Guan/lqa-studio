@@ -455,6 +455,7 @@ class Studio:
         self._shot_delay_job = None
         self.cap = None
         self.cap_path = None
+        self._audio_stop_job = None
         self.video = None
         self.video_path = None
         self.video_t0 = None
@@ -6645,6 +6646,7 @@ class Studio:
                 return
             if free < AUDIO_DISK_WARN:
                 self.toast.show(t("msg_audio_disk_low") % human_size(free), "warn")
+        self._cancel_audio_stop_timer()
         self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
                                 lambda t: self.q.put(("atime", t)),
                                 lambda m: self.q.put(("audio_err", m)))
@@ -6677,10 +6679,18 @@ class Studio:
         except Exception:
             auto = 0
         if auto > 0:
-            self.root.after(auto * 1000, self._auto_stop_audio)
+            self._audio_stop_job = self.root.after(auto * 1000, self._auto_stop_audio, self.cap)
 
-    def _auto_stop_audio(self):
-        if self.cap and self.cap.capturing:
+    def _cancel_audio_stop_timer(self):
+        if self._audio_stop_job is not None:
+            self.root.after_cancel(self._audio_stop_job)
+            self._audio_stop_job = None
+
+    def _auto_stop_audio(self, capture):
+        if capture is not self.cap or self._audio_stop_job is None:
+            return
+        self._audio_stop_job = None
+        if not self.video and capture.capturing and not getattr(self, "_audio_stopping", False):
             self.q.put(("log_a", tr("定时到，自动停止录音")))
             self.stop_audio()
 
@@ -6703,6 +6713,7 @@ class Studio:
             return
         if getattr(self, "_audio_stopping", False):
             return
+        self._cancel_audio_stop_timer()
         self._audio_stopping = True
         path = self.cap_path
         self._set_title_state("")

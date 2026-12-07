@@ -1792,6 +1792,100 @@ def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path, make_
     root.destroy()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+@pytest.mark.parametrize("next_capture", ["unlimited", "timed", "screen"])
+def test_audio_autostop_cannot_stop_another_capture(
+        studio_root, tmp_path, monkeypatch, mode, next_capture):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "out"),
+                    onboarded=True)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(studio_module, "save_settings", Mock(return_value=True))
+    monkeypatch.setattr(studio_module, "disk_free", lambda _path: None)
+
+    class Capture:
+        def __init__(self, *_callbacks):
+            self.capturing = False
+            self.frames = 16000
+            self.stops = 0
+
+        def start(self, path, speaker_name=None):
+            Path(path).write_bytes(b"synthetic WAV")
+            self.capturing = True
+            return "synthetic endpoint"
+
+        def stop(self):
+            self.capturing = False
+            self.stops += 1
+
+    monkeypatch.setattr(studio_module, "AudioCapture", Capture)
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (mode == "lite")
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    monkeypatch.setattr(studio, "_load_audio_list", Mock())
+    completed = []
+
+    def process(path, *_args):
+        completed.append(path)
+        studio._audio_stopping = False
+
+    monkeypatch.setattr(studio, "_audio_pipeline", process)
+    thread = studio_module.threading.Thread
+
+    def finish_now(*args, **kwargs):
+        if kwargs.get("target") == studio._audio_finish:
+            return SimpleNamespace(start=lambda: studio._audio_finish(*kwargs["args"]))
+        return thread(*args, **kwargs)
+
+    monkeypatch.setattr(studio_module.threading, "Thread", finish_now)
+    timers = []
+    after = studio_root.after
+
+    def observe_after(delay, callback=None, *args):
+        job = after(delay, callback, *args)
+        if callback == studio._auto_stop_audio:
+            timers.append((delay, job, callback, args))
+        return job
+
+    monkeypatch.setattr(studio_root, "after", observe_after)
+    studio.cb_a_autostop.set("30")
+    studio.start_audio()
+    prior, prior_path = studio.cap, studio.cap_path
+    (delay, prior_job, callback, args), = timers
+    assert delay == 30_000 and prior_job in studio_root.tk.call("after", "info")
+    studio.stop_audio()
+    assert prior.stops == 1 and completed == [prior_path]
+
+    if next_capture == "screen":
+        studio.video = _FakeProc()
+        studio.cap, studio.cap_path = Capture(), str(tmp_path / "screen-loop.wav")
+        studio.cap.start(studio.cap_path)
+    else:
+        studio.cb_a_autostop.set("60" if next_capture == "timed" else "0")
+        studio.start_audio()
+    current, current_path = studio.cap, studio.cap_path
+    assert current is not prior and current_path != prior_path
+    callback(*args)
+
+    assert current.capturing and current.stops == 0 and completed == [prior_path]
+    assert prior_job not in studio_root.tk.call("after", "info")
+    if next_capture == "timed":
+        delay, job, callback, args = timers[1]
+        assert delay == 60_000 and job in studio_root.tk.call("after", "info")
+        studio_root.after_cancel(job)
+        after(0, callback, *args)
+        studio_root.update()
+        assert current.stops == 1 and completed == [prior_path, current_path]
+    else:
+        assert len(timers) == 1
+        if next_capture == "screen":
+            assert studio.video is not None
+
+
 def test_ocr_runs_serially(monkeypatch, tmp_path, make_tk_root):
     """连拍/监听会同时触发多次 OCR：不能真的并发起多个 tesseract。"""
     import threading as _th
