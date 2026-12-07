@@ -5824,7 +5824,7 @@ class Studio:
 
     def _transcribe(self, path, sink, model=None, lang=None, cancel=None,
                     quiet=False):
-        """跑一次转写。返回 True=跑完，False=出错，None=被取消。
+        """跑一次转写。返回 True=已保存结果，False=识别或保存失败，None=被取消。
 
         quiet=True 时不弹单条 toast（批量转写里十条提示会刷屏，只留最后的总结）。
         """
@@ -5906,8 +5906,16 @@ class Studio:
             # 都写 audio_1.txt）；内容不同就另存一份，内容相同则照旧覆盖
             out_txt = text_out_path(path, out_dir, body)
             try:
-                with open(out_txt, "w", encoding="utf-8") as fh:
-                    fh.write(body + "\n")
+                with _staged_export(out_txt, prefix=".lqa-text-", replace_existing=True) as stream:
+                    stream.write(body + "\n")
+            except Exception as error:
+                saved = False
+                message = t("msg_txt_save_fail") % (os.path.basename(out_txt), error)
+                self.q.put((sink, message))
+                if not quiet:
+                    self.q.put(("toast", (message, "err")))
+            else:
+                saved = True
                 if out_txt != plain:
                     self.q.put((sink, tr("同名结果已存在，另存为 %s")
                                 % os.path.basename(out_txt)))
@@ -5916,13 +5924,8 @@ class Studio:
                 self.q.put((sink, tr("共 %d 行 · %d 字") % (len(lines), nchars)))
                 self.q.put(("txt_path", out_txt))
                 self._hist_update_text(path, "\n".join(lines))
-            except Exception as e:
-                # 原来这里 except: pass —— 框里有结果、说「已保存」，磁盘上其实什么都没有
-                self.q.put((sink, t("msg_txt_save_fail") % (os.path.basename(out_txt), e)))
-                self.q.put(("toast", (t("msg_txt_save_fail") % (
-                    os.path.basename(out_txt), e), "err")))
             self.q.put(("progress", sink, 100))
-            if not quiet:
+            if saved and not quiet:
                 self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
             if sink == "log_t":
                 self.q.put(("edit_t", True))
@@ -5934,7 +5937,7 @@ class Studio:
                         "%s %.1f-%.1fs" % (sp, s, e) for s, e, sp in seg)))
                 else:
                     self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
-            return True
+            return saved
         except FileNotFoundError as e:
             missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
             append_failure_log(os.path.join(HERE, "logs"), "transcribe", "%s 未找到" % missing)

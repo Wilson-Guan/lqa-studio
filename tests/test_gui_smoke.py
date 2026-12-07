@@ -4499,6 +4499,114 @@ def test_export_srt_writes_subtitle_file(studio_root, tmp_path, monkeypatch, mod
     studio_root.update()
 
 
+@pytest.mark.parametrize("has_previous", [False, True])
+def test_transcribe_write_failure_preserves_previous_result(
+        studio_app, tmp_path, monkeypatch, has_previous):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    media = tmp_path / "synthetic.wav"
+    output = tmp_path / "transcripts"
+    output.mkdir()
+    studio.st["txt_out_dir"] = str(output)
+    target = output / "synthetic.txt"
+    previous = b"[  0.00-  1.00] synthetic\n"
+    if has_previous:
+        target.write_bytes(previous)
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="synthetic")], None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    monkeypatch.setattr(studio, "_get_model", lambda _: model)
+    save_history = Mock()
+    monkeypatch.setattr(studio, "_hist_update_text", save_history)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    make_temp = studio_module.tempfile.NamedTemporaryFile
+
+    def fail_write(stream):
+        write = stream.write
+
+        def interrupted(text):
+            write(text[:3])
+            raise OSError("injected transcript write failure")
+
+        monkeypatch.setattr(stream, "write", interrupted)
+        return stream
+
+    def open_direct(path, mode, **kwargs):
+        stream = open(path, mode, **kwargs)
+        return fail_write(stream) if path == str(target) and mode == "w" else stream
+
+    def open_staged(**kwargs):
+        stream = make_temp(**kwargs)
+        return fail_write(stream) if kwargs.get("dir") == str(output) else stream
+
+    monkeypatch.setattr(studio_module, "open", open_direct, raising=False)
+    monkeypatch.setattr(studio_module.tempfile, "NamedTemporaryFile", open_staged)
+
+    saved = studio._transcribe(str(media), "log_t")
+    studio._pump()
+
+    if has_previous:
+        assert target.read_bytes() == previous
+    assert list(output.iterdir()) == ([target] if has_previous else [])
+    assert saved is False
+    save_history.assert_not_called()
+    assert not getattr(studio, "_last_txt", None)
+    assert "[  0.00-  1.00] synthetic" in studio.txt_t.get("1.0", "end")
+    assert studio.txt_t.cget("state") == "normal"
+    assert len(shown) == 1 and shown[0][1] == "err", shown
+    assert target.name in shown[0][0]
+    root.update()
+
+
+def test_batch_transcribe_retries_after_publish_failure(studio_app, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    retry_media, good_media = tmp_path / "retry.wav", tmp_path / "good.wav"
+    retry_output = retry_media.with_suffix(".txt")
+    good_output = good_media.with_suffix(".txt")
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="synthetic")], None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    monkeypatch.setattr(studio, "_get_model", lambda _: model)
+    monkeypatch.setattr(studio, "_batch_summary", lambda _: None)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    replace = studio_module.os.replace
+
+    def blocked(source, destination):
+        if destination == str(retry_output):
+            raise PermissionError(13, "injected transcript publish failure", source, None, destination)
+        return replace(source, destination)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(studio_module.os, "replace", blocked)
+        studio._batch_transcribe_worker([str(retry_media), str(good_media)])
+        studio._pump()
+
+    assert not retry_output.exists()
+    assert studio._batch_pending == [str(retry_media)]
+    assert good_output.read_text(encoding="utf-8") == "[  0.00-  1.00] synthetic\n"
+    assert shown == [
+        (studio_module.t("msg_batch_partial") % (1, 1, retry_media.name), "err"),
+        (studio_module.t("msg_batch_pending") % 1, "warn"),
+    ]
+    assert not list(tmp_path.glob(".lqa-text-*"))
+
+    studio._batch_transcribe_worker(studio._batch_pending)
+    studio._pump()
+    assert studio._batch_pending == []
+    assert retry_output.read_bytes() == good_output.read_bytes()
+    assert shown[-1] == (studio_module.t("msg_batch_trans_done") % 1, "ok")
+    root.update()
+
+
 def test_jump_timestamp_reports_playback_failure(studio_app, tmp_path, monkeypatch):
     """点时间戳播放失败要说一句，不能静默 pass（没装 ffplay 时看起来像按钮坏了）。"""
     import lqa_studio as L
