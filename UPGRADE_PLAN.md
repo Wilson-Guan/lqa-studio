@@ -110,7 +110,7 @@
 | 2 | 最小窗口 × 250% 缩放逐页量（Pro 8 页 / Lite 7 页 × 四语 × 深浅） | 工程线只量测、只写用例 | **已完成**：门禁 `d9b7041`，共 32 组通过 | 250%（建模 4K）、本机屏幕条件下限到 168%；截图与量测见 `tmp/verification/scale250-89a81af/README.md` |
 | 3 | 失败后的可恢复路径（重试 / 换工具） | 工程线 | **已完成（批量转写）**：`19e47d5` | 重建界面后仍可点「续跑」，只跑待办；证据 `tmp/verification/batch-resume-d15995a/README.md` |
 | 4 | 冷启动与转写首屏耗时 | 工程线 | **已完成（基线）**：基线 `eeb21ca`，Pro/Lite 各 7 次 | 冷启动中位数 1.662s / 1.472s，转写页首次切换 85 / 92ms；证据 `tmp/verification/startup-eeb21ca/README.md` |
-| 5 | 发布链兜底（四资产 + 每日安装冒烟） | 工程线 | **部分完成**：四资产门禁 `0388222`；每日冒烟未做 | 缺件、空件、同名目录均拦截；安装 / 卸载 / Lite 覆盖 Pro 仍待隔离验收，未改调度。证据 `tmp/verification/release-assets-0ec4114/README.md` |
+| 5 | 发布链兜底（四资产 + 每日安装冒烟） | 工程线 | **安装链路已验证**（2026-12-08 00:25）；只剩「每日自动冒烟」未接进调度 | 四资产门禁 `0388222`；`v1.8.347` Pro/Lite 静默安装→`--version`→卸载全部 exit 0、目录与开始菜单组清干净、无注册表残留；证据 `tmp/verification/release-install-230f3a3/README.md`（资产门禁见 `tmp/verification/release-assets-0ec4114/README.md`） |
 
 - 合入规则（工程线执行）：美学分支只在 `aesthetic/*`，不合 main、不动 `APP_VER`；合前查四项——四语不裁字、1000×700 不压扁、i18n 不缺键、业务逻辑没动。
 - 量测归工程线、像素归美学线：量测发现视觉问题，只写进队列交给美学线改，工程线不顺手改像素。
@@ -120,6 +120,15 @@
 **合并状态复核（2026-12-05）**：13 条 `aesthetic/*` 分支逐条比对，改动都已在 main——以 main 上的同主题提交为准（`aesthetic/screenshot-gallery` 的 `8a9e42e` → `6515d90`；`empty-state-polish` 的 `c146225` → `d883945`；`workbench-visual-system` 的 `78662c2` → `40b5029`）。注意 `git cherry` 会把 rebase 时行号变过的两条误标成未合入，判断以「main 上有没有这一改」为准，不看分支名、不看 `git branch --merged`（合入都是普通提交，不是 merge commit）。
 
 **现测（2026-12-05）**：`test_lite_pages_fit_min_window` 在 1000×700 通过（12 秒）；录屏页短屏已改为滚动（见下一条升级记录），等美学线在 768 高真机复测。
+
+## 最近一次升级（2026-12-08 · 队列第 5 项：v1.8.347 安装/卸载隔离验收）
+
+- 主题：发布链只验了「四资产在不在」，没人验过**装上去能不能开、卸下来干不干净**。
+- 做法：从 GitHub release 下 `LQA-Studio-Setup.exe` / `LQA-Studio-Lite-Setup.exe`（各 76.9MB），静默安装（默认路径 + 指定 `/DIR` 各一轮）→ 跑 `--version` / `--self-check` → 静默卸载 → 清点目录、开始菜单组、桌面快捷方式、卸载注册项。
+- 结果：两版安装与卸载均 exit 0；`--version`、`--self-check` 均 exit 0（无窗口）；卸载后安装目录、开始菜单组、桌面快捷方式全部消失，HKCU/HKLM 无残留卸载项。
+- 顺带查清两件事实：① 两版**不共享状态**（`SETTINGS_PATH` 是 exe 同目录的 `settings.json`），所以「Lite 覆盖 Pro」在安装层不存在覆盖，是并存；② 开始菜单快捷方式在组文件夹 `Programs\LQA Studio\` 里，不在 Programs 根下（我一开始错把 12-03 遗留的 pythonw.exe 快捷方式当成了安装产物，不是）。
+- 背景：`Programs\LQA Studio.lnk` 那条指向 `pythonw.exe`、建千 12-03，是更早从源码启动留下的，未动。
+- 剩余：把「下载资产 → 静默装 → `--version` → 卸载」接成每日冒烟；未点过非静默图形安装流程。证据：`tmp/verification/release-install-230f3a3/README.md`。
 
 ## 最近一次升级（2026-12-07 · 合入美学分线 18：截图页工作台，v1.8.347 基线）
 
