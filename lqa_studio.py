@@ -94,8 +94,8 @@ def _mask_secret(value):
 
 
 @contextmanager
-def _new_csv_writer(path):
-    """关闭完整 CSV 后才发布，同名文件不覆盖。"""
+def _csv_writer(path, *, replace_existing=False):
+    """关闭完整 CSV 后才发布，默认不覆盖同名文件。"""
     import csv
 
     folder = os.path.dirname(os.path.abspath(path))
@@ -106,7 +106,8 @@ def _new_csv_writer(path):
     try:
         with staged:
             yield csv.writer(staged)
-        publish_new_file(staged.name, path)
+        publish = os.replace if replace_existing else publish_new_file
+        publish(staged.name, path)
     finally:
         try:
             os.unlink(staged.name)
@@ -2110,7 +2111,7 @@ class Studio:
             return
         path = self._export_path("term_check")
         try:
-            with _new_csv_writer(path) as writer:
+            with _csv_writer(path) as writer:
                 writer.writerow(["原文", "状态", "词", "对应中文"])
                 for src, st, word, zh in results:
                     writer.writerow([src, st, word, zh])
@@ -2480,11 +2481,11 @@ class Studio:
         rows = history.judgment_rows()
         if not rows:
             return 0
-        with _new_csv_writer(path) as w:
-            w.writerow(["idx", "问题类型", "细节", "时间"])
+        with _csv_writer(path) as writer:
+            writer.writerow(["idx", "问题类型", "细节", "时间"])
             for idx, issue_type, detail, created in rows:
-                w.writerow([idx, issue_type, detail or "",
-                            time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created or 0))])
+                writer.writerow([idx, issue_type, detail or "",
+                                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created or 0))])
         return len(rows)
 
     def _export_judgment_csv(self):
@@ -2518,7 +2519,7 @@ class Studio:
             rows = rows[:LANG_EXPORT_CAP]
         path = self._export_path("lang_search")
         try:
-            with _new_csv_writer(path) as writer:
+            with _csv_writer(path) as writer:
                 writer.writerow(["idx", "key", "zh", "en"])
                 for idx, key, zh, en in rows:
                     writer.writerow([idx, key, zh or "", en or ""])
@@ -2542,7 +2543,7 @@ class Studio:
             return
         path = self._export_path("term_scan")
         try:
-            with _new_csv_writer(path) as writer:
+            with _csv_writer(path) as writer:
                 writer.writerow(["idx", "en", "可疑词", "标准中文"])
                 for idx, en, sus in results:
                     for word, zh in sus:
@@ -2567,12 +2568,10 @@ class Studio:
         if not path:
             return
         try:
-            import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["OCR文本", "idx", "en", "得分", "术语可疑"])
+            with _csv_writer(path, replace_existing=True) as writer:
+                writer.writerow(["OCR文本", "idx", "en", "得分", "术语可疑"])
                 for line, idx, en, sc, term_bad in results:
-                    w.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
+                    writer.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
@@ -2596,13 +2595,11 @@ class Studio:
         if not path:
             return
         try:
-            import csv as _csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = _csv.writer(fh)
-                w.writerow(["idx", "语言包 en", "OCR/转写建议", "差异"])
+            with _csv_writer(path, replace_existing=True) as writer:
+                writer.writerow(["idx", "语言包 en", "OCR/转写建议", "差异"])
                 for idx, en, line in rows:
-                    d = word_diff(normalize_quotes(line), normalize_quotes(en))
-                    w.writerow([idx, en, line, d])
+                    difference = word_diff(normalize_quotes(line), normalize_quotes(en))
+                    writer.writerow([idx, en, line, difference])
             self.toast.show(t("msg_exported_path") % path, "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
@@ -3339,7 +3336,7 @@ class Studio:
             rows = rows[:HIST_EXPORT_CAP]
         path = self._export_path("history")
         try:
-            with _new_csv_writer(path) as writer:
+            with _csv_writer(path) as writer:
                 # 「文本长度」列写真实长度：正文只导出前 200 字（便于在表格里看），
                 # 没有这列的话，看到 200 字会以为原文就这么长
                 writer.writerow(["类型", "路径", "名称", "大小", "文本", "文本长度", "时间"])

@@ -5363,6 +5363,77 @@ def test_judgment_export_does_not_create_header_only_csv(studio_app, tmp_path, m
     root.update()
 
 
+@pytest.mark.parametrize("scope", ["match", "update"])
+@pytest.mark.parametrize("scenario", ["new-write", "replace-write", "replace-publish", "replace-success"])
+def test_match_csv_save_preserves_existing_report_until_publish(
+        studio_app, tmp_path, monkeypatch, scope, scenario):
+    import csv
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    studio._match_results = [
+        ("合成结果", "synthetic-1", "First English", 95.25, ["synthetic term"]),
+        ("second input", "synthetic-2", "Second English", 91.0, []),
+    ]
+    export = studio._export_match_csv if scope == "match" else studio._export_lang_update_csv
+    target = tmp_path / "chosen.csv"
+    previous = b"previous valid report\r\n"
+    if scenario != "new-write":
+        target.write_bytes(previous)
+    shown = []
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **kwargs: str(target))
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    if scenario.endswith("-write"):
+        original_writer = csv.writer
+
+        class FailingWriter:
+            def __init__(self, stream):
+                self.writer = original_writer(stream)
+                self.written = 0
+
+            def writerow(self, row):
+                if self.written == 2:
+                    raise OSError("injected CSV write failure")
+                self.written += 1
+                self.writer.writerow(row)
+
+        monkeypatch.setattr(csv, "writer", FailingWriter)
+    elif scenario == "replace-publish":
+        original_replace = studio_module.os.replace
+
+        def blocked_replace(source, destination):
+            if studio_module.os.fspath(destination) == str(target):
+                raise PermissionError("injected CSV publish failure")
+            return original_replace(source, destination)
+
+        monkeypatch.setattr(studio_module.os, "replace", blocked_replace)
+
+    export()
+
+    if scenario == "replace-success":
+        assert shown[-1][1] == "ok"
+        assert target.read_bytes().startswith(b"\xef\xbb\xbf")
+        with target.open(encoding="utf-8-sig", newline="") as stream:
+            header, first, second = list(csv.reader(stream))
+        if scope == "match":
+            assert header == ["OCR文本", "idx", "en", "得分", "术语可疑"]
+            assert first == ["合成结果", "synthetic-1", "First English", "95.25", "synthetic term"]
+            assert second == ["second input", "synthetic-2", "Second English", "91.00", ""]
+        else:
+            assert header == ["idx", "语言包 en", "OCR/转写建议", "差异"]
+            assert first[:3] == ["synthetic-1", "First English", "合成结果"]
+            assert second[:3] == ["synthetic-2", "Second English", "second input"]
+    else:
+        assert shown[-1][1] == "err"
+        if scenario == "new-write":
+            assert not target.exists()
+        else:
+            assert target.read_bytes() == previous
+    assert not list(tmp_path.glob(".lqa-csv-*"))
+    root.update()
+
+
 def test_hist_export_reports_true_text_length(studio_app, tmp_path):
     """导出正文只给前 200 字，但「文本长度」列必须是真实长度。"""
     import csv
