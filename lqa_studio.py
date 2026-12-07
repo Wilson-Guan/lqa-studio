@@ -743,83 +743,253 @@ class Studio:
 
     # ---------- 截图页 ----------
     def _page_shot(self):
-        p = tk.Frame(self.host, bg=T.bg)
+        p = tk.Frame(self.host, bg=T.bg, name="shot_workbench")
         self.pages["shot"] = p
         scale = T.scale
-        gap = round(6 * scale)
+        px = lambda value: max(1, round(value * scale))
+        gutter, gap = px(12), px(6)
         action_font = tkfont.Font(root=self.root, family=T.f_ui, size=T.fs_label)
 
-        def action_width(key, minimum=0, icon=None):
-            inset = 46 if icon else 16
-            return max(minimum, math.ceil(action_font.measure(t(key)) / scale + inset))
+        def label(parent, key, *, size=T.fs_label, bold=False, fg=None):
+            return tk.Label(parent, text=t(key), bg=parent["bg"], fg=fg or T.dim,
+                            font=(T.f_ui, size, "bold" if bold else "normal"),
+                            padx=0, pady=0, anchor="w")
 
-        def action(parent, key, cmd, kind="ghost", *, width=0, height=30, icon=None):
-            return Button(parent, t(key), kind, cmd, width=action_width(key, width, icon),
-                          height=height, icon=icon)
+        def action_width(key, minimum=0, icon=None, suffix=""):
+            inset = 46 if icon else 20
+            return max(minimum, math.ceil(action_font.measure(t(key) + suffix) / scale + inset))
 
-        c1 = Card(p, t("card_shot_mode"), padding=10, header_gap=8, prominent=True)
-        c1.pack(fill="x")
-        row = tk.Frame(c1.inner, bg=T.surface)
-        row.pack(fill="x")
-        action(row, "btn_shot_full", self.shot_full, "primary", width=116, icon=I_SHOT).pack(side="left")
-        action(row, "btn_shot_region", self.shot_region, "secondary", width=102).pack(side="left", padx=gap)
-        action(row, "btn_shot_delay", self.shot_delay, width=96).pack(side="left")
-        tk.Label(row, text=t("label_delay_sec"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).pack(side="left", padx=(gap, 4))
-        self.cb_delay = ttk.Combobox(row, values=["1", "3", "5", "10"], state="readonly", width=4)
+        def action(parent, key, cmd, kind="ghost", *, width=0, height=30, icon=None,
+                   suffix="", keyboard=False):
+            button = Button(parent, t(key) + suffix, kind, cmd,
+                            width=action_width(key, width, icon, suffix), height=height,
+                            icon=icon, radius=6)
+            if parent["bg"] != T.surface:
+                button.set_bg(parent["bg"])
+            if keyboard:
+                button.configure(takefocus=True)
+                button.bind("<FocusIn>", button._on_enter)
+                button.bind("<FocusOut>", button._on_leave)
+
+                def invoke(_event):
+                    if button._state == "normal":
+                        cmd()
+                    return "break"
+
+                button.bind("<Return>", invoke)
+                button.bind("<space>", invoke)
+            return button
+
+        # Disclosure panels float above the workbench. Opening one never moves the canvas.
+        active = None
+        dismissers = []
+
+        def close_panel(_event=None):
+            nonlocal active
+            panel, active = active, None
+            if panel is not None and panel[0].winfo_exists():
+                panel[0].place_forget()
+
+        def position_panel():
+            if active is None:
+                return
+            panel, trigger, above = active
+            right = p.winfo_width() - px(2)
+            outer_width = min(panel.winfo_reqwidth(), max(1, right - px(2)))
+            anchor_right = trigger.winfo_rootx() - p.winfo_rootx() + trigger.winfo_width()
+            x = max(px(2), min(right - outer_width, anchor_right - outer_width))
+            y = trigger.winfo_rooty() - p.winfo_rooty()
+            y += -panel.winfo_reqheight() - gap if above else trigger.winfo_height() + gap
+            panel.place(x=x, y=max(px(2), y), width=outer_width)
+
+        def after_closing(cmd):
+            def call():
+                close_panel()
+                return cmd()
+            return call
+
+        def panel_button(parent, key, *, above=False):
+            panel = tk.Frame(p, bg=T.surface, highlightbackground=T.border,
+                             highlightcolor=T.border, highlightthickness=px(1), bd=0, name=key)
+            panel.grid_columnconfigure(0, weight=1)
+            header = tk.Frame(panel, bg=T.surface)
+            header.grid(row=0, column=0, sticky="ew", padx=gutter, pady=(px(9), gap))
+            label(header, key, bold=True, fg=T.text).pack(side="left")
+            close = action(header, "shot_panel_close", close_panel, height=24, keyboard=True)
+            close.pack(side="right", padx=(gutter, 0))
+            body = tk.Frame(panel, bg=T.surface)
+            body.grid(row=1, column=0, sticky="ew", padx=gutter, pady=(0, gutter))
+
+            def toggle():
+                nonlocal active
+                if active is not None and active[0] is panel:
+                    close_panel()
+                    trigger.focus_set()
+                    return
+                close_panel()
+                panel.update_idletasks()
+                active = (panel, trigger, above)
+                position_panel()
+                panel.lift()
+                close.focus_set()
+
+            trigger = action(parent, key, toggle, suffix=" \u25be", keyboard=True)
+
+            def bind_dismiss(widget):
+                def dismiss(_event):
+                    close_panel()
+                    trigger.focus_set()
+                    return "break"
+                widget.bind("<Escape>", dismiss, add="+")
+                for child in widget.winfo_children():
+                    bind_dismiss(child)
+
+            # Existing ttk comboboxes keep their dropdown keyboard handling.
+            dismissers.append(lambda: bind_dismiss(panel))
+            trigger.bind("<Configure>", lambda _event: position_panel() if active else None, add="+")
+            return trigger, body
+
+        p.bind("<Unmap>", close_panel, add="+")
+        p.bind("<Configure>", lambda _event: position_panel() if active else None, add="+")
+
+        toolbar = tk.Frame(p, bg=T.surface, name="capture_toolbar")
+        toolbar.pack(fill="x", pady=(0, px(8)))
+        capture = tk.Frame(toolbar, bg=T.surface)
+        capture.pack(fill="x", padx=gutter, pady=px(7))
+        opts, settings = panel_button(capture, "shot_capture_options")
+        opts.pack(side="right")
+        action(capture, "btn_shot_full", after_closing(self.shot_full), "primary",
+               height=32, icon=I_SHOT, keyboard=True).pack(side="left")
+        action(capture, "btn_shot_region", after_closing(self.shot_region),
+               height=32, keyboard=True).pack(side="left", padx=(gap, 0))
+        tk.Frame(capture, width=px(2), bg=T.border).pack(
+            side="left", fill="y", padx=gutter, pady=px(5))
+        label(capture, "label_window", size=T.fs_caption).pack(side="left", padx=(0, gap))
+        self.cb_win = ttk.Combobox(capture, values=[], state="readonly", width=20)
+        self.cb_win.pack(side="left")
+        action(capture, "btn_shot_window", after_closing(self.shot_window),
+               height=32, keyboard=True).pack(side="left", padx=(gap, 0))
+
+        def section(parent, row):
+            line = tk.Frame(parent, bg=T.surface)
+            line.grid(row=row, column=0, sticky="ew", pady=(0, gap))
+            return line
+
+        timing = section(settings, 0)
+        action(timing, "btn_shot_delay", after_closing(self.shot_delay),
+               keyboard=True).pack(side="left")
+        self.cb_delay = ttk.Combobox(timing, values=["1", "3", "5", "10"],
+                                     state="readonly", width=4)
         self.cb_delay.set("3")
-        self.cb_delay.pack(side="left")
-        action(row, "btn_burst", self._do_burst, width=68).pack(side="left", padx=(2 * gap, 0))
-
-        wrow = tk.Frame(c1.inner, bg=T.surface)
-        wrow.pack(fill="x", pady=(gap, 0))
-        wrow.columnconfigure(1, weight=1)
-        tk.Label(wrow, text=t("label_window"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).grid(row=0, column=0, sticky="w")
-        self.cb_win = ttk.Combobox(wrow, values=[], state="readonly", width=1)
-        self.cb_win.grid(row=0, column=1, sticky="ew", padx=gap)
-        action(wrow, "btn_shot_window", self.shot_window, width=96).grid(row=0, column=2)
-        action(wrow, "btn_refresh", self._refresh_windows, width=60).grid(row=0, column=3, padx=gap)
-        tk.Label(wrow, text=t("label_format"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).grid(row=0, column=4, padx=(gap, 4))
-        self.cb_shot_fmt = ttk.Combobox(wrow, values=["PNG", "JPG"], state="readonly", width=6)
+        self.cb_delay.pack(side="left", padx=(gap, 0))
+        label(timing, "label_delay_sec").pack(side="left", padx=(gap, gutter))
+        action(timing, "btn_burst", after_closing(self._do_burst),
+               keyboard=True).pack(side="left")
+        formats = section(settings, 1)
+        label(formats, "label_format").pack(side="left", padx=(0, gap))
+        self.cb_shot_fmt = ttk.Combobox(formats, values=["PNG", "JPG"], state="readonly", width=6)
         self.cb_shot_fmt.set(self.st.get("shot_format", "png").upper())
-        self.cb_shot_fmt.grid(row=0, column=5)
+        self.cb_shot_fmt.pack(side="left")
         self.cb_shot_fmt.bind("<<ComboboxSelected>>",
                               lambda e: self.st.__setitem__("shot_format", self.cb_shot_fmt.get().lower()))
-
-        mrow = tk.Frame(c1.inner, bg=T.surface)
-        mrow.pack(fill="x", pady=(gap, 0))
-        mrow.columnconfigure(1, weight=1)
-        tk.Label(mrow, text=t("label_module"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_label)).grid(row=0, column=0, sticky="w")
-        self.en_module = tk.Entry(mrow, width=1, bg=T.surface2, fg=T.text, insertbackground=T.text,
+        module = section(settings, 2)
+        label(module, "label_module").pack(side="left", padx=(0, gap))
+        self.en_module = tk.Entry(module, width=21, bg=T.surface2, fg=T.text, insertbackground=T.text,
                                   relief="flat", font=(T.f_ui, T.fs_body), highlightthickness=1,
                                   highlightbackground=T.border)
-        self.en_module.grid(row=0, column=1, sticky="ew", padx=(gap, 2 * gap), ipady=3)
+        self.en_module.pack(side="left", fill="x", expand=True, ipady=3)
         self.en_module.insert(0, self.st.get("shot_module", ""))
         self.en_module.bind("<KeyRelease>",
                             lambda e: self.st.__setitem__("shot_module", self.en_module.get().strip()))
+        tk.Frame(settings, height=px(1), bg=T.border).grid(
+            row=3, column=0, sticky="ew", pady=(gap, gap))
 
-        def option(column, key, value, cmd):
-            switch = Switch(mrow, value, command=cmd, bg=T.surface)
-            switch.grid(row=0, column=column, padx=(0, gap))
-            tk.Label(mrow, text=t(key), bg=T.surface, fg=T.dim,
-                     font=(T.f_ui, T.fs_label)).grid(row=0, column=column + 1,
-                                                    padx=(0, gap), sticky="w")
+        def option(index, key, value, cmd):
+            row = section(settings, index)
+            switch = Switch(row, value, command=cmd, bg=T.surface)
+            switch.pack(side="left", padx=(0, gap))
+            label(row, key).pack(side="left")
             return switch
 
-        self.sw_watermark = option(2, "label_watermark", self.st.get("shot_watermark", True),
+        self.sw_watermark = option(4, "label_watermark", self.st.get("shot_watermark", True),
                                    lambda v: self.st.__setitem__("shot_watermark", v))
-        self.sw_after = option(4, "label_auto_copy", bool(self.st.get("shot_copy_after", True)),
+        self.sw_after = option(5, "label_auto_copy", bool(self.st.get("shot_copy_after", True)),
                                lambda v: (self.st.__setitem__("shot_copy_after", v), self._save_now()))
         if not self.is_lite:
             self.sw_ocr_after = option(6, "label_auto_ocr", bool(self.st.get("auto_ocr", False)),
                                        lambda v: (self.st.__setitem__("auto_ocr", v), self._save_now()))
 
-        c2 = Card(p, t("card_preview"), t("hint_preview"), padding=10, header_gap=8)
-        c2.pack(fill="both", expand=True, pady=(gap, 0))
-        stage = tk.Frame(c2.inner, bg=T.surface)
+        refresh = section(settings, 7)
+        action(refresh, "shot_refresh_windows", self._refresh_windows,
+               height=26, keyboard=True).pack(side="left")
+
+        workspace = tk.Frame(p, bg=T.surface, name="preview_workspace")
+        workspace.pack(fill="both", expand=True)
+        foot = tk.Frame(workspace, bg=T.surface, name="delivery_bar")
+        foot.pack(side="bottom", fill="x")
+        tk.Frame(foot, bg=T.border, height=px(1)).pack(fill="x", padx=gutter)
+        output = tk.Frame(foot, bg=T.surface)
+        output.pack(fill="x", padx=gutter, pady=px(6))
+        label(output, "shot_delivery", bold=True, fg=T.text).pack(side="left", padx=(0, gutter))
+        action(output, "btn_open_dir", after_closing(lambda: self._open_any(self.out_shot)),
+               keyboard=True).pack(side="left")
+        if not self.is_lite:
+            exports, export_body = panel_button(output, "shot_review_export", above=True)
+            exports.pack(side="left", padx=(gap, 0))
+            for key, cmd in (("btn_diff", self._do_diff),
+                             ("btn_export_match", self._export_match_csv),
+                             ("btn_export_update", self._export_lang_update_csv)):
+                action(export_body, key, after_closing(cmd), keyboard=True).pack(anchor="w", pady=(0, gap))
+        feishu, feishu_body = panel_button(output, "shot_feishu_delivery", above=True)
+        feishu.pack(side="right")
+        row = tk.Frame(feishu_body, bg=T.surface)
+        row.pack(fill="x", pady=(0, gap))
+        label(row, "label_buglist_row").pack(side="left", padx=(0, gap))
+        self.var_feishu_row = tk.StringVar()
+        tk.Entry(row, textvariable=self.var_feishu_row, width=7, bg=T.surface2, fg=T.text,
+                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
+                 highlightthickness=1, highlightbackground=T.border).pack(side="left", ipady=3)
+        row_actions = tk.Frame(feishu_body, bg=T.surface)
+        row_actions.pack(fill="x")
+        action(row_actions, "btn_push_feishu", after_closing(self._push_to_feishu),
+               "secondary", keyboard=True).pack(side="left")
+        action(row_actions, "btn_batch_push", after_closing(self._batch_push_feishu),
+               keyboard=True).pack(side="left", padx=(gap, 0))
+
+        self.gal_frame = tk.Frame(workspace, bg=T.surface)
+        self.gal_frame.bind("<Configure>", self._layout_gallery_strip)
+        self._gal_viewport = tk.Frame(self.gal_frame, bg=T.surface)
+        self._gal_tiles = {}
+        self._gal_strip_first = 0
+        self._gal_has_more = False
+        self._gal_more_width = action_width("btn_more", 48)
+        self._gal_more_button = action(self.gal_frame, "btn_more", self._more_gallery,
+                                       width=self._gal_more_width, height=GAL_THUMB[1])
+        self._gal_strip_arrows = tuple(
+            Button(self.gal_frame, glyph, "ghost",
+                   lambda step=step: self._layout_gallery_strip(scroll=step),
+                   width=28, height=GAL_THUMB[1], font_size=T.fs_heading)
+            for glyph, step in (("\u2039", -1), ("\u203a", 1))
+        )
+        self.gal_frame.pack(side="bottom", fill="x", padx=gutter, pady=gap)
+
+        header = tk.Frame(workspace, bg=T.surface, name="preview_header")
+        header.pack(fill="x", padx=gutter, pady=(px(7), gap))
+        copy_tools = (("btn_copy_path", self._copy_shot_path),
+                      ("btn_copy_report", self._copy_shot_report))
+        for key, cmd in reversed(copy_tools):
+            action(header, key, after_closing(cmd), height=28, keyboard=True).pack(
+                side="right", padx=(gap, 0))
+        label(header, "hint_preview", size=T.fs_caption).pack(side="right", padx=(gutter, gap))
+        label(header, "card_preview", size=T.fs_heading, bold=True, fg=T.text).pack(
+            side="left", padx=(0, gutter))
+        self.lb_shot = tk.Label(header, text="\u2014", bg=T.surface, fg=T.dim,
+                                font=(T.f_ui, T.fs_caption), width=1, anchor="w", padx=0, pady=0)
+        self.lb_shot.pack(side="left", fill="x", expand=True)
+
+        body = tk.Frame(workspace, bg=T.surface)
+        body.pack(fill="both", expand=True, padx=gutter)
+        stage = tk.Frame(body, bg=T.surface2, name="preview_stage")
         # 预览只申请少量高度，把剩下的空间留给会随内容增长的缩略图和操作。
         self.shot_prev = tk.Canvas(stage, bg=T.surface2, highlightthickness=0, bd=0,
                                    cursor="arrow", height=round(48 * T.scale))
@@ -853,118 +1023,69 @@ class Studio:
         self.shot_prev.bind("<Double-Button-1>", self._zoom_shot)
         self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
 
-        self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
-        self.gal_frame.bind("<Configure>", self._layout_gallery_strip)
-        self._gal_viewport = tk.Frame(self.gal_frame, bg=T.surface)
-        self._gal_tiles = {}
-        self._gal_strip_first = 0
-        self._gal_has_more = False
-        self._gal_more_width = action_width("btn_more", 48)
-        self._gal_more_button = action(self.gal_frame, "btn_more", self._more_gallery,
-                                       width=self._gal_more_width, height=GAL_THUMB[1])
-        self._gal_strip_arrows = tuple(
-            Button(self.gal_frame, glyph, "ghost",
-                   lambda step=step: self._layout_gallery_strip(scroll=step),
-                   width=28, height=GAL_THUMB[1], font_size=T.fs_heading)
-            for glyph, step in (("\u2039", -1), ("\u203a", 1))
-        )
-        copy_tools = (("btn_copy_path", self._copy_shot_path, "ghost"),
-                      ("btn_copy_report", self._copy_shot_report, "ghost"))
-        if self.is_lite:
-            tools = tuple((item,) for item in copy_tools)
-        else:
-            tools = ((("btn_full_check", self._do_full_check, "primary"),
-                      ("btn_ocr", self._do_ocr, "secondary")),
-                     (("btn_match_lang", self._match_ocr_to_lang, "ghost"),
-                      ("btn_copy_ocr", self._copy_ocr_text, "ghost")),
-                     (("btn_annotate", self._do_annotate, "ghost"),
-                      ("btn_annotate_mode", self._toggle_annotate_mode, "ghost")),
-                     copy_tools)
-        widths = [max(action_width(key, 174 if self.is_lite else 96) for key, _, _ in column)
-                  for column in zip(*tools)]
-        panel = tk.Frame(stage, bg=T.surface2, highlightbackground=T.border, highlightthickness=1)
-        panel.pack(side="right", fill="y" if not self.is_lite else "none",
-                   anchor="n", padx=(gap, 0))
-        inset = round(8 * scale)
-        compact_gap = max(2, round(3 * scale))
-        if self.is_lite:
-            tk.Label(panel, text=t("shot_current"), bg=T.surface2, fg=T.text,
-                     font=(T.f_ui, T.fs_label, "bold"), padx=0, pady=0).pack(
-                         anchor="w", padx=inset, pady=(inset, 2))
-        else:
-            engine = tk.Frame(panel, bg=T.surface2)
-            engine.pack(fill="x", padx=inset, pady=(inset, compact_gap))
-            tk.Label(engine, text="OCR", bg=T.surface2, fg=T.text,
-                     font=(T.f_ui, T.fs_label, "bold"), padx=0).pack(side="left")
-            self.cb_ocr_lang = ttk.Combobox(engine, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
+        self.shot_prev.bind("<ButtonPress-1>", close_panel, add="+")
+        if not self.is_lite:
+            panel = tk.Frame(body, bg=T.surface, name="review_panel")
+            panel.pack(side="right", fill="y", padx=(gutter, 0))
+            tk.Frame(body, bg=T.border, width=px(2)).pack(side="right", fill="y", padx=(gutter, 0))
+            label(panel, "shot_process", bold=True, fg=T.text).pack(anchor="w", pady=(0, gap))
+            rows = (
+                (("btn_full_check", self._do_full_check, "secondary"),
+                 ("btn_ocr", self._do_ocr, "ghost")),
+                (("btn_annotate", self._do_annotate, "ghost"),
+                 ("btn_annotate_mode", self._toggle_annotate_mode, "ghost")),
+                (("btn_match_lang", self._match_ocr_to_lang, "ghost"),
+                 ("btn_copy_ocr", self._copy_ocr_text, "ghost")),
+            )
+            widths = tuple(max(action_width(key, 80) for key, _, _ in column)
+                           for column in zip(*rows))
+
+            def review_row(parent, tools):
+                line = tk.Frame(parent, bg=T.surface)
+                line.pack(fill="x", pady=(0, gap))
+                for col, (key, cmd, kind) in enumerate(tools):
+                    button = action(line, key, after_closing(cmd), kind,
+                                    width=widths[col], height=28, keyboard=True)
+                    button.pack(side="left", padx=(gap if col else 0, 0))
+                    if key == "btn_annotate_mode":
+                        self.btn_ann_mode = button
+
+            review_row(panel, rows[0])
+            review_row(panel, rows[1])
+
+            ocr = tk.Frame(panel, bg=T.surface)
+            ocr.pack(fill="x", pady=(gap, gap))
+            label(ocr, "shot_ocr_language", size=T.fs_caption).pack(side="left")
+            self.cb_ocr_lang = ttk.Combobox(ocr, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
                                             state="readonly", width=11)
             self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
             self.cb_ocr_lang.pack(side="right")
             self.cb_ocr_lang.bind("<<ComboboxSelected>>",
                                   lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
-        self.lb_shot = tk.Label(panel, text="—", bg=T.surface2, fg=T.dim,
-                                font=(T.f_ui, T.fs_caption), width=1, anchor="w",
-                                justify="left", padx=0,
-                                wraplength=round(sum(widths) * scale) + gap * (len(widths) - 1))
-        self.lb_shot.pack(fill="x", padx=inset, pady=(0, gap if self.is_lite else compact_gap))
-
-        actions = tk.Frame(panel, bg=T.surface2)
-        actions.pack(anchor="w", padx=inset, pady=(0, inset if self.is_lite else compact_gap))
-        action_height, row_gap = (30, 4) if self.is_lite else (26, compact_gap)
-        for row_index, row_tools in enumerate(tools):
-            for col, (key, cmd, kind) in enumerate(row_tools):
-                button = action(actions, key, cmd, kind, width=widths[col], height=action_height)
-                button.set_bg(T.surface2)
-                button.grid(row=row_index, column=col, padx=(gap if col else 0, 0),
-                            pady=(0, row_gap if row_index < len(tools) - 1 else 0))
-                if key == "btn_annotate_mode":
-                    self.btn_ann_mode = button
-
-        if not self.is_lite:
-            result = tk.Frame(panel, bg=T.surface, highlightthickness=1,
-                              highlightbackground=T.border)
-            result.pack(fill="both", expand=True, padx=inset, pady=(0, compact_gap))
-            heading = tk.Frame(result, bg=T.surface)
-            heading.pack(fill="x", padx=compact_gap, pady=(compact_gap, 0))
-            tk.Label(heading, text=t("card_result"), bg=T.surface, fg=T.text, padx=0, pady=0,
-                     font=(T.f_ui, T.fs_label, "bold")).pack(side="left")
-            self.btn_ocr_read = Button(heading, t("btn_lang_read"), "secondary", self._enlarge_ocr,
-                                       width=action_width("btn_lang_read", 68), height=22, radius=6)
+            results_header = tk.Frame(panel, bg=T.surface)
+            results_header.pack(fill="x", pady=(0, gap))
+            label(results_header, "card_result", bold=True, fg=T.text).pack(side="left")
+            self.btn_ocr_read = action(results_header, "btn_lang_read", self._enlarge_ocr,
+                                       height=24, keyboard=True)
             self.btn_ocr_read.pack(side="right")
             self.btn_ocr_read.configure_state("disabled")
-            self.txt_ocr = tk.Text(result, bg=T.surface, fg=T.dim, bd=0, relief="flat",
-                                   font=(T.f_ui, T.fs_label), padx=compact_gap, pady=compact_gap,
+            lower = tk.Frame(panel, bg=T.surface)
+            lower.pack(side="bottom", fill="x", pady=(gap, 0))
+            review_row(lower, rows[2])
+
+            self.txt_ocr = tk.Text(panel, bg=T.surface2, fg=T.dim, bd=0, relief="flat",
+                                   font=(T.f_ui, T.fs_label), padx=gap, pady=gap,
                                    wrap="word", width=1, height=1)
-            self.txt_ocr.pack(fill="both", expand=True, padx=compact_gap)
+            self.txt_ocr.pack(fill="both", expand=True)
             self.txt_ocr.configure(state="disabled")
             self._placeholder(self.txt_ocr, t("ph_ocr"))
-            # 双击放大到独立窗口查看完整 OCR 结果
             self.txt_ocr.bind("<Double-Button-1>", self._enlarge_ocr)
             self.txt_ocr.bind("<Control-Return>", self._enlarge_ocr)
 
-        foot = tk.Frame(c2.inner, bg=T.surface)
-        tk.Frame(foot, bg=T.border, height=max(1, round(scale))).pack(fill="x", pady=(0, gap))
-        output = tk.Frame(foot, bg=T.surface)
-        output.pack(fill="x")
-        tk.Label(output, text=t("label_buglist_row"), bg=T.surface, fg=T.dim,
-                 font=(T.f_ui, T.fs_caption)).pack(side="right")
-        self.var_feishu_row = tk.StringVar()
-        tk.Entry(output, textvariable=self.var_feishu_row, width=6, bg=T.surface2, fg=T.text,
-                 insertbackground=T.text, relief="flat", bd=0, font=(T.f_ui, T.fs_label),
-                 highlightthickness=1, highlightbackground=T.border).pack(side="right", padx=4, ipady=3)
-        action(output, "btn_push_feishu", self._push_to_feishu).pack(side="right", padx=(gap, 0))
-        action(output, "btn_batch_push", self._batch_push_feishu).pack(side="right", padx=(gap, 0))
-        action(output, "btn_open_dir", lambda: self._open_any(self.out_shot)).pack(side="right")
-        if not self.is_lite:
-            action(output, "btn_export_match", self._export_match_csv).pack(side="left")
-            action(output, "btn_export_update", self._export_lang_update_csv).pack(side="left", padx=gap)
-            action(output, "btn_diff", self._do_diff).pack(side="left")
-
-        # 先给底部操作留位置，再让预览使用剩余空间。
-        foot.pack(side="bottom", fill="x", pady=(gap, 0))
-        self.gal_frame.pack(side="bottom", fill="x", pady=(gap, 0))
         stage.pack(fill="both", expand=True)
         self.shot_prev.pack(fill="both", expand=True)
+        for bind_escape in dismissers:
+            bind_escape()
         self._refresh_windows()
 
     # ---------- 录音页 ----------
