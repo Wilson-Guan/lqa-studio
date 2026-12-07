@@ -2867,6 +2867,114 @@ def test_batch_summary_and_resume_use_actual_output_paths(
         assert retry_output.is_file()
 
 
+@pytest.mark.parametrize(("scenario", "edition"), [
+    ("same-stem", "pro"),
+    ("existing-ambiguous", "lite"),
+    ("shared-output", "pro"),
+])
+def test_batch_does_not_reuse_unattributed_sidecar(
+        batch_resume_studio, tmp_path, monkeypatch, scenario, edition):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    if edition == "lite":
+        studio.st["mode"] = edition
+        studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+
+    first = tmp_path / "clip.wav"
+    second = tmp_path / "clip.mp3"
+    if scenario == "shared-output":
+        output = tmp_path / "shared"
+        output.mkdir()
+        second = output / second.name
+        studio.st["txt_out_dir"] = str(output)
+    ready = tmp_path / "ready.wav"
+    for media in (first, second, ready):
+        media.write_bytes(b"synthetic media")
+    ready.with_suffix(".txt").write_text("existing unambiguous result", encoding="utf-8")
+    sidecar = second.with_suffix(".txt")
+    if scenario == "existing-ambiguous":
+        sidecar.write_text("existing ambiguous result", encoding="utf-8")
+
+    calls = []
+    durations = {str(first): 1, str(second): 2}
+    bodies = {1: "first media only", 2: "second media only"}
+
+    def decode(path, cancel):
+        calls.append(path)
+        return bytes(durations[path] * studio_module.SR16)
+
+    def recognize(chunk, **kwargs):
+        body = bodies[len(chunk) // studio_module.SR16]
+        return [SimpleNamespace(start=0.0, end=1.0, text=body)], None
+
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio, "_get_model", lambda _: SimpleNamespace(transcribe=recognize))
+    monkeypatch.setattr(studio, "_open_any", Mock())
+    studio._batch_transcribe_worker([str(first), str(ready), str(second)])
+
+    assert calls == [str(first), str(second)]
+    assert studio._batch_pending == []
+    summary, = tmp_path.glob("batch_summary_*.txt")
+    report = summary.read_text(encoding="utf-8")
+    assert report.index(bodies[1]) < report.index("existing unambiguous result") < report.index(bodies[2])
+    assert report.count(bodies[1]) == report.count(bodies[2]) == 1
+    if scenario == "existing-ambiguous":
+        assert sidecar.read_text(encoding="utf-8") == "existing ambiguous result"
+        assert "existing ambiguous result" not in report
+        assert bodies[1] in sidecar.with_name("clip-1.txt").read_text(encoding="utf-8")
+        assert bodies[2] in sidecar.with_name("clip-2.txt").read_text(encoding="utf-8")
+    else:
+        assert bodies[1] in sidecar.read_text(encoding="utf-8")
+        assert bodies[2] in sidecar.with_name("clip-1.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("interrupted", [False, None], ids=["failed", "cancelled"])
+def test_batch_resume_does_not_accept_completed_siblings_sidecar(
+        batch_resume_studio, tmp_path, monkeypatch, interrupted):
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    first = tmp_path / "clip.wav"
+    second = tmp_path / "clip.mp3"
+    for media in (first, second):
+        media.write_bytes(b"synthetic media")
+    first_result = first.with_suffix(".txt")
+    second_result = tmp_path / "clip-1.txt"
+    calls = []
+
+    def transcribe(path, _sink, *, quiet):
+        assert quiet
+        calls.append(path)
+        if path == str(first):
+            first_result.write_text("first result", encoding="utf-8")
+            return str(first_result)
+        if calls.count(path) == 1:
+            return interrupted
+        second_result.write_text("second result", encoding="utf-8")
+        return str(second_result)
+
+    monkeypatch.setattr(studio, "_transcribe", transcribe)
+    monkeypatch.setattr(studio, "_open_any", Mock())
+    studio._batch_transcribe_worker([str(first), str(second)])
+    assert calls == [str(first), str(second)]
+    assert studio._batch_pending == [str(second)]
+    studio._handle(("batch_pending", 1))
+    with monkeypatch.context() as thread_patch:
+        thread_patch.setattr(studio_module.threading, "Thread", lambda target, args, daemon:
+                             Mock(start=lambda: target(*args)))
+        studio.btn_resume._on_press(None)
+        studio.btn_resume._on_release(None)
+
+    assert calls == [str(first), str(second), str(second)]
+    assert studio._batch_pending == []
+    assert first_result.read_text(encoding="utf-8") == "first result"
+    assert second_result.read_text(encoding="utf-8") == "second result"
+
+
 def test_lang_result_double_click_opens_big_window(studio_app, monkeypatch):
     """语言包结果框双击要大窗可读（最小窗口里只有 4 行）。"""
     import tkinter as tk

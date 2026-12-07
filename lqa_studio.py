@@ -24,6 +24,7 @@ import tkinter.font as tkfont
 import numpy as np
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from collections import Counter
 from contextlib import closing, contextmanager
 
 import utils as utils_mod
@@ -6064,38 +6065,46 @@ class Studio:
             return
         self._start_batch(files)
 
-    def _start_batch(self, files):
+    def _start_batch(self, files, *, reuse_sidecars=True):
         self._reset_transcript_output()
         self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
         try:
-            threading.Thread(target=self._batch_transcribe_worker, args=(list(files),), daemon=True).start()
+            threading.Thread(target=self._batch_transcribe_worker,
+                             args=(list(files), reuse_sidecars), daemon=True).start()
         except Exception as e:
             self._trans_busy = False
             self.toast.show(t("msg_transcribe_fail") % e, "err")
 
-    def _batch_transcribe_worker(self, files):
+    def _batch_transcribe_worker(self, files, reuse_sidecars=True):
         total, done, failed, cancelled = len(files), 0, [], False
         outputs = {}
         try:
-            for i, f in enumerate(files, 1):
-                txt = os.path.splitext(f)[0] + ".txt"
-                name = os.path.basename(f)
-                if os.path.exists(txt):
+            reusable = {}
+            if reuse_sidecars:
+                sidecars = {media: os.path.splitext(media)[0] + ".txt" for media in files}
+                keys = {media: os.path.normcase(os.path.abspath(path)) for media, path in sidecars.items()}
+                counts = Counter(keys.values())
+                reusable = {media: path for media, path in sidecars.items()
+                            if counts[keys[media]] == 1 and os.path.isfile(path)}
+            for i, media in enumerate(files, 1):
+                txt = reusable.get(media)
+                name = os.path.basename(media)
+                if txt and os.path.isfile(txt):
                     self.q.put(("log_t", tr("==== [%d/%d] %s ==== （已有 txt，跳过）") % (i, total, name)))
                     done += 1
-                    outputs[f] = txt
+                    outputs[media] = txt
                     continue
                 self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, name)))
                 self.q.put(("status", t("msg_transcribe_progress") % (i, total)
                             + " · 已完成 %d" % done
                             + ((" · 失败 %d" % len(failed)) if failed else "")))
-                res = self._transcribe(f, "log_t", quiet=True)
+                res = self._transcribe(media, "log_t", quiet=True)
                 if res is None:          # 用户点了停止
                     cancelled = True
                     break
                 if res:
                     done += 1
-                    outputs[f] = res
+                    outputs[media] = res
                 else:
                     # 单个坏文件（损坏、没音轨）不该把后面的一起带走
                     failed.append(name)
@@ -6110,9 +6119,10 @@ class Studio:
             if not cancelled and total > 1:
                 self._batch_summary(files, outputs)
             # 记下没跑完的，界面可一键续跑（取消 / 失败都算）
-            remaining = [f for f in files
-                         if f not in outputs and not os.path.exists(os.path.splitext(f)[0] + ".txt")]
-            self._batch_pending = remaining if (cancelled or failed) else []
+            self._batch_pending = [
+                media for media in files if media not in outputs
+                and (media not in reusable or not os.path.isfile(reusable[media]))
+            ] if cancelled or failed else []
             self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))
         finally:
@@ -6124,7 +6134,7 @@ class Studio:
         return pending
 
     def _resume_batch(self):
-        """续跑上次没转完的文件（已有 txt 的会被 worker 自动跳过）。"""
+        """按上次记录的待办续跑，不用同名 TXT 猜测是否完成。"""
         files = [path for path in self._batch_pending if os.path.exists(path)]
         if not files:
             self._batch_pending = []
@@ -6133,7 +6143,7 @@ class Studio:
             return
         if not self._claim_transcribe():
             return
-        self._start_batch(files)
+        self._start_batch(files, reuse_sidecars=False)
 
     def _batch_summary(self, files, outputs):
         try:
