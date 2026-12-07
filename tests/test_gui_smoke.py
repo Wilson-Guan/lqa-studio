@@ -2690,6 +2690,91 @@ def test_batch_summary_reads_gbk_transcript(studio_app, tmp_path):
     root.update()
 
 
+@pytest.mark.parametrize("scenario", ["write", "publish", "collision", "success"])
+def test_batch_summary_publishes_only_complete_new_reports(
+        studio_app, tmp_path, monkeypatch, scenario):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    output = tmp_path / "media"
+    output.mkdir()
+    media = output / "clip.wav"
+    transcript = tmp_path / "saved.txt"
+    transcript.write_text("合成转写\n", encoding="utf-8")
+    stamp = "20261207_120300"
+    monkeypatch.setattr(studio_module, "time", SimpleNamespace(strftime=lambda _: stamp))
+    existing = output / ("batch_summary_%s.txt" % stamp)
+    existing.write_bytes(b"earlier batch summary")
+    target = output / ("batch_summary_%s-1.txt" % stamp)
+    expected = "==== clip.wav ====\n合成转写\n"
+    opened = Mock()
+    monkeypatch.setattr(studio, "_open_any", opened)
+    publish_new = studio_module.publish_new_file
+    published = []
+
+    def publish(source, destination):
+        staged = Path(source)
+        assert staged.parent == output and Path(destination) == target
+        assert staged.read_text(encoding="utf-8") == expected
+        published.append(destination)
+        if scenario == "publish":
+            raise PermissionError("injected summary publish failure")
+        if scenario == "collision":
+            target.write_bytes(b"concurrently created summary")
+        return publish_new(source, destination)
+
+    monkeypatch.setattr(studio_module, "publish_new_file", publish)
+    if scenario == "write":
+        make_temp = studio_module.tempfile.NamedTemporaryFile
+
+        def fail_after_partial_write(stream):
+            write = stream.write
+
+            def interrupted(data):
+                write(data[:4])
+                raise OSError("injected summary write failure")
+
+            monkeypatch.setattr(stream, "write", interrupted)
+            return stream
+
+        def open_direct(path, mode, **kwargs):
+            stream = open(path, mode, **kwargs)
+            return fail_after_partial_write(stream) if path == str(target) and mode == "w" else stream
+
+        def open_staged(**kwargs):
+            stream = make_temp(**kwargs)
+            return fail_after_partial_write(stream) if Path(stream.name).parent == output else stream
+
+        monkeypatch.setattr(studio_module, "open", open_direct, raising=False)
+        monkeypatch.setattr(studio_module.tempfile, "NamedTemporaryFile", open_staged)
+
+    studio._batch_summary([str(media)], {str(media): str(transcript)})
+
+    assert existing.read_bytes() == b"earlier batch summary"
+    assert published == ([] if scenario == "write" else [str(target)])
+    if scenario == "success":
+        opened.assert_called_once_with(str(target))
+        assert target.read_bytes() == expected.replace("\n", os.linesep).encode("utf-8")
+    else:
+        opened.assert_not_called()
+        if scenario == "collision":
+            assert target.read_bytes() == b"concurrently created summary"
+        else:
+            assert not target.exists()
+    assert set(output.iterdir()) == ({existing, target} if scenario in ("collision", "success")
+                                      else {existing})
+    messages = list(studio.q.queue)
+    if scenario == "success":
+        assert ("txt_path", str(target)) in messages
+    else:
+        assert ("txt_path", str(target)) not in messages
+        failure = studio_module.tr("汇总失败：%s").split("%s")[0]
+        assert any(item[0] == "log_t" and item[1].startswith(failure) for item in messages)
+
+
 @pytest.mark.parametrize("save_failure", [False, True])
 def test_batch_summary_and_resume_use_actual_output_paths(
         studio_app, tmp_path, monkeypatch, save_failure):

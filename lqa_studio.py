@@ -6146,8 +6146,8 @@ class Studio:
             summary = unique_path(os.path.join(
                 os.path.dirname(files[0]),
                 "batch_summary_%s.txt" % time.strftime("%Y%m%d_%H%M%S")))
-            with open(summary, "w", encoding="utf-8") as fh:
-                fh.write("\n\n".join(parts) + "\n")
+            with _staged_export(summary, prefix=".lqa-text-") as stream:
+                stream.write("\n\n".join(parts) + "\n")
             self.q.put(("log_t", tr("汇总已保存：%s") % summary))
             self.q.put(("txt_path", summary))
             try:
