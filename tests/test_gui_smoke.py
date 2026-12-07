@@ -4815,7 +4815,7 @@ def test_transcript_edits_autosave_back_to_the_same_txt(studio_app, tmp_path, mo
     studio._cur_media = str(media)
     studio._last_txt = str(txt)
 
-    studio.txt_t.configure(state="normal")
+    studio._handle(("edit_t", str(txt)))
     studio.txt_t.delete("1.0", "end")
     studio.txt_t._ph = False
     studio.txt_t.insert("1.0", "new line 1\nnew line 2")
@@ -4867,7 +4867,7 @@ def test_transcript_autosave_can_retry_after_failed_replace(
     target.write_bytes(previous)
     neighbor.write_bytes(b"unrelated file")
     studio._last_txt = str(target)
-    studio.txt_t.configure(state="normal")
+    studio._handle(("edit_t", str(target)))
     studio.txt_t.delete("1.0", "end")
     studio.txt_t._ph = False
     studio.txt_t.insert("1.0", "edited transcript")
@@ -4910,6 +4910,77 @@ def test_transcript_autosave_never_creates_a_file(studio_app, tmp_path):
     before = sorted(p.name for p in tmp_path.iterdir())
     assert studio._flush_txt_autosave() is False
     assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("scenario", ["saved-elsewhere", "failed-with-sibling", "failed-without-sibling"])
+def test_transcript_autosave_uses_only_the_result_file(studio_app, tmp_path, monkeypatch, scenario):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    media = tmp_path / "new.wav"
+    sibling = media.with_suffix(".txt")
+    previous = tmp_path / "previous.txt"
+    previous.write_text("previous transcript", encoding="utf-8")
+    if scenario != "failed-without-sibling":
+        sibling.write_text("existing transcript next to input", encoding="utf-8")
+    output = tmp_path / "results"
+    output.mkdir()
+    published = output / "new.txt"
+    studio.st["txt_out_dir"] = str(output)
+    studio._cur_media = str(media)
+    studio._last_txt = str(previous)
+
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="synthetic")], None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    monkeypatch.setattr(studio, "_get_model", lambda _: model)
+    replace = studio_module.os.replace
+    succeeded = scenario == "saved-elsewhere"
+
+    def publish(source, destination):
+        if destination == str(published) and not succeeded:
+            raise PermissionError("injected transcript publish failure")
+        return replace(source, destination)
+
+    monkeypatch.setattr(studio_module.os, "replace", publish)
+    studio._transcribe_job(str(media))
+    studio._pump()
+    assert studio.txt_t.cget("state") == "normal"
+    assert "[  0.00-  1.00] synthetic" in studio.txt_t.get("1.0", "end")
+    assert studio._flush_txt_autosave() is False
+    if succeeded:
+        assert published.read_text(encoding="utf-8") == "[  0.00-  1.00] synthetic\n"
+        studio._handle(("txt_path", str(previous)))
+
+    studio.txt_t.insert("end", "corrected text")
+    assert studio._flush_txt_autosave() is succeeded
+    if succeeded:
+        assert published.read_text(encoding="utf-8").endswith("corrected text\n")
+    else:
+        assert not list(output.iterdir())
+    assert previous.read_text(encoding="utf-8") == "previous transcript"
+    if scenario != "failed-without-sibling":
+        assert sibling.read_text(encoding="utf-8") == "existing transcript next to input"
+    else:
+        assert not sibling.exists()
+
+    recovered = output / "saved-by-user.txt"
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **kwargs: str(recovered))
+    studio._save_as(studio.txt_t)
+    assert recovered.read_text(encoding="utf-8").endswith("corrected text\n")
+    assert studio._flush_txt_autosave() is False
+    studio.txt_t.insert("end", "\nmanual edit after saving")
+    assert studio._flush_txt_autosave() is True
+    content = recovered.read_bytes()
+    assert content.endswith(("manual edit after saving" + os.linesep).encode("utf-8"))
+
+    studio._handle(("log_t", "another result's log"))
+    studio._handle(("edit_t", None))
+    studio.txt_t.insert("end", "mixed results are not bound to a source")
+    assert studio._flush_txt_autosave() is False
+    assert recovered.read_bytes() == content
 
 
 def test_lite_pages_fit_min_window(monkeypatch, make_tk_root):

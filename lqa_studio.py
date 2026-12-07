@@ -1583,6 +1583,7 @@ class Studio:
                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_txt_saved.pack(side="bottom", fill="x", pady=(6, 0))
 
+        self._txt_edit_target = None
         s = T.scale
         self.txt_t = tk.Text(
             c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
@@ -4446,6 +4447,7 @@ class Studio:
         elif kind == "log_v":
             self._append(self.txt_v, val)
         elif kind == "log_t":
+            self._txt_edit_target = None
             self._append(self.txt_t, val)
         elif kind == "log_lang":
             self._append(self.txt_lang, val)
@@ -4538,9 +4540,11 @@ class Studio:
             self.txt_check.configure(state="disabled", fg=T.text)
             self.status(t("msg_check_done"))
         elif kind == "edit_t":
+            self._txt_edit_target = val
             self.txt_t.configure(state="normal")
             self.txt_t._ph = False
             self._tag_timestamps()
+            self.txt_t.edit_modified(False)
         elif kind == "toast":
             self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
 
@@ -4672,22 +4676,21 @@ class Studio:
         txt = getattr(self, "txt_t", None)
         if txt is None or getattr(txt, "_ph", False):
             return False
-        target = self._current_txt()
-        if not target:
-            return False                # 没有来源文件就别凭空造一个
+        target = self._txt_edit_target
+        if not target or not os.path.isfile(target) or not txt.edit_modified():
+            return False
         try:
             text = txt.get("1.0", "end-1c").rstrip() + "\n"
             with open(target, encoding="utf-8") as fh:
                 if fh.read() == text:
-                    return False        # 没改，不写盘、不刷提示
-        except Exception:
-            pass
-        try:
+                    txt.edit_modified(False)
+                    return False
             with _staged_export(target, prefix=".lqa-text-", replace_existing=True) as stream:
                 stream.write(text)
         except Exception as error:
             self.toast.show(t("msg_txt_autosave_fail") % error, "err")
             return False
+        txt.edit_modified(False)
         try:
             self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(target, 70))
         except Exception:
@@ -4713,6 +4716,9 @@ class Studio:
             with _staged_export(path, prefix=".lqa-text-", replace_existing=True) as stream:
                 stream.write(text + "\n")
             self._last_txt = path
+            if widget is self.txt_t:
+                self._txt_edit_target = path
+                widget.edit_modified(False)
             self.toast.show(t("msg_saved_at") % path, "ok")
         except Exception as e:
             self.toast.show(t("msg_txt_save_fail") % (shorten(path, 30), e), "err")
@@ -5816,7 +5822,7 @@ class Studio:
         return self._wm
 
     def _transcribe(self, path, sink, model=None, lang=None, cancel=None,
-                    quiet=False):
+                    quiet=False, bind_edit_target=False):
         """跑一次转写。返回 True=已保存结果，False=识别或保存失败，None=被取消。
 
         quiet=True 时不弹单条 toast（批量转写里十条提示会刷屏，只留最后的总结）。
@@ -5920,8 +5926,6 @@ class Studio:
             self.q.put(("progress", sink, 100))
             if saved and not quiet:
                 self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
-            if sink == "log_t":
-                self.q.put(("edit_t", True))
             if self.st.get("diarize", False):
                 self.q.put((sink, tr("说话人分离中…")))
                 seg = diarize_audio(path, self.st.get("hf_token") or None)
@@ -5930,6 +5934,8 @@ class Studio:
                         "%s %.1f-%.1fs" % (sp, s, e) for s, e, sp in seg)))
                 else:
                     self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
+            if sink == "log_t":
+                self.q.put(("edit_t", out_txt if saved and bind_edit_target else None))
             return saved
         except FileNotFoundError as e:
             missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
@@ -5971,9 +5977,16 @@ class Studio:
 
     def _transcribe_job(self, path, lang=None):
         try:
-            self._transcribe(path, "log_t", lang=lang)
+            self._transcribe(path, "log_t", lang=lang, bind_edit_target=True)
         finally:
             self._trans_busy = False
+
+    def _reset_transcript_output(self):
+        self._txt_edit_target = None
+        self.txt_t.configure(state="normal")
+        self.txt_t.delete("1.0", "end")
+        self.txt_t.configure(state="disabled", fg=T.text)
+        self.txt_t._ph = False
 
     def _path_focus_in(self, _=None):
         if self.var_path.get() == self._ph_path:
@@ -6016,10 +6029,7 @@ class Studio:
         except Exception:
             finfo = ""
         self.lb_file.configure(text=t("msg_processing") + os.path.basename(path) + finfo)
-        self.txt_t.configure(state="normal")
-        self.txt_t.delete("1.0", "end")
-        self.txt_t.configure(state="disabled", fg=T.text)
-        self.txt_t._ph = False
+        self._reset_transcript_output()
         if not self._claim_transcribe():
             return
         try:
@@ -6043,10 +6053,7 @@ class Studio:
         except Exception:
             finfo = ""
         self.lb_file.configure(text=t("msg_processing") + os.path.basename(p) + finfo)
-        self.txt_t.configure(state="normal")
-        self.txt_t.delete("1.0", "end")
-        self.txt_t.configure(state="disabled", fg=T.text)
-        self.txt_t._ph = False
+        self._reset_transcript_output()
         if not self._claim_transcribe():
             return
         try:
@@ -6069,10 +6076,7 @@ class Studio:
         self._start_batch(files)
 
     def _start_batch(self, files):
-        self.txt_t.configure(state="normal")
-        self.txt_t.delete("1.0", "end")
-        self.txt_t.configure(state="disabled", fg=T.text)
-        self.txt_t._ph = False
+        self._reset_transcript_output()
         self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
         try:
             threading.Thread(target=self._batch_transcribe_worker, args=(list(files),), daemon=True).start()
