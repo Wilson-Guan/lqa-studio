@@ -3912,11 +3912,18 @@ def test_runtime_text_output_localized(studio_app, monkeypatch, tmp_path):
     term = importlib.import_module("terminology")
     cjk = re.compile(r"[\u4e00-\u9fff]")
 
-    def run(fn):
-        got = []
-        monkeypatch.setattr(studio.q, "put", lambda item: got.append(item))
-        fn()
-        return "\n".join(str(x[1]) for x in got if x[0] in ("log_lang", "log_t"))
+    def run(worker):
+        widget = studio.txt_lang
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.configure(state="disabled")
+        messages = []
+        with monkeypatch.context() as queued:
+            queued.setattr(studio.q, "put", messages.append)
+            worker()
+        for item in messages:
+            studio._handle(item)
+        return widget.get("1.0", "end-1c")
 
     monkeypatch.setattr(term, "load_terms", lambda *a, **k: {"魔法": "magic"})
     # 标准中文术语属于数据，会原样显示；这里留空，只验证界面文案
@@ -4075,6 +4082,90 @@ def test_lang_search_load_more_pages(studio_app, tmp_path, monkeypatch):
     copied_ids = copy.call_args.args[0].split(",")
     assert (len(visible_ids), len(copied_ids)) == (205, 205)
     assert visible_ids == copied_ids == expected_ids
+
+
+def test_lang_copy_idx_ignores_numbers_in_search_body(studio_app, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    db = tmp_path / "pack.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("610001", "key-one", "原文\n888888 是正文", "Needle\n999999 | looks | like a row"),
+            ("610001", "key-duplicate", "原文", "Needle duplicate"),
+            ("610002", "key-two", "原文", "Needle two"),
+        ])
+
+    copy = Mock(return_value=True)
+    monkeypatch.setattr(studio_module, "copy_text", copy)
+    studio._copy_lang_idx()
+    copy.assert_not_called()
+    studio.st["langpack_db"] = str(db)
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    body = studio.txt_lang.get("1.0", "end-1c")
+    assert "\n888888 是正文" in body and "\n999999 | looks | like a row" in body
+    studio._copy_lang_idx()
+    copy.assert_called_once_with("610001,610002")
+
+    copy.reset_mock()
+    studio._rebuild_ui()
+    studio._handle(("log_lang", "777777 | OCR 正文"))
+    studio._copy_lang_idx()
+    copy.assert_not_called()
+
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    studio.var_lang.set("Absent")
+    studio._do_lang_search()
+    studio._copy_lang_idx()
+    copy.assert_not_called()
+
+
+def test_lang_copy_idx_keeps_ids_from_checks_not_log_text(studio_app, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+    import terminology
+
+    studio, _root = studio_app
+    db = tmp_path / "pack.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("610001", "key-one", "查找结果", "Needle"),
+            ("620002", "key-two", "原文", "Line\n777777 body"),
+        ])
+    scan_ids = [str(number) for number in range(630001, 630300)]
+    scan_rows = [("610001", "Line\n888888 | body", [("Term", "术语")])]
+    scan_rows.extend((idx, "Line", [("Term", "术语")]) for idx in [*scan_ids, "630300"])
+    monkeypatch.setattr(terminology, "load_terms", lambda: {})
+    monkeypatch.setattr(terminology, "scan_all_terms", lambda *args, **kwargs: scan_rows)
+    copy = Mock(return_value=True)
+    monkeypatch.setattr(studio_module, "copy_text", copy)
+
+    studio.st["langpack_db"] = str(db)
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    studio._ph_worker(str(db))
+    studio._scan_worker()
+    while not studio.q.empty():
+        studio._handle(studio.q.get_nowait())
+    body = studio.txt_lang.get("1.0", "end-1c")
+    assert "620002 |" in body and "630299 |" in body and "630300 |" not in body
+    assert "\n777777 body" in body and "\n888888 | body" in body
+    studio._handle(("log_lang", "999999 | OCR 正文"))
+    studio._copy_lang_idx()
+    assert copy.call_count == 1
+    copied_ids = copy.call_args.args[0].split(",")
+    expected_ids = ["610001", "620002", *scan_ids]
+    assert not set(copied_ids) - set(expected_ids)
+    assert copied_ids == expected_ids
 
 
 def test_video_audio_switch_synced_and_saved(studio_app, monkeypatch):

@@ -161,12 +161,9 @@ def test_format_check_batches_db_writes(monkeypatch, tmp_path, make_tk_root):
     root.update()
 
     app._ph_worker(str(db))
-    out = []
     while not app.q.empty():
-        kind, val = app.q.get()
-        if kind == "log_lang":
-            out.append(val)
-    text = chr(10).join(out)
+        app._handle(app.q.get_nowait())
+    text = app.txt_lang.get("1.0", "end-1c")
     assert "格式检查完成" in text, text[:200]
     assert "1001" in text and "1002" in text, text[:200]
     assert "1003" not in text, "没有占位符/换行/长度问题的条目不该列出"

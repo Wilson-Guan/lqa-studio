@@ -2146,7 +2146,8 @@ class Studio:
         for idx, key, zh, en in rows:
             if spans or self.txt_lang.compare("end-1c", ">", "1.0"):
                 spans.extend(("\n", ()))
-            spans.extend(("%s | %s | " % (idx, mark_matches(key, words)), ("result_meta",),
+            spans.extend((str(idx), ("result_meta", "lang_idx"),
+                          " | %s | " % mark_matches(key, words), ("result_meta",),
                           mark_matches(zh or "", words), (),
                           " | ", ("result_divider",), mark_matches(en or "", words), ()))
         if spans:
@@ -2476,14 +2477,14 @@ class Studio:
                     detail = "%.1f" % lr
                     parts.append(tr("长度比 %s") % detail)
                     rows_j.append((idx, "长度", detail))
-                lines.append("%s | %s | %s" % (idx, tr("；").join(parts), en[:36]))
+                lines.append((idx, "%s | %s" % (tr("；").join(parts), en[:36])))
             # 逐条写库实测 10ms/项，本机真实语言包一次就有上千项
             written = history.add_judgments(rows_j)
             shown = lines[:300]
             head = t("msg_ph_summary") % (len(bad), written, len(rows))
             if len(lines) > len(shown):
                 head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
-            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or tr("(格式全部一致)"))))
+            self.q.put(("lang_report", (head, shown, tr("(格式全部一致)"))))
             self.q.put(("toast", (t("msg_ph_done") % len(bad), "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
@@ -2493,15 +2494,16 @@ class Studio:
             self._finish_job("ph")
 
     def _copy_lang_idx(self):
-        text = self.txt_lang.get("1.0", "end").strip()
-        if not text or getattr(self.txt_lang, "_ph", True):
+        widget = self.txt_lang
+        if getattr(widget, "_ph", True) or widget.compare("end-1c", "==", "1.0"):
             self.toast.show(tr("先搜索"), "warn")
             return
-        idxs = []
-        for line in text.splitlines():
-            m = re.match(r"(\d{6,})", line.strip())
-            if m and m.group(1) not in idxs:
-                idxs.append(m.group(1))
+        bounds = widget.tag_ranges("lang_idx")
+        idxs = {}
+        for start, end in zip(bounds[::2], bounds[1::2]):
+            idx = widget.get(start, end).strip()
+            if re.fullmatch(r"\d{6,}", idx):
+                idxs[idx] = None
         if not idxs:
             self.toast.show(tr("没解析到 idx"), "warn")
             return
@@ -2775,7 +2777,7 @@ class Studio:
             lines, rows = [], []
             for idx, en, sus in results:
                 s = "、".join("%s→%s" % (w, z) for w, z in sus)
-                lines.append("%s | %s | 可疑: %s" % (idx, en[:70], s))
+                lines.append((idx, "%s | 可疑: %s" % (en[:70], s)))
                 for w, z in sus:
                     rows.append((idx, "术语", "%s→%s" % (w, z)))
             # 一次事务写完：逐条写要 10ms/条，上千条就是几十秒白等
@@ -2784,7 +2786,7 @@ class Studio:
             head = t("msg_scan_summary") % (len(results), written, len(terms))
             if len(lines) > len(shown):
                 head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
-            self.q.put(("log_lang", head + "\n" + ("\n".join(shown) or tr("(无可疑条目)"))))
+            self.q.put(("lang_report", (head, shown, tr("(无可疑条目)"))))
             self.q.put(("scan_done", results))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
             self.q.put(("status", t("msg_ready")))
@@ -4595,6 +4597,15 @@ class Studio:
             self._append(self.txt_t, val)
         elif kind == "log_lang":
             self._append(self.txt_lang, val)
+        elif kind == "lang_report":
+            head, rows, empty = val
+            if not rows:
+                self._append(self.txt_lang, head + "\n" + empty)
+            else:
+                spans = []
+                for idx, detail in rows:
+                    spans.extend(("\n", (), str(idx), ("lang_idx",), " | " + detail, ()))
+                self._append(self.txt_lang, head, *spans)
         elif kind == "scan_done":
             self._scan_results = val
         elif kind == "match_done":
@@ -4732,7 +4743,7 @@ class Studio:
         if self._shot_empty_hint is not None:
             self.shot_prev.coords(self._shot_empty_hint, cx, cy + int(29 * s))
 
-    def _append(self, w, text):
+    def _append(self, w, text, *spans):
         start_line = 1
         if getattr(w, "_ph", False):
             w.configure(state="normal")
@@ -4745,7 +4756,10 @@ class Studio:
             except Exception:
                 start_line = 1
         w.configure(state="normal")
-        w.insert("end", text + "\n")
+        if spans:
+            w.insert("end", text, (), *spans, "\n", ())
+        else:
+            w.insert("end", text + "\n")
         w.see("end")
         w.configure(state="disabled")
         if w is getattr(self, "txt_lang", None):
