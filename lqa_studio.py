@@ -86,6 +86,8 @@ AUDIO_DISK_WARN = 3 * 1024 * 1024 * 1024  # 低于它提示但不拦
 # 标签要跟界面语言走：以前英文界面里这一项仍显示中文「自动（跟随系统）」
 SCALE_CHOICES = ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5")
 
+_TRANSCRIPT_TIMESTAMP = re.compile(r"\[[ \t]*(\d+\.\d+)[ \t]*-[ \t]*(\d+\.\d+)[ \t]*\]")
+
 
 def _mask_secret(value):
     s = str(value or "")
@@ -4765,7 +4767,7 @@ class Studio:
         self.txt_t.tag_config("cjk_wrap", wrap="char")
         text = self.txt_t.get("1.0", "end")
         cjk = re.compile(r"[^\S\n]*[\u3000-\u30ff\u3400-\u9fff]")
-        for m in re.finditer(r"\[(\d+\.\d+)-(\d+\.\d+)\]", text):
+        for m in _TRANSCRIPT_TIMESTAMP.finditer(text):
             start = "1.0+%dc" % m.start()
             end = "1.0+%dc" % m.end()
             self.txt_t.tag_add("ts", start, end)
@@ -4806,7 +4808,7 @@ class Studio:
             idx = self.txt_t.index("@%d,%d" % (e.x, e.y))
             linestart = self.txt_t.index(idx + " linestart")
             line = self.txt_t.get(linestart, linestart + " lineend").strip()
-            m = re.match(r"\[(\d+\.\d+)-(\d+\.\d+)\]", line)
+            m = _TRANSCRIPT_TIMESTAMP.match(line)
             if not m:
                 return
         except Exception:

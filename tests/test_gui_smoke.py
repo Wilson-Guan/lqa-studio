@@ -5277,11 +5277,63 @@ def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
     assert "sk-secret-12345678" not in err, "日志里的密钥要打码"
 
 
+@pytest.mark.parametrize("mode", ("pro", "lite"))
+def test_generated_padded_timestamps_seek_in_current_media(studio_root, tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    monkeypatch.setattr(studio_module, "load_settings", lambda: dict(utils.default_settings(), mode=mode))
+    monkeypatch.setattr(studio_module, "save_settings", lambda settings: True)
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite is (mode == "lite")
+    studio.select("text")
+    studio_root.deiconify()
+    studio_root.update()
+    media = tmp_path / "speech.wav"
+    media.write_bytes(b"synthetic media")
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(4 * studio_module.SR16))
+    model = Mock()
+    model.transcribe.return_value = ([
+        SimpleNamespace(start=0.25, end=1.5, text="First line."),
+        SimpleNamespace(start=2, end=3.75, text="第二句。"),
+    ], None)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    play = Mock()
+    monkeypatch.setattr(studio_module, "popen_hidden", play)
+    with monkeypatch.context() as threads:
+        threads.setattr(studio_module.threading, "Thread", lambda target, args, daemon:
+                        Mock(start=lambda: target(*args)))
+        studio._start_single_transcribe(str(media))
+    while not studio.q.empty():
+        studio._handle(studio.q.get_nowait())
+
+    text = studio.txt_t
+    expected = ("[  0.25-  1.50]", "[  2.00-  3.75]")
+    body = text.get("1.0", "end-1c")
+    assert all(stamp in body for stamp in expected)
+    assert media.with_suffix(".txt").read_text(encoding="utf-8") == (
+        "[  0.25-  1.50] First line.\n[  2.00-  3.75] 第二句。\n")
+    marks = text.tag_ranges("ts")
+    assert [text.get(first, last) for first, last in zip(marks[::2], marks[1::2])] == list(expected)
+    for index, seconds in zip(marks[::2], ("0.25", "2.00")):
+        text.see(index)
+        studio_root.update()
+        left, top, width, height = text.bbox(index)
+        position = {"x": left + width // 2, "y": top + height // 2}
+        for event in ("<Motion>", "<ButtonPress-1>", "<ButtonRelease-1>"):
+            text.event_generate(event, **position)
+        studio_root.update()
+        play.assert_called_once_with(["ffplay", "-nodisp", "-autoexit", "-ss", seconds, str(media)])
+        play.reset_mock()
+
+
 def test_transcript_timestamp_style_keeps_the_original_text_and_click(studio_app):
     import lqa_studio as L
 
     studio, _ = studio_app
-    sample = "[0.00-4.80] Check the beacon.\n[4.80-9.10] 检查信标。"
+    sample = ("[0.00-4.80] Check the beacon.\n[4.80-9.10] 检查信标。\n"
+              "[  9.10-\n 10.20] Not a timestamp.")
     studio._handle(("log_t", sample))
     studio._handle(("edit_t", None))
 
