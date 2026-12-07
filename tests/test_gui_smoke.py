@@ -2180,6 +2180,154 @@ def test_mux_failure_preserves_sources_and_does_not_publish(
     assert any(event[0] == "toast" and event[1][1] == "err" for event in studio.q.queue)
 
 
+@pytest.mark.parametrize(("outcome", "keep_raw"), [
+    ("merged", False), ("merged", True), ("encoder_error", False), ("silent", False),
+    ("missing_audio", False), ("cannot_index", False), ("history_cleared", False),
+])
+def test_recording_history_tracks_saved_video(
+        studio_app, monkeypatch, tmp_path, outcome, keep_raw):
+    from pathlib import Path
+    from subprocess import CompletedProcess
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"v" * 2048)
+    audio = tmp_path / "audio.wav"
+    if outcome != "missing_audio":
+        audio.write_bytes(b"a" * 256)
+    occupied, merged = tmp_path / "video_av.mp4", tmp_path / "video_av-1.mp4"
+    occupied.write_bytes(b"existing")
+    studio.st.update(keep_raw_video=keep_raw, video_copy_path=True)
+    studio.video = _FakeProc()
+    studio.video_path, studio.cap_path = str(video), str(audio)
+    studio.cap = Mock(capturing=True, frames=0 if outcome == "silent" else 16000)
+    copied, opened, workers = [], [], []
+    monkeypatch.setattr(studio_module, "copy_text", lambda path: copied.append(path) or True)
+    monkeypatch.setattr(studio, "_open_any", opened.append)
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    thread = studio_module.threading.Thread
+
+    def capture_worker(*args, **kwargs):
+        if kwargs.get("target") == studio._mux:
+            return SimpleNamespace(start=lambda: workers.append(kwargs["args"]))
+        return thread(*args, **kwargs)
+
+    def encode(command, **kwargs):
+        Path(command[-1]).write_bytes(b"m" * 4096)
+        return CompletedProcess(command, int(outcome == "encoder_error"), stderr=b"error")
+
+    monkeypatch.setattr(studio_module.threading, "Thread", capture_worker)
+    monkeypatch.setattr(studio_module, "run_hidden", encode)
+    studio.stop_video()
+    (arguments,) = workers
+    prior, = studio_module.history.search("", kind="video")
+    assert prior[1:4] == (str(video), video.name, 2048)
+    studio.select("history")
+    studio._do_history_search()
+    studio.lb_hist.selection_set(0)
+    if keep_raw:
+        studio.select("screen")
+
+    if outcome == "cannot_index":
+        previous_writer = studio_module.history._write_with_retry
+
+        def refuse_write(*_args, **_kwargs):
+            studio_module.history.LAST_WRITE_ERROR = "simulated history write failure"
+            return False
+
+        monkeypatch.setattr(studio_module.history, "_write_with_retry", refuse_write)
+    elif outcome == "history_cleared":
+        assert studio_module.history.delete_by_path(str(video)) == 1
+
+    current = None
+    if outcome == "merged" and keep_raw:
+        current = tmp_path / "next.mp4"
+        current.write_bytes(b"n" * 2048)
+        studio.video_path = str(current)
+    studio._mux(*arguments)
+    if outcome == "cannot_index":
+        monkeypatch.setattr(studio_module.history, "_write_with_retry", previous_writer)
+    studio._pump()
+    if keep_raw:
+        studio.select("history")
+
+    assert occupied.read_bytes() == b"existing"
+    complete = outcome in {"merged", "cannot_index", "history_cleared"}
+    assert merged.exists() == complete
+    if outcome == "history_cleared":
+        assert studio_module.history.search("", kind="video") == []
+        assert studio._hist_paths == []
+    else:
+        expected = merged if outcome == "merged" else video
+        row, = studio_module.history.search("", kind="video")
+        assert row[1:4] == (str(expected), expected.name, 4096 if expected == merged else 2048)
+        assert row[4:] == prior[4:]
+        assert studio._hist_paths == [str(expected)]
+        if not keep_raw:
+            assert studio._hist_selected_path(quiet=True) == str(expected)
+        studio.lb_hist.selection_set(0)
+        studio._open_hist_selected()
+        assert opened == [str(expected)]
+
+    assert copied == [str(merged if complete else video)]
+    if current is not None:
+        assert studio.video_path == str(current) and current.read_bytes() == b"n" * 2048
+    else:
+        assert studio.video_path == str(merged if complete else video)
+    assert video.exists() == (not complete or keep_raw or outcome == "cannot_index")
+    assert audio.exists() == (
+        outcome in {"cannot_index", "encoder_error"} or keep_raw)
+    if outcome == "cannot_index":
+        assert any(call.args[1] == "err" for call in studio.toast.show.call_args_list)
+
+
+def test_recording_history_late_mux_does_not_replace_newer_copied_path(
+        studio_app, monkeypatch, tmp_path):
+    from pathlib import Path
+    from subprocess import CompletedProcess
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    studio.st["video_copy_path"] = True
+    older, newer = tmp_path / "older.mp4", tmp_path / "newer.mp4"
+    for video in (older, newer):
+        video.write_bytes(b"v" * 2048)
+    audio = tmp_path / "older.wav"
+    audio.write_bytes(b"a" * 256)
+    copied, workers = [], []
+    monkeypatch.setattr(studio_module, "copy_text", lambda path: copied.append(path) or True)
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    monkeypatch.setattr(studio_module.threading, "Thread",
+                        lambda **options: SimpleNamespace(
+                            start=lambda: workers.append(options["args"])))
+
+    def encode(command, **kwargs):
+        Path(command[-1]).write_bytes(b"m" * 4096)
+        return CompletedProcess(command, 0, stderr=b"")
+
+    monkeypatch.setattr(studio_module, "run_hidden", encode)
+    studio.video, studio.video_path, studio.cap_path = _FakeProc(), str(older), str(audio)
+    studio.cap = Mock(capturing=True, frames=16000)
+    studio.stop_video()
+    studio.video, studio.video_path, studio.cap = _FakeProc(), str(newer), None
+    studio.stop_video()
+    studio._pump()
+    assert copied == [str(newer)]
+
+    (arguments,) = workers
+    studio._mux(*arguments)
+    studio._pump()
+    assert copied == [str(newer)] and studio.video_path == str(newer)
+    final = tmp_path / "older_av.mp4"
+    assert {row[1] for row in studio_module.history.search("", kind="video")} == {
+        str(newer), str(final)}
+
+
 def test_update_flow_is_not_reentrant(monkeypatch, make_tk_root):
     """连点「检查更新」不能开两个下载线程/两个 update.bat。"""
     app, root = _batch_app(monkeypatch, make_tk_root)

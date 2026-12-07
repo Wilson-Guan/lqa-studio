@@ -237,6 +237,13 @@ def update_text(path, text):
         lambda con: con.execute("UPDATE items SET text=? WHERE path=?", (text, path)))
 
 
+def relocate_video(previous_path, path, size):
+    """更新录屏成片的路径和大小，不恢复已删掉的记录。"""
+    return _write_with_retry(lambda con: con.execute(
+        "UPDATE items SET path=?, name=?, size=? WHERE kind='video' AND path=?",
+        (path, os.path.basename(path), size, previous_path)))
+
+
 def _read(fn, default, attempts=3):
     """读库带少量重试：自动 OCR/另一个实例的写事务会短暂锁住库。
 

@@ -459,6 +459,8 @@ class Studio:
         self.video_path = None
         self.video_t0 = None
         self._video_stop_job = None
+        self._video_copy_token = None
+        self._video_history_dirty = False
         self.pages = {}
         self.nav = {}
         self.cur = None
@@ -733,6 +735,8 @@ class Studio:
         self.cur = key
         if key == "shot" and not getattr(self, "_gal_loaded", False):
             self.root.after(200, self._schedule_gallery)
+        if key == "history":
+            self._refresh_video_history()
         for p in self.pages.values():
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
@@ -3069,6 +3073,21 @@ class Studio:
         self._hist_check_write()
         return ok
 
+    def _refresh_video_history(self, previous=None, final=None):
+        if not self._video_history_dirty:
+            return
+        self._video_history_dirty = False
+        selected = self._hist_selected_path(quiet=True)
+        self._refresh_hist_stats()
+        self._do_history_search()
+        if selected == previous and selected not in self._hist_paths:
+            selected = final
+        if selected in self._hist_paths:
+            row = self._hist_paths.index(selected)
+            self.lb_hist.selection_set(row)
+            self.lb_hist.see(row)
+            self._hist_sel_changed()
+
     def _refresh_hist_stats(self):
         try:
             d, total = history.stats()
@@ -4600,6 +4619,18 @@ class Studio:
             self._open_last_txt()
         elif kind == "log_v":
             self._append(self.txt_v, val)
+        elif kind == "video_ready":
+            raw, path, copy_token = val
+            self._video_history_dirty = True
+            if self.cur == "history":
+                self._refresh_video_history(raw, path)
+            if copy_token is not None and copy_token is self._video_copy_token:
+                self._video_copy_token = None
+                try:
+                    if os.path.isfile(path) and copy_text(path):
+                        self._append(self.txt_v, tr("已复制视频路径"))
+                except Exception:
+                    pass
         elif kind == "log_t":
             self._txt_edit_target = None
             self._append(self.txt_t, val)
@@ -7116,6 +7147,8 @@ class Studio:
         except Exception:
             size = 0
         empty = size < 1024          # 编码器没起来 / 秒停，正文没有内容
+        capture = self.cap if self.cap and self.cap.capturing else None
+        copy_token = None
         if empty:
             self.q.put(("log_v", t("msg_video_empty") % os.path.basename(self.video_path)))
             self.toast.show(t("msg_video_empty") % os.path.basename(self.video_path), "warn")
@@ -7124,12 +7157,10 @@ class Studio:
             self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
             self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
             self._hist_add("video", self.video_path)
-        if not empty and self.st.get("video_copy_path", False):
-            try:
-                copy_text(self.video_path)
-                self.q.put(("log_v", tr("已复制视频路径")))
-            except Exception:
-                pass
+            if self.st.get("video_copy_path", False):
+                copy_token = self._video_copy_token = object()
+            if capture is None:
+                self.q.put(("video_ready", (self.video_path, self.video_path, copy_token)))
         if not empty and self.st.get("video_open_dir", False):
             try:
                 self._open_any(self.out_screen)
@@ -7150,29 +7181,34 @@ class Studio:
                     if mapped:
                         threading.Thread(target=self._overlay_clicks_bg,
                                          args=(self.video_path, mapped, out), daemon=True).start()
-        if not empty and self.cap and self.cap.capturing:
+        if not empty and capture is not None:
             # 把「这一段的」对象和路径钉死在参数里：合流是后台线程，若用户立刻开录
             # 下一段，self.cap / self.cap_path / self.video_path 都会被改写，
             # 结果会把下一段的声音合进这一段视频
             threading.Thread(target=self._mux,
-                             args=(self.cap, self.video_path, self.cap_path),
+                             args=(capture, self.video_path, self.cap_path, copy_token),
                              daemon=True).start()
-        elif self.cap and self.cap.capturing:
+        elif capture is not None:
             # 空录屏也要把抓声停掉，否则 wav 一直写下去
             try:
-                self.cap.stop()
+                capture.stop()
             except Exception:
                 pass
 
-    def _mux(self, cap=None, vid=None, wav=None):
+    def _mux(self, cap=None, vid=None, wav=None, copy_token=None):
         cap = cap if cap is not None else self.cap
         vid = vid or self.video_path
         wav = wav or self.cap_path
+        final = self._mux_recording(cap, vid, wav) or vid
+        if final:
+            self.q.put(("video_ready", (vid, final, copy_token)))
+
+    def _mux_recording(self, cap, vid, wav):
         try:
             cap.stop()
         except Exception:
             pass
-        if not (os.path.exists(wav) and os.path.exists(vid)):
+        if not (vid and wav and os.path.exists(wav) and os.path.exists(vid)):
             return
         if getattr(cap, "frames", 0) == 0:
             # 端点静音时录到的 wav 只有文件头，合流必然失败；别报「合流失败」糊弄人
@@ -7224,8 +7260,11 @@ class Studio:
                     os.unlink(staged)
                 except OSError:
                     pass
+        indexed = history.relocate_video(vid, out, size)
+        self._hist_check_write()
+        keep_raw = self.st.get("keep_raw_video", False)
         removed = []
-        if not self.st.get("keep_raw_video", False):
+        if indexed and not keep_raw:
             for raw in (vid, wav):
                 try:
                     if os.path.exists(raw):
@@ -7237,12 +7276,14 @@ class Studio:
         self.q.put(("log_v", t("msg_video_muxed") % (os.path.basename(out), vinfo)))
         if removed:
             self.q.put(("log_v", tr("已清理中间产物：%s") % "、".join(removed)))
-        elif self.st.get("keep_raw_video", False):
+        elif keep_raw:
             self.q.put(("log_v", tr("已按设置保留原始文件与临时音频")))
         if self.video_path == vid:      # 已经开始录下一段就别动它的路径
             self.video_path = out
             self.cap_path = None
-        self.q.put(("toast", (tr("录屏已合成"), "ok")))
+        if indexed:
+            self.q.put(("toast", (tr("录屏已合成"), "ok")))
+        return out
 
     # ---------- 设置 ----------
     def pick_root(self):
