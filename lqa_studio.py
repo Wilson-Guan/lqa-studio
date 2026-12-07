@@ -452,6 +452,7 @@ class Studio:
         self._watch_lock = threading.Lock()
         self._watch_stop = None
         self._watch_dir_current = ""
+        self._shot_delay_job = None
         self.cap = None
         self.cap_path = None
         self.video = None
@@ -6044,9 +6045,19 @@ class Studio:
         except Exception:
             secs = 3
         secs = max(1, min(30, secs))
-        for i in range(secs, 0, -1):
-            self.root.after((secs - i) * 1000, lambda n=i: self.status(tr("%d 秒后截图…") % n))
-        self.root.after(secs * 1000, self.shot_full)
+        if self._shot_delay_job is not None:
+            self.root.after_cancel(self._shot_delay_job)
+        self._shot_delay_tick(time.monotonic() + secs)
+
+    def _shot_delay_tick(self, deadline):
+        self._shot_delay_job = None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            self.shot_full()
+            return
+        self.status(tr("%d 秒后截图…") % math.ceil(remaining))
+        self._shot_delay_job = self.root.after(
+            min(1000, math.ceil(remaining * 1000)), self._shot_delay_tick, deadline)
 
     def _do_burst(self):
         try:

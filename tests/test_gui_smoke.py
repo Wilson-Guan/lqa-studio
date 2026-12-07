@@ -1850,6 +1850,73 @@ def test_shot_once_quits_after_saving(monkeypatch, make_tk_root):
     root.destroy()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+def test_delayed_shot_restarts_the_pending_countdown(studio_root, monkeypatch, mode):
+    import lqa_studio as studio_module
+
+    root = studio_root
+    monkeypatch.setattr(studio_module, "load_settings",
+                        lambda: dict(utils.default_settings(), mode=mode))
+    monkeypatch.setattr(studio_module, "save_settings", lambda settings: True)
+    studio = studio_module.Studio(root)
+    root.update()
+    assert studio.is_lite == (mode == "lite")
+    button = next(child for child in studio.cb_delay.master.winfo_children()
+                  if getattr(child, "_text", None) == studio_module.t("btn_shot_delay"))
+    clock_ms = 0
+    next_id = 0
+    pending = {}
+    notices = []
+    captures = []
+
+    def after(delay_ms, callback, *args):
+        nonlocal next_id
+        next_id += 1
+        pending[next_id] = (clock_ms + delay_ms, callback, args)
+        return next_id
+
+    def advance(target_ms):
+        nonlocal clock_ms
+        while pending:
+            job = min(pending, key=lambda token: pending[token][0])
+            scheduled, callback, args = pending[job]
+            if scheduled > target_ms:
+                break
+            del pending[job]
+            clock_ms = max(clock_ms, scheduled)
+            callback(*args)
+        clock_ms = target_ms
+
+    with monkeypatch.context() as fake:
+        fake.setattr(root, "after", after)
+        fake.setattr(root, "after_cancel", pending.pop)
+        fake.setattr(studio_module.time, "monotonic", lambda: clock_ms / 1000)
+        fake.setattr(studio, "status", lambda message: notices.append((clock_ms, message)))
+        fake.setattr(studio, "shot_full", lambda: captures.append(clock_ms))
+
+        studio.cb_delay.set("1")
+        button._cmd()
+        advance(500)
+        studio.cb_delay.set("3")
+        studio._on_hotkey(3)
+        advance(3499)
+        before_deadline = captures.copy()
+        advance(3500)
+
+        assert (before_deadline, captures) == ([], [3500])
+        status = studio_module.tr("%d 秒后截图…")
+        assert notices == [(0, status % 1), (500, status % 3),
+                           (1500, status % 2), (2500, status % 1)]
+        assert not pending
+
+        studio.cb_delay.set("1")
+        button._cmd()
+        clock_ms = 4700
+        advance(clock_ms)
+        assert captures == [3500, 4700]
+        assert not pending
+
+
 def test_burst_reports_failed_shots(monkeypatch, make_tk_root):
     """连拍里某几张存失败不能照样报「完成 N 张」。"""
     app, root = _batch_app(monkeypatch, make_tk_root)
