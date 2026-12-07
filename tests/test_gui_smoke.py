@@ -1669,6 +1669,88 @@ def test_video_highlight_uses_the_recording_directory(studio_app, tmp_path, monk
     assert studio._click_stop.is_set() and video.read_bytes() == b"v" * 2048
 
 
+@pytest.mark.parametrize("scenario", ["both", "highlight_failed", "mux_failed", "keep_raw"])
+def test_video_mux_keeps_source_until_highlight_finishes(
+        studio_app, tmp_path, monkeypatch, scenario):
+    from pathlib import Path
+    from subprocess import CompletedProcess
+    from threading import Event
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    video, audio = tmp_path / "screen.mp4", tmp_path / "loop.wav"
+    video.write_bytes(b"v" * 2048)
+    audio.write_bytes(b"a" * 256)
+    studio.video, studio.video_path, studio.cap_path = _FakeProc(), str(video), str(audio)
+    studio.cap = Mock(capturing=True, frames=16000)
+    studio.st.update(click_highlight=True, keep_raw_video=scenario == "keep_raw")
+    studio._click_stop = Event()
+    studio._clicks = [(0.1, 45, 45)]
+    readers, waits, workers = [], [], []
+
+    class Worker:
+        def __init__(self, *, target, args, daemon):
+            assert daemon
+            self.target, self.args = target, args
+            self.finished = False
+
+        def start(self):
+            workers.append(self)
+
+        def run(self):
+            if not self.finished:
+                self.target(*self.args)
+                self.finished = True
+
+        def join(self):
+            assert self.target == studio._overlay_clicks_bg
+            waits.append((video.is_file(), audio.is_file()))
+            assert any(event[0] == "video_ready" and event[1][:2] == (str(video), str(final))
+                       for event in studio.q.queue)
+            self.run()
+
+    def encode(command, **kwargs):
+        assert video.read_bytes() == b"v" * 2048
+        assert audio.read_bytes() == b"a" * 256
+        Path(command[-1]).write_bytes(b"muxed")
+        return CompletedProcess(command, int(scenario == "mux_failed"), stderr=b"encoder")
+
+    def highlight(source, clicks, destination, **_style):
+        source_path = Path(source)
+        readers.append(source_path.is_file())
+        if not readers[-1] or scenario == "highlight_failed":
+            return source
+        Path(destination).write_bytes(b"highlighted")
+        return destination
+
+    monkeypatch.setattr(studio_module.threading, "Thread", Worker)
+    monkeypatch.setattr(studio_module, "run_hidden", encode)
+    monkeypatch.setattr(studio_module, "overlay_clicks", highlight)
+    final = tmp_path / "screen_av.mp4"
+    studio.stop_video()
+    assert {worker.target for worker in workers} == {studio._overlay_clicks_bg, studio._mux}
+    assert not readers and video.is_file() and audio.is_file()
+
+    highlighter, = (worker for worker in workers if worker.target == studio._overlay_clicks_bg)
+    muxer, = (worker for worker in workers if worker.target == studio._mux)
+    muxer.run()
+    highlighter.run()
+
+    assert readers == [True]
+    raw_remains = scenario in ("keep_raw", "mux_failed")
+    assert waits == ([] if raw_remains else [(True, True)])
+    assert video.exists() == audio.exists() == raw_remains
+    assert final.exists() == (scenario != "mux_failed")
+    highlight_path = tmp_path / "screen_hl.mp4"
+    assert highlight_path.exists() == (scenario != "highlight_failed")
+    if highlight_path.exists():
+        assert highlight_path.read_bytes() == b"highlighted"
+    expected = video if scenario == "mux_failed" else final
+    entry, = studio_module.history.search("", kind="video")
+    assert entry[1] == studio.video_path == str(expected)
+
+
 def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path, make_tk_root):
     """cap.stop() 会 join 录音线程（最长 15s），不能压在主线程；连点也只处理一次。"""
     import time as _time

@@ -7166,6 +7166,7 @@ class Studio:
                 self._open_any(self.out_screen)
             except Exception:
                 pass
+        highlighter = None
         if getattr(self, "_click_stop", None):
             self._click_stop.set()
             clicks = getattr(self, "_clicks", [])
@@ -7179,14 +7180,15 @@ class Studio:
                         self.q.put(("log_v", tr("有 %d 次点击在录制区域外，已跳过")
                                     % (len(clicks) - len(mapped))))
                     if mapped:
-                        threading.Thread(target=self._overlay_clicks_bg,
-                                         args=(self.video_path, mapped, out), daemon=True).start()
+                        highlighter = threading.Thread(target=self._overlay_clicks_bg,
+                                                       args=(self.video_path, mapped, out), daemon=True)
+                        highlighter.start()
         if not empty and capture is not None:
             # 把「这一段的」对象和路径钉死在参数里：合流是后台线程，若用户立刻开录
             # 下一段，self.cap / self.cap_path / self.video_path 都会被改写，
             # 结果会把下一段的声音合进这一段视频
             threading.Thread(target=self._mux,
-                             args=(capture, self.video_path, self.cap_path, copy_token),
+                             args=(capture, self.video_path, self.cap_path, copy_token, highlighter),
                              daemon=True).start()
         elif capture is not None:
             # 空录屏也要把抓声停掉，否则 wav 一直写下去
@@ -7195,13 +7197,32 @@ class Studio:
             except Exception:
                 pass
 
-    def _mux(self, cap=None, vid=None, wav=None, copy_token=None):
+    def _mux(self, cap=None, vid=None, wav=None, copy_token=None, highlighter=None):
         cap = cap if cap is not None else self.cap
         vid = vid or self.video_path
         wav = wav or self.cap_path
-        final = self._mux_recording(cap, vid, wav) or vid
-        if final:
-            self.q.put(("video_ready", (vid, final, copy_token)))
+        result = self._mux_recording(cap, vid, wav)
+        if result is None:
+            if vid:
+                self.q.put(("video_ready", (vid, vid, copy_token)))
+            return
+        final, indexed = result
+        self.q.put(("video_ready", (vid, final, copy_token)))
+        if self.st.get("keep_raw_video", False):
+            self.q.put(("log_v", tr("已按设置保留原始文件与临时音频")))
+        elif indexed:
+            if highlighter is not None:
+                highlighter.join()
+            removed = []
+            for raw in (vid, wav):
+                try:
+                    if os.path.exists(raw):
+                        os.remove(raw)
+                        removed.append(os.path.basename(raw))
+                except Exception:
+                    pass
+            if removed:
+                self.q.put(("log_v", tr("已清理中间产物：%s") % "、".join(removed)))
 
     def _mux_recording(self, cap, vid, wav):
         try:
@@ -7262,28 +7283,14 @@ class Studio:
                     pass
         indexed = history.relocate_video(vid, out, size)
         self._hist_check_write()
-        keep_raw = self.st.get("keep_raw_video", False)
-        removed = []
-        if indexed and not keep_raw:
-            for raw in (vid, wav):
-                try:
-                    if os.path.exists(raw):
-                        os.remove(raw)
-                        removed.append(os.path.basename(raw))
-                except Exception:
-                    pass
         vinfo = "（%s）" % human_size(size)
         self.q.put(("log_v", t("msg_video_muxed") % (os.path.basename(out), vinfo)))
-        if removed:
-            self.q.put(("log_v", tr("已清理中间产物：%s") % "、".join(removed)))
-        elif keep_raw:
-            self.q.put(("log_v", tr("已按设置保留原始文件与临时音频")))
         if self.video_path == vid:      # 已经开始录下一段就别动它的路径
             self.video_path = out
             self.cap_path = None
         if indexed:
             self.q.put(("toast", (tr("录屏已合成"), "ok")))
-        return out
+        return out, indexed
 
     # ---------- 设置 ----------
     def pick_root(self):
