@@ -854,8 +854,20 @@ class Studio:
         self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
 
         self.gal_frame = tk.Frame(c2.inner, bg=T.surface)
+        self.gal_frame.bind("<Configure>", self._layout_gallery_strip)
+        self._gal_viewport = tk.Frame(self.gal_frame, bg=T.surface)
         self._gal_tiles = {}
+        self._gal_strip_first = 0
+        self._gal_has_more = False
         self._gal_more_width = action_width("btn_more", 48)
+        self._gal_more_button = action(self.gal_frame, "btn_more", self._more_gallery,
+                                       width=self._gal_more_width, height=GAL_THUMB[1])
+        self._gal_strip_arrows = tuple(
+            Button(self.gal_frame, glyph, "ghost",
+                   lambda step=step: self._layout_gallery_strip(scroll=step),
+                   width=28, height=GAL_THUMB[1], font_size=T.fs_heading)
+            for glyph, step in (("\u2039", -1), ("\u203a", 1))
+        )
         copy_tools = (("btn_copy_path", self._copy_shot_path, "ghost"),
                       ("btn_copy_report", self._copy_shot_report, "ghost"))
         if self.is_lite:
@@ -4961,7 +4973,7 @@ class Studio:
         self._gal_all = [p for _, p in files]
         limit = self._gal_page_size()
         files = files[:limit]
-        for w in self.gal_frame.winfo_children():
+        for w in self._gal_viewport.winfo_children():
             w.destroy()
         self._gal_tiles = {}
         self._gal_thumbs = []
@@ -4987,25 +4999,81 @@ class Studio:
                         tkimg = ImageTk.PhotoImage(im)
                     new_cache[key] = tkimg
                 self._gal_thumbs.append(tkimg)
-                tile = tk.Canvas(self.gal_frame, width=width, height=height, bg=T.surface2,
+                tile = tk.Canvas(self._gal_viewport, width=width, height=height, bg=T.surface2,
                                  bd=0, highlightthickness=0, cursor="hand2")
                 tile.create_rectangle(0, 0, width - 1, height - 1, outline=T.border)
                 tile.create_image(width / 2, height / 2, image=tkimg)
                 tile.create_rectangle(1, 1, width - 2, height - 2, outline=T.accent,
                                       width=max(2, round(2 * T.scale)),
                                       state="hidden", tags="selected")
-                tile.pack(side="left", padx=(0, 6))
                 tile.bind("<Button-1>", lambda e, path=p: self._show_gal(path))
                 tile.bind("<Button-3>", lambda e, path=p: self._gal_menu(e, path))
                 self._gal_tiles[p] = tile
             except Exception:
                 continue
-        if len(self._gal_all) > limit:
-            Button(self.gal_frame, t("btn_more"), "ghost", self._more_gallery,
-                   width=self._gal_more_width, height=GAL_THUMB[1]).pack(side="left")
+        self._gal_has_more = len(self._gal_all) > limit
+        self._gal_strip_first = 0
+        self.gal_frame.configure(height=height if self._gal_tiles or self._gal_has_more else 1)
         self._thumb_cache = new_cache
         if self._gal_paths:
             self._show_gal(self._gal_paths[0])
+        else:
+            self._layout_gallery_strip()
+
+    def _layout_gallery_strip(self, _event=None, *, scroll=0):
+        """Arrange whole thumbnails in one row and keep the existing More action visible."""
+        right = self.gal_frame.winfo_width()
+        if right <= 1:
+            return
+        more = self._gal_more_button
+        if self._gal_has_more and right >= more.winfo_reqwidth():
+            right -= more.winfo_reqwidth()
+            more.place(x=right, y=0)
+        else:
+            more.place_forget()
+        tiles = tuple(self._gal_tiles.items())
+        previous, following = self._gal_strip_arrows
+        if not tiles:
+            self._gal_viewport.place_forget()
+            previous.place_forget()
+            following.place_forget()
+            return
+
+        gap = 6
+        tile = tiles[0][1]
+        step = tile.winfo_reqwidth() + gap
+        capacity = right // step
+        arrow_step = previous.winfo_reqwidth() + gap
+        if capacity < len(tiles) and right >= 2 * arrow_step + step:
+            right -= 2 * arrow_step
+            capacity = right // step
+            previous.place(x=right, y=0)
+            following.place(x=right + arrow_step, y=0)
+        else:
+            previous.place_forget()
+            following.place_forget()
+
+        if capacity:
+            self._gal_viewport.place(x=0, y=0, width=right, height=tile.winfo_reqheight())
+        else:
+            self._gal_viewport.place_forget()
+        first = max(0, min(len(tiles) - capacity, self._gal_strip_first + scroll))
+        if not scroll and capacity:
+            selected = next((i for i, (path, _) in enumerate(tiles)
+                             if path == getattr(self, "_gal_cur", None)), None)
+            if selected is not None:
+                first = max(min(first, selected), selected - capacity + 1)
+        self._gal_strip_first = first
+        last = first + capacity
+        for i, (_, tile) in enumerate(tiles):
+            if first <= i < last:
+                tile.place(x=(i - first) * step, y=0)
+            else:
+                tile.place_forget()
+        for arrow, enabled in ((previous, first > 0), (following, last < len(tiles))):
+            state = "normal" if enabled else "disabled"
+            if arrow._state in ("disabled", "normal") and arrow._state != state:
+                arrow.configure_state(state)
 
     def _gal_page_size(self):
         """每页缩略图数：按卡片实际宽度与当前界面缩放算，留出「更多」按钮的位置。"""
@@ -5083,6 +5151,7 @@ class Studio:
         self._gal_cur = path
         for candidate, tile in self._gal_tiles.items():
             tile.itemconfigure("selected", state="normal" if candidate == path else "hidden")
+        self._layout_gallery_strip()
         self._gal_origin = (0, 0)
         try:
             from PIL import Image
