@@ -4458,6 +4458,84 @@ def test_open_txt_prefers_current_media(studio_app, tmp_path, monkeypatch):
     root.update()
 
 
+@pytest.mark.parametrize("mode", ("pro", "lite"))
+def test_transcript_open_actions_use_actual_saved_file(studio_root, tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    output = tmp_path / "output"
+    output.mkdir()
+    media = tmp_path / "clip.wav"
+    media.write_bytes(b"synthetic media")
+    sidecar = media.with_suffix(".txt")
+    sidecar.write_text("old sidecar", encoding="utf-8")
+    existing = output / sidecar.name
+    existing.write_text("other result", encoding="utf-8")
+    settings = dict(utils.default_settings(), mode=mode, txt_out_dir=str(output))
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    monkeypatch.setattr(studio_module, "save_settings", lambda settings: True)
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite is (mode == "lite")
+    studio.select("text")
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0, end=1, text="Current transcript.")], None)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    opened, shown = Mock(return_value=True), Mock()
+    monkeypatch.setattr(studio, "_open_any", opened)
+    monkeypatch.setattr(studio.toast, "show", shown)
+    with monkeypatch.context() as threads:
+        threads.setattr(studio_module.threading, "Thread", lambda target, args, daemon:
+                        Mock(start=lambda: target(*args)))
+        studio._start_single_transcribe(str(media))
+    while not studio.q.empty():
+        studio._handle(studio.q.get_nowait())
+
+    controls = {}
+    widgets = [studio.pages["text"]]
+    while widgets:
+        widget = widgets.pop()
+        if isinstance(widget, studio_module.Button):
+            controls[widget._text] = widget
+        widgets.extend(widget.winfo_children())
+
+    def click(key):
+        button = controls[studio_module.t(key)]
+        button._on_press(None)
+        button._on_release(None)
+
+    def check_links(target):
+        opened.reset_mock()
+        click("btn_open_txt")
+        opened.assert_called_once_with(str(target))
+        opened.reset_mock()
+        click("btn_open_txt_dir")
+        opened.assert_called_once_with(str(target), reveal=True)
+
+    actual = output / "clip-1.txt"
+    assert actual.read_text(encoding="utf-8") == "[  0.00-  1.00] Current transcript.\n"
+    check_links(actual)
+    review = tmp_path / "review"
+    review.mkdir()
+    saved = review / "edited.txt"
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **kwargs: str(saved))
+    click("btn_save_as")
+    assert "Current transcript." in saved.read_text(encoding="utf-8")
+    check_links(saved)
+
+    saved.rename(review / "moved.txt")
+    opened.reset_mock()
+    shown.reset_mock()
+    click("btn_open_txt")
+    opened.assert_not_called()
+    shown.assert_called_once_with(studio_module.tr("还没有转写结果 txt"), "warn")
+    click("btn_open_txt_dir")
+    opened.assert_called_once_with(str(review))
+    assert sidecar.read_text(encoding="utf-8") == "old sidecar"
+    assert existing.read_text(encoding="utf-8") == "other result"
+
+
 def test_history_preview_highlights_search_term(studio_app, tmp_path):
     """搜索时选中条目，预览里要把命中词标出来（【命中】）。"""
     import lqa_studio as L
