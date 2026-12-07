@@ -4829,11 +4829,9 @@ class Studio:
         if not path:
             return
         try:
-            import csv
-            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-                w = csv.writer(fh)
-                w.writerow(["start", "end", "text"])
-                w.writerows(rows)
+            with _csv_writer(path, replace_existing=True) as writer:
+                writer.writerow(["start", "end", "text"])
+                writer.writerows(rows)
             self.toast.show(t("msg_exported") % len(rows), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")

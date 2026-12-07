@@ -5363,19 +5363,26 @@ def test_judgment_export_does_not_create_header_only_csv(studio_app, tmp_path, m
     root.update()
 
 
-@pytest.mark.parametrize("scope", ["match", "update"])
+@pytest.mark.parametrize("scope", ["match", "update", "transcribe", "audio"])
 @pytest.mark.parametrize("scenario", ["new-write", "replace-write", "replace-publish", "replace-success"])
-def test_match_csv_save_preserves_existing_report_until_publish(
+def test_save_as_csv_preserves_existing_report_until_publish(
         studio_app, tmp_path, monkeypatch, scope, scenario):
     import csv
     import lqa_studio as studio_module
 
     studio, root = studio_app
-    studio._match_results = [
-        ("合成结果", "synthetic-1", "First English", 95.25, ["synthetic term"]),
-        ("second input", "synthetic-2", "Second English", 91.0, []),
-    ]
-    export = studio._export_match_csv if scope == "match" else studio._export_lang_update_csv
+    if scope in ("transcribe", "audio"):
+        transcript = studio.txt_t if scope == "transcribe" else studio.txt_a
+        transcript.configure(state="normal")
+        transcript.delete("1.0", "end")
+        transcript.insert("1.0", "[  0.25-  2.50] demo, first\nplain text\n[  2.50-  4.00] 第二句\n")
+        export = studio._export_csv if scope == "transcribe" else lambda: studio._export_csv_from(transcript)
+    else:
+        studio._match_results = [
+            ("合成结果", "synthetic-1", "First English", 95.25, ["synthetic term"]),
+            ("second input", "synthetic-2", "Second English", 91.0, []),
+        ]
+        export = studio._export_match_csv if scope == "match" else studio._export_lang_update_csv
     target = tmp_path / "chosen.csv"
     previous = b"previous valid report\r\n"
     if scenario != "new-write":
@@ -5397,6 +5404,10 @@ def test_match_csv_save_preserves_existing_report_until_publish(
                     raise OSError("injected CSV write failure")
                 self.written += 1
                 self.writer.writerow(row)
+
+            def writerows(self, rows):
+                for row in rows:
+                    self.writerow(row)
 
         monkeypatch.setattr(csv, "writer", FailingWriter)
     elif scenario == "replace-publish":
@@ -5420,10 +5431,14 @@ def test_match_csv_save_preserves_existing_report_until_publish(
             assert header == ["OCR文本", "idx", "en", "得分", "术语可疑"]
             assert first == ["合成结果", "synthetic-1", "First English", "95.25", "synthetic term"]
             assert second == ["second input", "synthetic-2", "Second English", "91.00", ""]
-        else:
+        elif scope == "update":
             assert header == ["idx", "语言包 en", "OCR/转写建议", "差异"]
             assert first[:3] == ["synthetic-1", "First English", "合成结果"]
             assert second[:3] == ["synthetic-2", "Second English", "second input"]
+        else:
+            assert header == ["start", "end", "text"]
+            assert first == ["0.25", "2.5", "demo, first"]
+            assert second == ["2.5", "4.0", "第二句"]
     else:
         assert shown[-1][1] == "err"
         if scenario == "new-write":
