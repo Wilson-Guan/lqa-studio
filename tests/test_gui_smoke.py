@@ -1642,6 +1642,33 @@ def test_stop_video_empty_file_is_not_reported_saved(monkeypatch, tmp_path, make
     root.destroy()
 
 
+def test_video_highlight_uses_the_recording_directory(studio_app, tmp_path, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    folder = tmp_path / "captures.mp4"
+    folder.mkdir()
+    video = folder / "screen.mp4"
+    video.write_bytes(b"v" * 2048)
+    studio.video, studio.video_path = _FakeProc(), str(video)
+    studio.st["click_highlight"] = True
+    studio._click_stop = Event()
+    studio._clicks = [(0.1, 20, 30), (0.4, 600, 130)]
+    studio._rec_box = (10, 20, 320, 180)
+    jobs = []
+    monkeypatch.setattr(studio_module.threading, "Thread",
+                        lambda **options: SimpleNamespace(
+                            start=lambda: jobs.append((options["target"], options["args"]))))
+    studio.stop_video()
+
+    assert jobs == [(studio._overlay_clicks_bg,
+                     (str(video), [(0.1, 10, 10)], str(folder / "screen_hl.mp4")))]
+    assert studio._click_stop.is_set() and video.read_bytes() == b"v" * 2048
+
+
 def test_stop_audio_does_not_block_ui_and_runs_once(monkeypatch, tmp_path, make_tk_root):
     """cap.stop() 会 join 录音线程（最长 15s），不能压在主线程；连点也只处理一次。"""
     import time as _time

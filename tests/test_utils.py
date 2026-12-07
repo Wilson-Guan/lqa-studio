@@ -180,7 +180,6 @@ def test_overlay_clicks_no_clicks_returns_input():
 def test_overlay_clicks_chunks_long_filter(monkeypatch, tmp_path):
     """点击太多时 -vf 会超过 Windows 32767 字符上限，必须分批多次 pass。"""
     calls = []
-    outputs = []
 
     class R:
         returncode = 0
@@ -189,7 +188,6 @@ def test_overlay_clicks_chunks_long_filter(monkeypatch, tmp_path):
     def fake_run(cmd, **kw):
         calls.append(cmd)
         dst = cmd[-1]
-        outputs.append(dst)
         with open(dst, "wb") as fh:
             fh.write(b"x" * 10)
         return R()
@@ -204,8 +202,84 @@ def test_overlay_clicks_chunks_long_filter(monkeypatch, tmp_path):
         vf = cmd[cmd.index("-vf") + 1]
         assert len(vf) < 20000, "单次滤镜串过长"
     # 中间产物必须清理干净
-    leftovers = [p for p in os.listdir(tmp_path) if p.startswith("_ovl_")]
-    assert not leftovers, leftovers
+    assert set(os.listdir(tmp_path)) == {"final.mp4"}
+
+
+@pytest.mark.parametrize("collision", ["existing", "late"])
+def test_overlay_clicks_does_not_overwrite_any_output(monkeypatch, tmp_path, collision):
+    from pathlib import Path
+
+    from osutil import publish_new_file
+
+    video = tmp_path / "screen.mp4"
+    preferred = tmp_path / "screen_hl.mp4"
+    prior_intermediate = tmp_path / "_ovl_0_screen_hl.mp4"
+    video.write_bytes(b"raw video")
+    prior_intermediate.write_bytes(b"prior intermediate")
+    if collision == "existing":
+        preferred.write_bytes(b"prior output")
+    destinations = []
+    def encode(command, **kwargs):
+        destination = Path(command[-1])
+        if destinations:
+            assert Path(command[command.index("-i") + 1]) == destinations[-1]
+        destinations.append(destination)
+        if collision == "late" and destination == preferred:
+            preferred.write_bytes(b"prior output")
+        destination.write_bytes(b"highlighted video")
+        return subprocess.CompletedProcess(command, 0)
+
+    def publish(staged, target):
+        if collision == "late" and Path(target) == preferred:
+            assert not preferred.exists()
+            preferred.write_bytes(b"prior output")
+        return publish_new_file(staged, target)
+
+    monkeypatch.setattr(utils, "run_hidden", encode)
+    monkeypatch.setattr(utils, "publish_new_file", publish)
+    final = tmp_path / "screen_hl-1.mp4"
+    result = utils.overlay_clicks(str(video), [(0.1, 30, 30), (0.7, 70, 70)],
+                                  str(preferred), budget=1)
+
+    assert preferred.read_bytes() == b"prior output"
+    assert prior_intermediate.read_bytes() == b"prior intermediate"
+    assert result == str(final) and final.read_bytes() == b"highlighted video"
+    assert video.read_bytes() == b"raw video"
+    assert len(set(destinations)) == 2
+    assert all(path.parent == tmp_path and not path.exists() for path in destinations)
+
+
+@pytest.mark.parametrize("failure", ["first", "last", "timeout", "empty", "publish"])
+def test_overlay_clicks_failure_does_not_leave_partial_output(monkeypatch, tmp_path, failure):
+    from pathlib import Path
+
+    video = tmp_path / "screen.mp4"
+    preferred = tmp_path / "screen_hl.mp4"
+    video.write_bytes(b"raw video")
+    destinations = []
+
+    def encode(command, **kwargs):
+        destination = Path(command[-1])
+        destinations.append(destination)
+        final_pass = len(destinations) == 2
+        destination.write_bytes(b"" if final_pass and failure == "empty" else b"temporary video")
+        if final_pass and failure == "timeout":
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        failed = (failure == "first" and not final_pass) or (failure == "last" and final_pass)
+        return subprocess.CompletedProcess(command, int(failed))
+
+    def refuse_publish(staged, target):
+        raise PermissionError("test publication failure")
+
+    monkeypatch.setattr(utils, "run_hidden", encode)
+    if failure == "publish":
+        monkeypatch.setattr(utils, "publish_new_file", refuse_publish)
+    result = utils.overlay_clicks(str(video), [(0.1, 30, 30), (0.7, 70, 70)],
+                                  str(preferred), budget=1)
+
+    assert result == str(video)
+    assert video.read_bytes() == b"raw video"
+    assert set(os.listdir(tmp_path)) == {video.name}
 
 
 def test_decode_16k_timeout_returns_empty(monkeypatch, tmp_path):

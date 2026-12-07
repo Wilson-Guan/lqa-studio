@@ -20,14 +20,15 @@ from osutil import (open_path, reveal_in_folder, claim_single_instance, activate
                     foreground_window_title, run_hidden, popen_hidden,
                     message_box, virtual_screen, enum_windows, enum_monitors,
                     grab_all, copy_image, copy_text, get_clipboard_text,
-                    dark_titlebar, run_global_hotkeys, run_click_recorder, HOTKEY_BINDINGS)
+                    dark_titlebar, run_global_hotkeys, run_click_recorder, HOTKEY_BINDINGS,
+                    publish_new_file)
 
 if getattr(sys, "frozen", False):
     HERE = os.path.dirname(os.path.abspath(sys.executable))
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.355"
+APP_VER = "1.8.356"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -557,30 +558,36 @@ def overlay_clicks(video, clicks, out, duration=0.5, color="red", budget=12000):
     if cur:
         batches.append(cur)
 
-    base_dir = os.path.dirname(out) or "."
-    stem = os.path.splitext(os.path.basename(out))[0]
-    src, tmps = video, []
+    base_dir = os.path.dirname(os.path.abspath(out))
+    src, staged = video, []
     try:
-        for i, batch in enumerate(batches):
-            last = i == len(batches) - 1
-            dst = out if last else os.path.join(base_dir, "_ovl_%d_%s.mp4" % (i, stem))
+        for batch in batches:
+            with tempfile.NamedTemporaryFile(dir=base_dir, prefix=".lqa-hl-", suffix=".mp4",
+                                             delete=False) as stream:
+                dst = stream.name
+                staged.append(dst)
             cmd = [FFMPEG, "-v", "error", "-y", "-i", src, "-vf", ",".join(batch),
                    "-c:a", "copy", dst]
-            r = run_hidden(cmd, capture_output=True, timeout=600)
-            if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
+            result = run_hidden(cmd, capture_output=True, timeout=600)
+            if result.returncode != 0 or not os.path.getsize(dst):
                 return video
-            if not last:
-                tmps.append(dst)
-                src = dst
-        return out
-    except Exception:
+            src = dst
+        for attempt in range(3):
+            target = unique_path(out)
+            try:
+                publish_new_file(src, target)
+            except FileExistsError:
+                continue
+            return target
+    except (OSError, subprocess.SubprocessError, ValueError):
         return video
     finally:
-        for t in tmps:
+        for path in staged:
             try:
-                os.remove(t)
-            except Exception:
+                os.unlink(path)
+            except OSError:
                 pass
+    return video
 
 
 def system_dpi():

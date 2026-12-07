@@ -7172,7 +7172,7 @@ class Studio:
             if clicks:
                 self.q.put(("log_v", tr("点击时间戳：%s") % "、".join("%.1fs(%d,%d)" % c for c in clicks)))
                 if self.st.get("click_highlight", False):
-                    out = self.video_path.replace(".mp4", "_hl.mp4")
+                    out = sibling_with_suffix(self.video_path, "hl")
                     box = getattr(self, "_rec_box", None)
                     mapped = map_clicks_to_frame(clicks, box)
                     if len(mapped) != len(clicks):
