@@ -37,7 +37,8 @@ def make_tk_root():
             if reason.startswith(("no display name", "couldn't connect to display")):
                 pytest.skip(f"Tk display unavailable: {error}")
             can_retry = reason == 'invalid command name "tcl_findlibrary"'
-            if reason.startswith(("can't find a usable init.tcl", "can't find a usable tk.tcl")):
+            if reason.startswith(("can't find a usable init.tcl", "can't find a usable tk.tcl",
+                                  'couldn\'t read file "')):
                 scripts = re.findall(r'couldn\'t read file "([^"\r\n]+)":', str(error))
                 can_retry = bool(scripts) and all(
                     Path(script).suffix.lower() == ".tcl" and Path(script).is_file()

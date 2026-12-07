@@ -84,11 +84,15 @@ def test_studio_root_only_skips_unavailable_display(
     assert factory.call_count == attempts
 
 
-@pytest.mark.parametrize("failure_kind", ["tcl-command", "init-script", "theme-script"])
+@pytest.mark.parametrize("failure_kind", ["tcl-command", "init-script", "theme-script", "direct-script"])
 def test_studio_root_retries_transient_tcl_initialization_once(
         monkeypatch, request, tmp_path, failure_kind):
     message = 'invalid command name "tcl_findLibrary"'
-    if failure_kind != "tcl-command":
+    if failure_kind == "direct-script":
+        script = tmp_path / "auto.tcl"
+        script.touch()
+        message = f'couldn\'t read file "{script.as_posix()}": no such file or directory'
+    elif failure_kind != "tcl-command":
         script_name = "init.tcl" if failure_kind == "init-script" else "tk.tcl"
         script = tmp_path / script_name
         script.touch()
@@ -112,19 +116,37 @@ def test_studio_root_retries_transient_tcl_initialization_once(
     assert factory.call_count == 2
 
 
-def test_studio_root_does_not_retry_missing_tk_script(monkeypatch, request, tmp_path):
-    launcher = tmp_path / "tk.tcl"
-    launcher.touch()
-    missing = tmp_path / "clamTheme.tcl"
-    message = (f"Can't find a usable tk.tcl\n"
-               f'couldn\'t read file "{launcher.as_posix()}": No error\n'
-               f'couldn\'t read file "{missing.as_posix()}": no such file or directory')
+@pytest.mark.parametrize("wrapped", [False, True], ids=["direct", "wrapped"])
+def test_studio_root_does_not_retry_missing_tk_script(monkeypatch, request, tmp_path, wrapped):
+    missing = tmp_path / ("clamTheme.tcl" if wrapped else "auto.tcl")
+    message = f'couldn\'t read file "{missing.as_posix()}": no such file or directory'
+    if wrapped:
+        launcher = tmp_path / "tk.tcl"
+        launcher.touch()
+        message = (f"Can't find a usable tk.tcl\n"
+                   f'couldn\'t read file "{launcher.as_posix()}": No error\n'
+                   + message)
     factory = Mock(side_effect=tk.TclError(message))
     monkeypatch.setattr(tk, "Tk", factory)
 
-    with pytest.raises(tk.TclError, match="clamTheme"):
+    with pytest.raises(tk.TclError, match=missing.stem):
         request.getfixturevalue("studio_root")
     assert factory.call_count == 1
+
+
+def test_studio_root_reports_persistent_direct_script_error(monkeypatch, request, tmp_path):
+    script = tmp_path / "auto.tcl"
+    script.touch()
+    message = f'couldn\'t read file "{script.as_posix()}": no such file or directory'
+    first = tk.TclError(message)
+    second = tk.TclError(message)
+    factory = Mock(side_effect=[first, second])
+    monkeypatch.setattr(tk, "Tk", factory)
+
+    with pytest.warns(RuntimeWarning, match="retrying once"), pytest.raises(tk.TclError) as failure:
+        request.getfixturevalue("studio_root")
+    assert failure.value is second
+    assert factory.call_count == 2
 
 
 @pytest.mark.parametrize("destroy_early", [False, True], ids=["fixture-destroys", "already-destroyed"])
