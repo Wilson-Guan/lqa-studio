@@ -5,8 +5,10 @@
 OCR 出乱码、转写直接失败，用户以为「自动处理坏了」。
 """
 import os
+import queue
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -62,6 +64,102 @@ def test_finished_file_is_picked_up_once(watcher, tmp_path):
     assert calls[0][1] == 500
     time.sleep(0.3)
     assert len(calls) == 1, "同一个文件被重复处理：%r" % (calls,)
+
+
+@pytest.mark.parametrize("existing_at_start", [False, True])
+def test_same_name_replacement_with_same_size_and_mtime(tmp_path, existing_at_start):
+    folder = tmp_path / "watch"
+    folder.mkdir()
+    target = folder / "sample.wav"
+    if existing_at_start:
+        target.write_bytes(b"aaaa")
+    arrivals = queue.Queue()
+    stop = watch_directory(str(folder), lambda path: arrivals.put(
+        (Path(path).name, Path(path).read_bytes())), interval=0.03, settle=0.0)
+    try:
+        if existing_at_start:
+            (folder / "probe.wav").write_bytes(b"probe")
+            assert arrivals.get(timeout=3) == ("probe.wav", b"probe")
+        else:
+            target.write_bytes(b"aaaa")
+            assert arrivals.get(timeout=3) == (target.name, b"aaaa")
+
+        original = target.stat()
+        staging = tmp_path / "replacement.wav"
+        staging.write_bytes(b"bbbb")
+        os.utime(staging, ns=(original.st_atime_ns, original.st_mtime_ns))
+        staging.replace(target)
+        replaced = target.stat()
+        assert (replaced.st_size, replaced.st_mtime_ns) == (original.st_size, original.st_mtime_ns)
+        assert not os.path.samestat(original, replaced)
+        assert arrivals.get(timeout=2) == (target.name, b"bbbb")
+        with pytest.raises(queue.Empty):
+            arrivals.get(timeout=0.15)
+    finally:
+        stop.set()
+
+
+def test_in_place_update_waits_until_new_generation_is_stable(tmp_path):
+    folder = tmp_path / "watch"
+    folder.mkdir()
+    target = folder / "sample.wav"
+    target.write_bytes(b"aaaa")
+    old = time.time() - 30
+    os.utime(target, (old, old))
+    arrivals = queue.Queue()
+    settle = 0.3
+    stop = watch_directory(str(folder), lambda path: arrivals.put(
+        (Path(path).read_bytes(), time.monotonic())), interval=0.03, settle=settle)
+    try:
+        updated = time.monotonic()
+        target.write_bytes(b"bbbb")
+        os.utime(target, (old + 1, old + 1))
+        content, accepted = arrivals.get(timeout=3)
+        assert content == b"bbbb"
+        assert accepted - updated >= settle - 0.025
+        with pytest.raises(queue.Empty):
+            arrivals.get(timeout=0.15)
+    finally:
+        stop.set()
+
+
+def test_same_name_can_return_after_an_observed_absence(tmp_path):
+    folder = tmp_path / "watch"
+    folder.mkdir()
+    target = folder / "sample.wav"
+    target.write_bytes(b"same bytes, same file identity")
+    arrivals = queue.Queue()
+    stop = watch_directory(str(folder), lambda path: arrivals.put(Path(path).name),
+                           interval=0.03, settle=0.0)
+    try:
+        parked = tmp_path / target.name
+        target.rename(parked)
+        (folder / "probe.wav").write_bytes(b"probe")
+        assert arrivals.get(timeout=3) == "probe.wav"
+        parked.rename(target)
+        assert arrivals.get(timeout=2) == target.name
+    finally:
+        stop.set()
+
+
+def test_unavailable_directory_does_not_replay_unchanged_files(tmp_path):
+    folder = tmp_path / "watch"
+    folder.mkdir()
+    (folder / "old.wav").write_bytes(b"already present")
+    arrivals = queue.Queue()
+    stop = watch_directory(str(folder), lambda path: arrivals.put(Path(path).name),
+                           interval=0.03, settle=0.0)
+    try:
+        parked = tmp_path / "offline"
+        folder.rename(parked)
+        time.sleep(0.12)
+        parked.rename(folder)
+        (folder / "probe.wav").write_bytes(b"probe")
+        assert arrivals.get(timeout=3) == "probe.wav"
+        with pytest.raises(queue.Empty):
+            arrivals.get(timeout=0.15)
+    finally:
+        stop.set()
 
 
 def test_file_still_being_copied_is_not_read_halfway(watcher, tmp_path):

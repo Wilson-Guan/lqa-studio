@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.342"
+APP_VER = "1.8.343"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1638,64 +1639,75 @@ def llm_judge(asr_text, ref_en, backend="ollama", model="qwen3.5:4b",
 
 
 def watch_directory(dir_path, on_new_file, interval=2.0, settle=2.0):
-    """后台轮询目录，发现新文件回调 on_new_file(path)。返回 stop_event。
+    """轮询目录，按文件标识、大小和修改时间识别新文件或同名更新。
 
-    只处理「已经写完」的文件：拷一个大视频进去时文件会一直变大，发现即
-    处理只会拿到半个图/半段音频——OCR 出乱码、转写直接失败，用户还以为
-    自动处理坏了。规则：
-
-    · 发现时文件的 mtime 已经比现在老 `settle` 秒：写完了，立刻处理；
-    · 否则要等大小连续 `settle` 秒没变化才算写完（只隔「一次轮询」不够：
-      轮询 2 秒一次、拷贝中途卡一下，就会被当成写完了）。
-
-    目录暂时不在（U 盘拔出、路径改名）也不算失败：下一轮继续看，线程不退出。
+    跳过启动时已有的版本；新版本至少观察两次。同名更新必须稳定 settle 秒，
+    新路径若已有较老的修改时间可提前处理。目录暂时不可读时保留已见记录。
+    返回用于停止后台轮询的事件。
     """
     import threading as _th
-    stop = _th.Event()
-    seen = set()
-    pending = {}          # path -> 上一次看到的字节数
-    if dir_path and os.path.isdir(dir_path):
+
+    def paths():
+        return [os.path.join(dir_path, name) for name in os.listdir(dir_path)] if dir_path else []
+
+    def fingerprint(path):
         try:
-            for fn in os.listdir(dir_path):
-                seen.add(os.path.join(dir_path, fn))
-        except Exception:
-            pass
+            info = os.stat(path)
+        except OSError:
+            return None
+        if stat.S_ISREG(info.st_mode):
+            return (info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino)
+        return None
+
+    stop = _th.Event()
+    try:
+        seen = {path: fingerprint(path) for path in paths()}
+    except OSError:
+        seen = {}
+    pending = {}
 
     def run():
         while not stop.is_set():
             try:
-                names = os.listdir(dir_path)
-            except Exception:
-                names = []
-            for fn in names:
+                current = paths()
+            except OSError:
+                pending.clear()
+                stop.wait(interval)
+                continue
+
+            present = set(current)
+            for missing in seen.keys() - present:
+                del seen[missing]
+            for missing in pending.keys() - present:
+                del pending[missing]
+            for path in current:
                 if stop.is_set():
                     break
-                p = os.path.join(dir_path, fn)
-                if p in seen or not os.path.isfile(p):
+                mark = fingerprint(path)
+                if mark is None:
+                    pending.pop(path, None)
                     continue
+                if path in seen and seen[path] is None:
+                    seen[path] = mark
+                size, mtime, _, _ = mark
+                known = path in seen
+                if size <= 0 or mark == seen.get(path):
+                    pending.pop(path, None)
+                    continue
+                now = time.monotonic()
+                previous = pending.get(path)
+                if previous is None or previous[0] != mark:
+                    pending[path] = (mark, now)
+                    continue
+                if now - previous[1] < settle and (
+                        known or time.time_ns() - mtime < settle * 1_000_000_000):
+                    continue
+                seen[path] = mark
+                pending.pop(path, None)
                 try:
-                    size = os.path.getsize(p)
-                    age = time.time() - os.path.getmtime(p)
-                except OSError:
-                    continue
-                if size <= 0:
-                    continue                     # 刚建出来，还没写内容
-                now = time.time()
-                prev = pending.get(p)
-                if prev is None or prev[0] != size:
-                    pending[p] = (size, now)     # 还在写，从头计时
-                    continue
-                if now - prev[1] < settle and age < settle:
-                    continue                     # 还没稳定够久
-                seen.add(p)
-                pending.pop(p, None)
-                try:
-                    on_new_file(p)
+                    on_new_file(path)
                 except Exception:
-                    pass                          # 单个文件失败不影响后面的
-            # 文件被移走/删掉时 pending 里别留垃圾
-            for gone in [k for k in pending if not os.path.exists(k)]:
-                pending.pop(gone, None)
+                    pass
             stop.wait(interval)
     _th.Thread(target=run, daemon=True).start()
     return stop
