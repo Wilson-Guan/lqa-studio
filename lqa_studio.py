@@ -6310,21 +6310,29 @@ class Studio:
                 return False
             return stat.S_ISREG(info.st_mode) and info.st_size > 0
 
+        def sidecar_has_text(path):
+            if not has_nonempty_sidecar(path):
+                return False
+            try:
+                return bool(read_text(path).strip())
+            except OSError:
+                return False
+
         try:
-            reusable = {}
+            sidecar_candidates = {}
             if reuse_sidecars:
                 sidecars = {media: os.path.splitext(media)[0] + ".txt" for media in files}
                 keys = {media: os.path.normcase(os.path.abspath(path)) for media, path in sidecars.items()}
                 counts = Counter(keys.values())
-                reusable = {media: path for media, path in sidecars.items()
-                            if counts[keys[media]] == 1 and has_nonempty_sidecar(path)}
+                sidecar_candidates = {media: path for media, path in sidecars.items()
+                                      if counts[keys[media]] == 1 and has_nonempty_sidecar(path)}
             for i, media in enumerate(files, 1):
                 if self._trans_cancel.is_set():
                     cancelled = True
                     break
-                txt = reusable.get(media)
+                txt = sidecar_candidates.get(media)
                 name = os.path.basename(media)
-                if txt and has_nonempty_sidecar(txt):
+                if txt and sidecar_has_text(txt):
                     self.q.put(("log_t", tr("==== [%d/%d] %s ==== （已有 txt，跳过）") % (i, total, name)))
                     done += 1
                     outputs[media] = txt
@@ -6356,7 +6364,7 @@ class Studio:
             # 记下没跑完的，界面可一键续跑（取消 / 失败都算）
             self._batch_pending = [
                 media for media in files if media not in outputs
-                and (media not in reusable or not has_nonempty_sidecar(reusable[media]))
+                and (media not in sidecar_candidates or not sidecar_has_text(sidecar_candidates[media]))
             ] if cancelled or failed else []
             self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))

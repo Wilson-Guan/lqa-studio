@@ -3240,9 +3240,14 @@ def test_batch_does_not_reuse_unattributed_sidecar(
         assert bodies[2] in sidecar.with_name("clip-1.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(("old_bytes", "unreadable"), [
+    pytest.param(b"", False, id="empty"),
+    pytest.param(" \t\r\n\u3000".encode("utf-16"), False, id="blank-utf16"),
+    pytest.param(b"previous transcript", True, id="unreadable"),
+])
 @pytest.mark.parametrize("edition", ("pro", "lite"))
-def test_batch_transcribes_empty_sidecar_without_overwriting_it(
-        batch_resume_studio, tmp_path, monkeypatch, edition):
+def test_batch_transcribes_unusable_sidecar_without_overwriting_it(
+        batch_resume_studio, tmp_path, monkeypatch, edition, old_bytes, unreadable):
     from types import SimpleNamespace
 
     import lqa_studio as studio_module
@@ -3253,12 +3258,13 @@ def test_batch_transcribes_empty_sidecar_without_overwriting_it(
         studio._rebuild_ui()
     assert studio.is_lite == (edition == "lite")
     ready = tmp_path / "ready.wav"
-    empty = tmp_path / "empty.wav"
-    for media in (ready, empty):
+    retry = tmp_path / "retry.wav"
+    for media in (ready, retry):
         media.write_bytes(b"synthetic media")
-    ready.with_suffix(".txt").write_text("ready result", encoding="utf-8")
-    sidecar = empty.with_suffix(".txt")
-    sidecar.write_bytes(b"")
+    ready_text = "已有转写"
+    ready.with_suffix(".txt").write_bytes(ready_text.encode("gbk"))
+    sidecar = retry.with_suffix(".txt")
+    sidecar.write_bytes(old_bytes)
     decodes = []
 
     def decode(path, cancel):
@@ -3271,40 +3277,50 @@ def test_batch_transcribes_empty_sidecar_without_overwriting_it(
     monkeypatch.setattr(studio, "_get_model", lambda _name: model)
     monkeypatch.setattr(studio, "_open_any", Mock())
 
-    studio._batch_transcribe_worker([str(ready), str(empty)])
+    def open_output(path, mode="r", *args, **kwargs):
+        if path == str(sidecar) and mode.startswith("r"):
+            raise PermissionError(13, "injected sidecar read failure", path)
+        return open(path, mode, *args, **kwargs)
 
-    assert decodes == [str(empty)]
-    assert sidecar.read_bytes() == b""
-    assert ready.with_suffix(".txt").read_text(encoding="utf-8") == "ready result"
-    assert "fresh transcription" in (tmp_path / "empty-1.txt").read_text(encoding="utf-8")
+    with monkeypatch.context() as fault:
+        if unreadable:
+            fault.setattr(utils, "open", open_output, raising=False)
+            fault.setattr(utils.io, "open", open_output)
+        studio._batch_transcribe_worker([str(ready), str(retry)])
+
+    assert decodes == [str(retry)]
+    assert sidecar.read_bytes() == old_bytes
+    assert ready.with_suffix(".txt").read_bytes() == ready_text.encode("gbk")
+    assert "fresh transcription" in (tmp_path / "retry-1.txt").read_text(encoding="utf-8")
     summary, = tmp_path.glob("batch_summary_*.txt")
     report = summary.read_text(encoding="utf-8")
-    assert report.index("ready result") < report.index("fresh transcription")
+    assert report.index(ready_text) < report.index("fresh transcription")
     assert studio._batch_pending == []
 
 
+@pytest.mark.parametrize("unusable", [b"", b" \t\r\n"], ids=["empty", "blank"])
 @pytest.mark.parametrize("emptied_during_batch", (False, True))
-def test_batch_keeps_empty_sidecar_pending_after_stop(
-        batch_resume_studio, tmp_path, monkeypatch, emptied_during_batch):
+def test_batch_keeps_unusable_sidecar_pending_after_stop(
+        batch_resume_studio, tmp_path, monkeypatch, emptied_during_batch, unusable):
     studio = batch_resume_studio
     interrupted, empty, ready = (tmp_path / name for name in ("first.wav", "empty.wav", "ready.wav"))
     for media in (interrupted, empty, ready):
         media.write_bytes(b"synthetic media")
     sidecar = empty.with_suffix(".txt")
-    sidecar.write_bytes(b"initial result" if emptied_during_batch else b"")
+    sidecar.write_bytes(b"initial result" if emptied_during_batch else unusable)
     ready.with_suffix(".txt").write_text("ready result", encoding="utf-8")
 
     def stop(path, _sink, *, quiet):
         assert quiet and path == str(interrupted)
         if emptied_during_batch:
-            sidecar.write_bytes(b"")
+            sidecar.write_bytes(unusable)
         return None
 
     monkeypatch.setattr(studio, "_transcribe", stop)
     studio._batch_transcribe_worker([str(interrupted), str(empty), str(ready)])
 
     assert studio._batch_pending == [str(interrupted), str(empty)]
-    assert sidecar.read_bytes() == b""
+    assert sidecar.read_bytes() == unusable
 
 
 @pytest.mark.parametrize("interrupted", [False, None], ids=["failed", "cancelled"])
