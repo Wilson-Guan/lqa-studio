@@ -5597,6 +5597,77 @@ def test_transcript_edits_autosave_back_to_the_same_txt(studio_app, tmp_path, mo
     root.update()
 
 
+@pytest.mark.parametrize("edition,scenario", [
+    ("pro", "pending"),
+    ("lite", "manual"),
+    ("pro", "unsaved"),
+    ("lite", "readonly"),
+])
+def test_settings_rebuild_preserves_transcript(studio_root, tmp_path, monkeypatch,
+                                               edition, scenario):
+    from i18n import t
+
+    studio = _open_settings(studio_root, tmp_path, mode=edition, theme="dark", ui_lang="zh",
+                            autosave_transcript=scenario != "manual")
+    studio.select("text")
+    original = "[  1.25-  3.75] 原来的转写"
+    output = tmp_path / "已保存.txt"
+    target = str(output) if scenario in ("pending", "manual") else None
+    studio._handle(("log_t", original))
+    if target:
+        output.write_text(original + "\n", encoding="utf-8")
+        studio._handle(("txt_path", target))
+    if scenario != "readonly":
+        studio._handle(("edit_t", target))
+        studio.txt_t.insert("end", "校正后的内容\n")
+        if scenario == "pending":
+            studio._on_txt_edited()
+
+    old_widget = studio.txt_t
+    body = old_widget.get("1.0", "end-1c")
+    state = old_widget.cget("state")
+    modified = old_widget.edit_modified()
+    old_job = getattr(studio, "_txt_autosave_job", None)
+    studio.select("settings")
+    studio.cb_theme.set("light")
+    studio.cb_ui_lang.set("en")
+    studio.save_st()
+    studio.select("text")
+
+    assert not old_widget.winfo_exists()
+    assert studio.txt_t.get("1.0", "end-1c") == body
+    assert not studio.txt_t._ph
+    assert studio.txt_t.cget("state") == state
+    assert studio.txt_t.edit_modified() == modified
+    assert studio._txt_edit_target == target
+    if state == "normal":
+        stamp = studio.txt_t.tag_nextrange("ts", "1.0")
+        assert stamp and studio.txt_t.get(*stamp) == "[  1.25-  3.75]"
+        assert studio.txt_t.tag_bind("ts", "<Button-1>", None)
+    if target:
+        opened = []
+        monkeypatch.setattr(studio, "_open_any", opened.append)
+        studio._open_last_txt(use_transcript_target=True)
+        assert opened == [target]
+        assert studio.lb_txt_saved.cget("text") == t("msg_saved_at") % utils.shorten(target, 70)
+        assert output.read_text(encoding="utf-8") == original + "\n"
+    if scenario == "pending":
+        active_jobs = studio_root.tk.call("after", "info")
+        assert old_job and old_job not in active_jobs
+        new_job = studio._txt_autosave_job
+        assert new_job in active_jobs
+        assert studio._flush_txt_autosave()
+        assert new_job not in studio_root.tk.call("after", "info")
+        assert output.read_text(encoding="utf-8") == body
+    else:
+        assert not getattr(studio, "_txt_autosave_job", None)
+        assert not studio._flush_txt_autosave()
+        if target:
+            assert output.read_text(encoding="utf-8") == original + "\n"
+        else:
+            assert not output.exists()
+
+
 @pytest.mark.parametrize("edition,entry,outcome", [
     ("pro", "single", "saved"),
     ("lite", "batch", "saved"),

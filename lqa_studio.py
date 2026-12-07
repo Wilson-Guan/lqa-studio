@@ -4693,7 +4693,7 @@ class Studio:
 
     def _flush_txt_autosave(self, _event=None):
         """把编辑后的转写结果写回它来源的那个 txt（不新建文件）。"""
-        self._txt_autosave_job = None
+        self._cancel_txt_autosave()
         if getattr(self, "_trans_busy", False):
             return False
         edit = self._pending_transcript_edit()
@@ -7177,6 +7177,16 @@ class Studio:
         old_factor = T.scale
         keep_path = self.var_path.get()
         keep_row = self.var_feishu_row.get()
+        transcript = self.txt_t
+        keep_transcript = None
+        if not transcript._ph:
+            keep_transcript = (
+                transcript.get("1.0", "end-1c"), transcript.cget("state"),
+                transcript.edit_modified(), self._txt_edit_target,
+                bool(self.lb_txt_saved.cget("text")),
+            )
+        resume_autosave = bool(getattr(self, "_txt_autosave_job", None))
+        self._cancel_txt_autosave()
         try:                      # 旧 toast 的定时器要撤，不然 destroy 后回调报错
             if getattr(self.toast, "_job", None):
                 self.toast.after_cancel(self.toast._job)
@@ -7194,6 +7204,22 @@ class Studio:
         apply_ui_scale(self.root, self.st.get("ui_scale", "auto"))
         apply_ttk_style(self.root)
         self._build()
+        if keep_transcript is not None:
+            body, state, modified, target, had_saved_hint = keep_transcript
+            self._txt_edit_target = target
+            transcript = self.txt_t
+            transcript.configure(state="normal", fg=T.text)
+            transcript.delete("1.0", "end")
+            transcript.insert("1.0", body)
+            transcript._ph = False
+            if state == "normal":
+                self._tag_timestamps()
+            transcript.configure(state=state)
+            transcript.edit_modified(modified)
+            if target and had_saved_hint:
+                self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(target, 70))
+            if resume_autosave and self._pending_transcript_edit():
+                self._on_txt_edited()
         if w > 1 and h > 1:
             # 换了缩放档位就把窗口按比例放大，否则字变大、窗口不变又挤成一团
             ratio = T.scale / max(old_factor, 0.01)
