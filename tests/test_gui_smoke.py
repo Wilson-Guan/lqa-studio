@@ -2054,7 +2054,7 @@ def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path, make_tk_
 
 def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path, make_tk_root):
     """守住上一条测试的坑：桩里把「-y 的下一个参数」当输出，会写出名为 -i 的文件。"""
-    import subprocess as _sp
+    from pathlib import Path
 
     app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
@@ -2082,13 +2082,102 @@ def test_mux_test_does_not_write_into_repo(monkeypatch, tmp_path, make_tk_root):
         return R()
 
     monkeypatch.setattr(L, "run_hidden", fake_run)
-    monkeypatch.setattr(L.os.path, "exists", lambda p: True)
-    monkeypatch.setattr(L.os.path, "getsize", lambda p: 4096)
     app._mux(Cap(), str(vid), str(wav))
-    assert seen and seen[0].endswith("_av.mp4"), seen
-    from pathlib import Path      # os.path.exists 在本用例里被桩掉了，用 Path.stat
+    assert seen and Path(seen[0]).parent == tmp_path and not Path(seen[0]).exists(), seen
+    assert (tmp_path / "v_av.mp4").read_bytes() == b"x"
     assert not Path("-i").exists(), "别在仓库根目录写出名叫 -i 的临时文件"
     root.destroy()
+
+
+@pytest.mark.parametrize(("mode", "scenario"), [
+    ("pro", "existing"), ("lite", "late"), ("pro", "parent_suffix"),
+])
+def test_mux_keeps_occupied_output(studio_root, monkeypatch, tmp_path, mode, scenario):
+    from pathlib import Path
+    from subprocess import CompletedProcess
+
+    import lqa_studio as studio_module
+
+    monkeypatch.setattr(studio_module, "load_settings",
+                        lambda: dict(utils.default_settings(), mode=mode, keep_raw_video=True))
+    monkeypatch.setattr(studio_module, "save_settings", lambda settings: True)
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (mode == "lite")
+    directory = tmp_path / "output.mp4" if scenario == "parent_suffix" else tmp_path
+    directory.mkdir(exist_ok=True)
+    video, audio = directory / "screen.mp4", directory / "loop.wav"
+    video.write_bytes(b"synthetic video")
+    audio.write_bytes(b"synthetic audio")
+    occupied = directory / "screen_av.mp4"
+    before, merged = b"existing recording", b"merged recording"
+    if scenario != "late":
+        occupied.write_bytes(before)
+    studio.video_path, studio.cap_path = str(video), str(audio)
+    outputs = []
+    publish = studio_module.publish_new_file
+
+    def encode(command, **kwargs):
+        destination = Path(command[-1])
+        outputs.append(destination)
+        if destination.parent != directory:
+            return CompletedProcess(command, 1, stderr=b"incorrect output directory")
+        if scenario == "late" and destination == occupied:
+            occupied.write_bytes(before)
+        destination.write_bytes(merged)
+        return CompletedProcess(command, 0, stderr=b"")
+
+    def publish_with_race(staged, target):
+        if scenario == "late" and Path(target) == occupied:
+            assert not occupied.exists()
+            occupied.write_bytes(before)
+        return publish(staged, target)
+
+    monkeypatch.setattr(studio_module, "run_hidden", encode)
+    monkeypatch.setattr(studio_module, "publish_new_file", publish_with_race)
+    studio._mux(Mock(frames=16000), str(video), str(audio))
+
+    assert occupied.read_bytes() == before
+    renamed = directory / "screen_av-1.mp4"
+    assert renamed.read_bytes() == merged
+    assert studio.video_path == str(renamed)
+    assert len(outputs) == 1 and outputs[0].parent == directory and not outputs[0].exists()
+    assert video.read_bytes() == b"synthetic video" and audio.read_bytes() == b"synthetic audio"
+
+
+@pytest.mark.parametrize("failure", ["encoder", "timeout", "publish", "empty"])
+def test_mux_failure_preserves_sources_and_does_not_publish(
+        studio_app, monkeypatch, tmp_path, failure):
+    from pathlib import Path
+    from subprocess import CompletedProcess, TimeoutExpired
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    video, audio = tmp_path / "screen.mp4", tmp_path / "loop.wav"
+    video.write_bytes(b"synthetic video")
+    audio.write_bytes(b"synthetic audio")
+    studio.video_path, studio.cap_path = str(video), str(audio)
+    studio.st["keep_raw_video"] = False
+
+    def encode(command, **kwargs):
+        Path(command[-1]).write_bytes(b"" if failure == "empty" else b"encoder output")
+        if failure == "timeout":
+            raise TimeoutExpired(command, kwargs["timeout"])
+        return CompletedProcess(command, int(failure == "encoder"), stderr=b"test stderr")
+
+    def refuse(staged, target):
+        raise PermissionError("simulated publish failure")
+
+    monkeypatch.setattr(studio_module, "run_hidden", encode)
+    if failure == "publish":
+        monkeypatch.setattr(studio_module, "publish_new_file", refuse)
+    studio._mux(Mock(frames=16000), str(video), str(audio))
+
+    assert {path.name for path in tmp_path.iterdir() if path.suffix in (".mp4", ".wav")} == {
+        video.name, audio.name}
+    assert video.read_bytes() == b"synthetic video" and audio.read_bytes() == b"synthetic audio"
+    assert studio.video_path == str(video) and studio.cap_path == str(audio)
+    assert any(event[0] == "toast" and event[1][1] == "err" for event in studio.q.queue)
 
 
 def test_update_flow_is_not_reentrant(monkeypatch, make_tk_root):

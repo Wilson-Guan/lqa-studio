@@ -7186,41 +7186,63 @@ class Studio:
                 self.cap_path = None
             return
         self.q.put(("log_v", tr("合流中…")))
-        out = vid.replace(".mp4", "_av.mp4")
+        preferred = sibling_with_suffix(vid, "av")
+        staged = None
         try:
-            r = run_hidden([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
-                                "-c:a", "aac", "-b:a", "160k", "-shortest", out],
-                               capture_output=True, timeout=900)
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(vid)),
+                                             prefix=".lqa-mux-", suffix=".mp4", delete=False) as stream:
+                staged = stream.name
+            result = run_hidden([FFMPEG, "-v", "error", "-y", "-i", vid, "-i", wav, "-c:v", "copy",
+                                 "-c:a", "aac", "-b:a", "160k", "-shortest", staged],
+                                capture_output=True, timeout=900)
+            if result.returncode != 0:
+                detail = (result.stderr or b"").decode("utf-8", "ignore")[:200]
+                raise OSError(detail or str(result.returncode))
+            size = os.path.getsize(staged)
+            if not size:
+                raise OSError(t("msg_video_empty") % os.path.basename(preferred))
+            for attempt in range(3):
+                out = unique_path(preferred)
+                try:
+                    publish_new_file(staged, out)
+                except FileExistsError:
+                    if attempt == 2:
+                        raise
+                else:
+                    break
         except subprocess.TimeoutExpired:
             self.q.put(("log_v", tr("合流超时（15 分钟），已保留原始视频与音频")))
             self.q.put(("toast", (tr("合流超时"), "err")))
             return
-        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
-            removed = []
-            if not self.st.get("keep_raw_video", False):
-                for tmp in (vid, wav):
-                    try:
-                        if os.path.exists(tmp):
-                            os.remove(tmp)
-                            removed.append(os.path.basename(tmp))
-                    except Exception:
-                        pass
-            try:
-                vinfo = "（%s）" % human_size(os.path.getsize(out))
-            except Exception:
-                vinfo = ""
-            self.q.put(("log_v", t("msg_video_muxed") % (os.path.basename(out), vinfo)))
-            if removed:
-                self.q.put(("log_v", tr("已清理中间产物：%s") % "、".join(removed)))
-            elif self.st.get("keep_raw_video", False):
-                self.q.put(("log_v", tr("已按设置保留原始文件与临时音频")))
-            if self.video_path == vid:      # 已经开始录下一段就别动它的路径
-                self.video_path = out
-                self.cap_path = None
-            self.q.put(("toast", (tr("录屏已合成"), "ok")))
-        else:
-            self.q.put(("log_v", tr("合流失败：%s") % r.stderr.decode("utf-8", "ignore")[:200]))
+        except OSError as error:
+            self.q.put(("log_v", tr("合流失败：%s") % error))
             self.q.put(("toast", (tr("合流失败"), "err")))
+            return
+        finally:
+            if staged is not None:
+                try:
+                    os.unlink(staged)
+                except OSError:
+                    pass
+        removed = []
+        if not self.st.get("keep_raw_video", False):
+            for raw in (vid, wav):
+                try:
+                    if os.path.exists(raw):
+                        os.remove(raw)
+                        removed.append(os.path.basename(raw))
+                except Exception:
+                    pass
+        vinfo = "（%s）" % human_size(size)
+        self.q.put(("log_v", t("msg_video_muxed") % (os.path.basename(out), vinfo)))
+        if removed:
+            self.q.put(("log_v", tr("已清理中间产物：%s") % "、".join(removed)))
+        elif self.st.get("keep_raw_video", False):
+            self.q.put(("log_v", tr("已按设置保留原始文件与临时音频")))
+        if self.video_path == vid:      # 已经开始录下一段就别动它的路径
+            self.video_path = out
+            self.cap_path = None
+        self.q.put(("toast", (tr("录屏已合成"), "ok")))
 
     # ---------- 设置 ----------
     def pick_root(self):
