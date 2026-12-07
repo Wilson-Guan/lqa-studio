@@ -3005,6 +3005,59 @@ def test_history_remove_entry_reports_actual_result(
     root.update()
 
 
+@pytest.mark.parametrize("has_readable", [True, False], ids=["partial", "none"])
+def test_batch_summary_keeps_readable_transcripts(studio_app, tmp_path, monkeypatch, has_readable):
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    media = {name: str(tmp_path / (name + ".wav"))
+             for name in ("first", "locked", "missing", "blank", "last", "no-output")}
+    locked = tmp_path / "locked.txt"
+    locked.write_bytes(b"unavailable")
+    blank = tmp_path / "blank.txt"
+    blank.write_bytes(b"  \r\n")
+    outputs = {media["locked"]: str(locked), media["blank"]: str(blank),
+               media["missing"]: str(tmp_path / "missing.txt")}
+    if has_readable:
+        for name, body in (("first", "第一段"), ("last", "最後の行")):
+            transcript = tmp_path / (name + ".txt")
+            transcript.write_text(body, encoding="utf-8")
+            outputs[media[name]] = str(transcript)
+
+    read_text = studio_module.read_text
+
+    def read(path):
+        if path == str(locked):
+            raise PermissionError("synthetic sharing violation")
+        return read_text(path)
+
+    opened = Mock()
+    monkeypatch.setattr(studio_module, "read_text", read)
+    monkeypatch.setattr(studio, "_open_any", opened)
+
+    studio._batch_summary(list(media.values()), outputs)
+
+    summaries = list(tmp_path.glob("batch_summary_*.txt"))
+    messages = list(studio.q.queue)
+    if has_readable:
+        assert len(summaries) == 1
+        summary, = summaries
+        assert summary.read_text(encoding="utf-8") == (
+            "==== first.wav ====\n第一段\n\n==== last.wav ====\n最後の行\n")
+        assert ("txt_path", str(summary)) in messages
+        opened.assert_called_once_with(str(summary))
+    else:
+        assert not summaries
+        assert not any(kind == "txt_path" for kind, *_ in messages)
+        opened.assert_not_called()
+    logs = [entry[1] for entry in messages if entry[0] == "log_t"]
+    assert len(logs) == (4 if has_readable else 3)
+    assert logs[:3] == [studio_module.t("msg_batch_summary_skipped") % (name + ".wav")
+                        for name in ("locked", "missing", "blank")]
+    assert locked.read_bytes() == b"unavailable"
+    assert blank.read_bytes() == b"  \r\n"
+
+
 def test_batch_summary_reads_gbk_transcript(studio_app, tmp_path):
     """批量汇总要能读记事本存成 GBK 的转写 txt（以前会 UnicodeDecodeError）。"""
     studio, root = studio_app

@@ -6512,11 +6512,19 @@ class Studio:
     def _batch_summary(self, files, outputs):
         try:
             parts = []
-            for f in files:
-                txt = outputs.get(f)
-                if txt and os.path.isfile(txt):
-                    content = read_text(txt)
-                    parts.append("==== %s ====" % os.path.basename(f) + chr(10) + content.strip())
+            for media in files:
+                path = outputs.get(media)
+                if not path:
+                    continue
+                name = os.path.basename(media)
+                try:
+                    content = read_text(path).strip() if os.path.isfile(path) else ""
+                except OSError:
+                    content = ""
+                if not content:
+                    self.q.put(("log_t", t("msg_batch_summary_skipped") % name))
+                    continue
+                parts.append("==== %s ====\n%s" % (name, content))
             if not parts:
                 return
             summary = unique_path(os.path.join(
