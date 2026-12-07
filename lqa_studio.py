@@ -5418,16 +5418,68 @@ class Studio:
             return
         try:
             from PIL import Image, ImageTk
-            im = Image.open(path)
-            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-            im.thumbnail((int(sw * 0.9), int(sh * 0.9)))
+            with Image.open(path) as source:
+                alpha = "A" in source.getbands() or "transparency" in source.info
+                im = source.convert("RGBA" if alpha else "RGB")
+            iw, ih = im.size
             top = tk.Toplevel(self.root)
+            top.withdraw()
             top.title(os.path.basename(path))
-            top.configure(bg="black")
-            tkimg = ImageTk.PhotoImage(im)
-            lb = tk.Label(top, image=tkimg, bg="black")
-            lb.image = tkimg
-            lb.pack(fill="both", expand=True)
+            top.configure(bg=T.surface)
+
+            pad, mat = round(12 * T.scale), round(8 * T.scale)
+            head_top, head_bottom = round(10 * T.scale), round(8 * T.scale)
+            surface = tk.Frame(top, bg=T.surface)
+            surface.pack(fill="both", expand=True)
+            heading = tk.Frame(surface, bg=T.surface)
+            heading.pack(fill="x", padx=pad, pady=(head_top, head_bottom))
+            tk.Label(heading, text=t("card_preview"), bg=T.surface, fg=T.text,
+                     font=(T.f_ui, T.fs_heading, "bold"), padx=0, pady=0).pack(side="left")
+            tk.Label(heading, text=f"{iw} × {ih} px", bg=T.surface, fg=T.dim,
+                     font=(T.f_num, T.fs_caption), padx=0, pady=0).pack(side="right", padx=(pad, 0))
+
+            preview = tk.Label(surface, bg=T.surface2, bd=0, highlightthickness=1,
+                               highlightbackground=T.border, padx=0, pady=0, width=1, height=1)
+            preview.pack(fill="both", expand=True, padx=pad, pady=(0, pad))
+            photo = drawn_size = pending = None
+
+            def fit_image():
+                nonlocal photo, drawn_size, pending
+                pending = None
+                w, h = preview.winfo_width(), preview.winfo_height()
+                fraction = min(1.0, max(1, w - 2 * mat) / iw, max(1, h - 2 * mat) / ih)
+                size = (max(1, round(iw * fraction)), max(1, round(ih * fraction)))
+                if size != drawn_size:
+                    # Always resample from the source, including after several resizes.
+                    frame = im if size == im.size else im.resize(
+                        size, Image.Resampling.LANCZOS, reducing_gap=2.0)
+                    photo = ImageTk.PhotoImage(frame, master=preview)
+                    preview.configure(image=photo)
+                    drawn_size = size
+
+            def schedule_fit(_event):
+                nonlocal pending
+                if pending is None:
+                    pending = preview.after_idle(fit_image)
+
+            def cancel_fit(_event):
+                if pending is not None:
+                    preview.after_cancel(pending)
+
+            preview.bind("<Configure>", schedule_fit)
+            preview.bind("<Destroy>", cancel_fit)
+            top.update_idletasks()
+            header_height = heading.winfo_reqheight() + head_top + head_bottom
+            min_w = max(round(380 * T.scale), heading.winfo_reqwidth() + 2 * pad)
+            min_h = header_height + round(190 * T.scale)
+            max_w = int(self.root.winfo_screenwidth() * 0.9)
+            max_h = int(self.root.winfo_screenheight() * 0.9)
+            top.minsize(min(min_w, max_w), min(min_h, max_h))
+            w = min(max_w, max(min_w, iw + 2 * (pad + mat + 1)))
+            h = min(max_h, max(min_h, ih + header_height + pad + 2 * (mat + 1)))
+            top.geometry(f"{w}x{h}")
+            top.deiconify()
+            dark_titlebar(top, dark=self.st.get("theme", "dark") != "light")
             top.bind("<Escape>", lambda e: top.destroy())
             top.bind("<Double-Button-1>", lambda e: top.destroy())
             top.focus_set()
