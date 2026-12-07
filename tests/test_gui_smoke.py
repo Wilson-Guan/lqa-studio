@@ -2044,11 +2044,11 @@ def test_import_settings_validates_and_applies(monkeypatch, tmp_path, make_tk_ro
     root.destroy()
 
 
-def test_transcribe_window_setting_is_used(monkeypatch, make_tk_root):
+def test_transcribe_window_setting_is_used(studio_app, monkeypatch, tmp_path):
     """「分块秒数」要真的传给 plan_windows：块越小，停止响应越快。"""
-    app, root = _batch_app(monkeypatch, make_tk_root)
     import lqa_studio as L
 
+    app, _root = studio_app
     app.st["trans_window"] = 6
     seen = {}
 
@@ -2062,10 +2062,11 @@ def test_transcribe_window_setting_is_used(monkeypatch, make_tk_root):
         "transcribe": staticmethod(lambda chunk, **kw: ([], None))})())
     monkeypatch.setattr(L.history, "update_text", lambda *a, **k: None)
 
-    app._transcribe("C:/tmp/x.wav", "log_t")
+    media = tmp_path / "synthetic.wav"
+    assert app._transcribe(str(media), "log_t") is True
     assert seen.get("target") == 6.0
     assert seen.get("min_len") == 3.0 and seen.get("max_len") == 12.0
-    root.destroy()
+    assert media.with_suffix(".txt").is_file()
 
 
 def _mode_app(monkeypatch, mode, make_tk_root):
