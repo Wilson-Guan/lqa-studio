@@ -6123,6 +6123,7 @@ class Studio:
             self._start_batch(files)
 
     def _start_batch(self, files, *, reuse_sidecars=True):
+        self._cur_media = None
         self._reset_transcript_output()
         self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
         try:

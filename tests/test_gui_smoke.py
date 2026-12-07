@@ -2346,11 +2346,13 @@ def test_batch_picker_can_retry_after_aborted_selection(
     worker = Mock()
     monkeypatch.setattr(studio_module.filedialog, "askopenfilenames", picker)
     monkeypatch.setattr(studio.toast, "show", shown)
+    studio._cur_media = str(media)
 
     with monkeypatch.context() as threads:
         threads.setattr(studio_module.threading, "Thread", worker)
         studio._batch_transcribe()
         assert not studio._trans_busy
+        assert studio._cur_media == str(media)
         assert studio._batch_pending is pending and studio.btn_resume._state == "normal"
         assert studio._txt_edit_target == current
         assert studio.txt_t.get("1.0", "end-1c") == "current transcript"
@@ -2461,6 +2463,84 @@ def test_batch_stop_does_not_start_next_item(
     assert not studio._trans_busy and not studio._trans_cancel.is_set()
     assert studio._batch_pending == [] and studio.btn_resume._state == "disabled"
     assert existing_text.read_bytes() == b"existing result"
+
+
+@pytest.mark.parametrize("edition", ("pro", "lite"))
+@pytest.mark.parametrize("entry", ("select", "resume"))
+def test_batch_transcript_playback_cannot_use_previous_single_file(
+        batch_resume_studio, tmp_path, monkeypatch, edition, entry):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    if edition == "lite":
+        studio.st["mode"] = edition
+        studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+    studio.select("text")
+    root = studio.root
+    root.deiconify()
+    root.update()
+    previous, batch, following = (tmp_path / name for name in ("previous.wav", "batch.wav", "following.wav"))
+    for media in (previous, batch, following):
+        media.write_bytes(b"synthetic media")
+
+    def transcribe(path, sink, **_kwargs):
+        media = Path(path)
+        body = f"[120.00-125.00] {media.stem}"
+        output = media.with_suffix(".txt")
+        output.write_text(body, encoding="utf-8")
+        studio.q.put((sink, body))
+        studio.q.put(("edit_t", None))
+        return str(output)
+
+    def check_playback(path, stem):
+        while not studio.q.empty():
+            studio._handle(studio.q.get_nowait())
+        text = studio.txt_t
+        assert text.get("1.0", "end-1c").endswith(f"[120.00-125.00] {stem}\n")
+        start, _end = text.tag_ranges("ts")
+        text.see(start)
+        root.update()
+        left, top, width, height = text.bbox(start)
+        started.reset_mock()
+        shown.reset_mock()
+        studio._play_media()
+        studio._jump_ts(SimpleNamespace(x=left + width // 2, y=top + height // 2))
+        if path is None:
+            started.assert_not_called()
+            assert [call.args for call in shown.call_args_list] == [
+                (studio_module.t("msg_no_media"), "warn")] * 2
+        else:
+            assert [call.args[0] for call in started.call_args_list] == [
+                ["ffplay", "-nodisp", "-autoexit", str(path)],
+                ["ffplay", "-nodisp", "-autoexit", "-ss", "120.00", str(path)],
+            ]
+            shown.assert_not_called()
+
+    started, shown = Mock(), Mock()
+    monkeypatch.setattr(studio_module, "popen_hidden", started)
+    monkeypatch.setattr(studio.toast, "show", shown)
+    monkeypatch.setattr(studio, "_transcribe", transcribe)
+    monkeypatch.setattr(studio_module.filedialog, "askopenfilename",
+                        Mock(side_effect=[str(previous), str(following)]))
+    monkeypatch.setattr(studio_module.filedialog, "askopenfilenames", lambda **_kwargs: (str(batch),))
+    with monkeypatch.context() as threads:
+        threads.setattr(studio_module.threading, "Thread", lambda target, args, daemon:
+                        Mock(start=lambda: target(*args)))
+        studio.pick_file()
+        check_playback(previous, "previous")
+        if entry == "select":
+            studio._batch_transcribe()
+        else:
+            studio._batch_pending = [str(batch)]
+            studio._resume_batch()
+        assert studio.var_path.get() == str(previous)
+        check_playback(None, "batch")
+        studio.pick_file()
+        check_playback(following, "following")
 
 
 def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, monkeypatch, tmp_path):
