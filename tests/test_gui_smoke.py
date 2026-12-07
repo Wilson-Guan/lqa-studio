@@ -4850,6 +4850,52 @@ def test_transcript_edits_autosave_back_to_the_same_txt(studio_app, tmp_path, mo
     root.update()
 
 
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+def test_transcript_autosave_can_retry_after_failed_replace(
+        studio_app, tmp_path, monkeypatch, language):
+    import i18n
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    monkeypatch.setattr(i18n, "_LANG", language)
+    output = tmp_path / "transcripts"
+    output.mkdir()
+    target = output / "original.txt"
+    neighbor = output / "original.txt.tmp"
+    previous = b"previous transcript\r\n"
+    target.write_bytes(previous)
+    neighbor.write_bytes(b"unrelated file")
+    studio._last_txt = str(target)
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t._ph = False
+    studio.txt_t.insert("1.0", "edited transcript")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    replace = studio_module.os.replace
+    error = PermissionError("injected transcript replace failure")
+
+    def blocked(source, destination):
+        if destination == str(target):
+            raise error
+        return replace(source, destination)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(studio_module.os, "replace", blocked)
+        assert studio._flush_txt_autosave() is False
+
+    assert shown == [(i18n.STRINGS[language]["msg_txt_autosave_fail"] % error, "err")]
+    assert target.read_bytes() == previous
+    assert neighbor.read_bytes() == b"unrelated file"
+    assert set(output.iterdir()) == {target, neighbor}
+    assert studio.txt_t.get("1.0", "end-1c") == "edited transcript"
+
+    assert studio._flush_txt_autosave() is True
+    assert target.read_text(encoding="utf-8") == "edited transcript\n"
+    assert neighbor.read_bytes() == b"unrelated file"
+    assert set(output.iterdir()) == {target, neighbor}
+
+
 def test_transcript_autosave_never_creates_a_file(studio_app, tmp_path):
     """没有来源文件时不凭空新建 txt：粘贴的临时文本不该落地成文件。"""
     studio, _ = studio_app

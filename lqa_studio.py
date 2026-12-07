@@ -4682,18 +4682,11 @@ class Studio:
                     return False        # 没改，不写盘、不刷提示
         except Exception:
             pass
-        tmp = target + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(text)
-                fh.flush()
-            os.replace(tmp, target)
-        except Exception as e:
-            try:
-                os.remove(tmp)
-            except Exception:
-                pass
-            self.toast.show(t("msg_txt_save_fail") % e, "err")
+            with _staged_export(target, prefix=".lqa-text-", replace_existing=True) as stream:
+                stream.write(text)
+        except Exception as error:
+            self.toast.show(t("msg_txt_autosave_fail") % error, "err")
             return False
         try:
             self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(target, 70))
