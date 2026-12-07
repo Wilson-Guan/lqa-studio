@@ -6056,14 +6056,19 @@ class Studio:
     def _batch_transcribe(self):
         if not self._claim_transcribe():
             return
-        files = filedialog.askopenfilenames(
-            title="选择多个音频或视频",
-            filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
-                       ("全部文件", "*.*")])
-        if not files:
-            self._trans_busy = False
-            return
-        self._start_batch(files)
+        files = ()
+        try:
+            files = filedialog.askopenfilenames(
+                title="选择多个音频或视频",
+                filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
+                           ("全部文件", "*.*")])
+        except tk.TclError as error:
+            self.toast.show(t("msg_batch_picker_fail") % error, "err")
+        finally:
+            if not files:
+                self._trans_busy = False
+        if files:
+            self._start_batch(files)
 
     def _start_batch(self, files, *, reuse_sidecars=True):
         self._reset_transcript_output()

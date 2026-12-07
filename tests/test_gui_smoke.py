@@ -2318,6 +2318,61 @@ def test_single_transcribe_claims_before_changing_current_result(
         assert not studio._trans_cancel.is_set()
 
 
+@pytest.mark.parametrize("edition", ["pro", "lite"])
+@pytest.mark.parametrize("outcome", ["cancel", "dialog-error"])
+def test_batch_picker_can_retry_after_aborted_selection(
+        batch_resume_studio, tmp_path, monkeypatch, edition, outcome):
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    if edition == "lite":
+        studio.st["mode"] = edition
+        studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+    media = tmp_path / "chosen.wav"
+    media.write_bytes(b"synthetic media")
+    current = str(tmp_path / "saved.txt")
+    pending = [str(tmp_path / "pending.wav")]
+    studio._batch_pending = pending
+    studio._sync_batch_resume_button()
+    studio._handle(("edit_t", current))
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "current transcript")
+    studio.lb_file.configure(text="current media")
+
+    first = tk.TclError("dialog unavailable") if outcome == "dialog-error" else ()
+    picker = Mock(side_effect=[first, (str(media),)])
+    shown = Mock()
+    worker = Mock()
+    monkeypatch.setattr(studio_module.filedialog, "askopenfilenames", picker)
+    monkeypatch.setattr(studio.toast, "show", shown)
+
+    with monkeypatch.context() as threads:
+        threads.setattr(studio_module.threading, "Thread", worker)
+        studio._batch_transcribe()
+        assert not studio._trans_busy
+        assert studio._batch_pending is pending and studio.btn_resume._state == "normal"
+        assert studio._txt_edit_target == current
+        assert studio.txt_t.get("1.0", "end-1c") == "current transcript"
+        assert studio.lb_file.cget("text") == "current media"
+        worker.assert_not_called()
+        if outcome == "dialog-error":
+            shown.assert_called_once_with(
+                studio_module.t("msg_batch_picker_fail") % "dialog unavailable", "err")
+        else:
+            shown.assert_not_called()
+
+        studio._batch_transcribe()
+        assert studio._trans_busy
+        worker.assert_called_once_with(
+            target=studio._batch_transcribe_worker, args=([str(media)], True), daemon=True)
+        worker.return_value.start.assert_called_once_with()
+        assert studio.txt_t.get("1.0", "end-1c") == "" and studio._txt_edit_target is None
+        studio._batch_transcribe()
+        assert picker.call_count == 2
+        assert shown.call_args.args == (studio_module.t("msg_transcribe_busy"), "warn")
+
+
 def test_batch_resume_keeps_pending_when_thread_cannot_start(batch_resume_studio, tmp_path, monkeypatch):
     import lqa_studio as app
 
