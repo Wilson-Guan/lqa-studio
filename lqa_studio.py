@@ -4670,27 +4670,38 @@ class Studio:
             return
         if getattr(self, "_trans_busy", False):
             return                      # 还在往里追加，等它写完
+        self._cancel_txt_autosave()
+        self._txt_autosave_job = self.root.after(1500, self._flush_txt_autosave)
+
+    def _cancel_txt_autosave(self):
         job = getattr(self, "_txt_autosave_job", None)
+        self._txt_autosave_job = None
         if job:
             try:
                 self.root.after_cancel(job)
-            except Exception:
+            except tk.TclError:
                 pass
-        self._txt_autosave_job = self.root.after(1500, self._flush_txt_autosave)
+
+    def _pending_transcript_edit(self):
+        if not self.st.get("autosave_transcript", True):
+            return None
+        txt = getattr(self, "txt_t", None)
+        target = getattr(self, "_txt_edit_target", None)
+        if not target or txt is None or getattr(txt, "_ph", False) or not txt.edit_modified():
+            return None
+        return txt, target
 
     def _flush_txt_autosave(self, _event=None):
         """把编辑后的转写结果写回它来源的那个 txt（不新建文件）。"""
         self._txt_autosave_job = None
-        if not self.st.get("autosave_transcript", True):
-            return False
         if getattr(self, "_trans_busy", False):
             return False
-        txt = getattr(self, "txt_t", None)
-        if txt is None or getattr(txt, "_ph", False):
+        edit = self._pending_transcript_edit()
+        if not edit or not os.path.isfile(edit[1]):
             return False
-        target = self._txt_edit_target
-        if not target or not os.path.isfile(target) or not txt.edit_modified():
-            return False
+        return self._write_transcript_edit(*edit)
+
+    def _write_transcript_edit(self, txt, target):
         try:
             text = txt.get("1.0", "end-1c").rstrip() + "\n"
             with open(target, encoding="utf-8") as fh:
@@ -6098,11 +6109,24 @@ class Studio:
             self._trans_busy = False
 
     def _reset_transcript_output(self):
+        """开启下一份转写前先保存旧稿，失败时保持当前正文。"""
+        edit = self._pending_transcript_edit()
+        if edit:
+            txt, target = edit
+            if not os.path.isfile(target):
+                detail = t("msg_path_missing") % shorten(target, 42)
+                self.toast.show(t("msg_txt_autosave_fail") % detail, "err")
+                return False
+            self._write_transcript_edit(txt, target)
+            if txt.edit_modified():
+                return False
+        self._cancel_txt_autosave()
         self._txt_edit_target = None
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
         self.txt_t._ph = False
+        return True
 
     def _path_focus_in(self, _=None):
         if self.var_path.get() == self._ph_path:
@@ -6152,6 +6176,9 @@ class Studio:
         if not self._claim_transcribe():
             return
         try:
+            if not self._reset_transcript_output():
+                self._trans_busy = False
+                return
             self.var_path.set(path)
             self._cur_media = path
             try:
@@ -6159,7 +6186,6 @@ class Studio:
             except OSError:
                 finfo = ""
             self.lb_file.configure(text=t("msg_processing") + os.path.basename(path) + finfo)
-            self._reset_transcript_output()
             threading.Thread(target=self._transcribe_job,
                              args=(path, self.cb_tlang.get()), daemon=True).start()
         except Exception as error:
@@ -6184,10 +6210,12 @@ class Studio:
             self._start_batch(files)
 
     def _start_batch(self, files, *, reuse_sidecars=True):
-        self._cur_media = None
-        self._reset_transcript_output()
-        self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
         try:
+            if not self._reset_transcript_output():
+                self._trans_busy = False
+                return
+            self._cur_media = None
+            self.lb_file.configure(text=t("msg_batch_transcribe") % len(files))
             threading.Thread(target=self._batch_transcribe_worker,
                              args=(list(files), reuse_sidecars), daemon=True).start()
         except Exception as e:

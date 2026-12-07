@@ -2278,7 +2278,9 @@ def test_single_transcribe_claims_before_changing_current_result(
     studio._cur_media = str(current)
     studio.var_path.set(str(requested if entry == "paste" else current))
     entry_text = studio.var_path.get()
-    current_txt = str(current.with_suffix(".txt"))
+    current_result = current.with_suffix(".txt")
+    current_result.write_text("current result\n", encoding="utf-8")
+    current_txt = str(current_result)
     studio._handle(("edit_t", current_txt))
     studio.txt_t.delete("1.0", "end")
     studio.txt_t.insert("1.0", "current result")
@@ -2331,7 +2333,9 @@ def test_batch_picker_can_retry_after_aborted_selection(
     assert studio.is_lite == (edition == "lite")
     media = tmp_path / "chosen.wav"
     media.write_bytes(b"synthetic media")
-    current = str(tmp_path / "saved.txt")
+    current_result = tmp_path / "saved.txt"
+    current_result.write_text("current transcript\n", encoding="utf-8")
+    current = str(current_result)
     pending = [str(tmp_path / "pending.wav")]
     studio._batch_pending = pending
     studio._sync_batch_resume_button()
@@ -5591,6 +5595,122 @@ def test_transcript_edits_autosave_back_to_the_same_txt(studio_app, tmp_path, mo
     studio._set_autosave_txt(True)
     assert studio.st["autosave_transcript"] is True
     root.update()
+
+
+@pytest.mark.parametrize("edition,entry,outcome", [
+    ("pro", "single", "saved"),
+    ("lite", "batch", "saved"),
+    ("lite", "resume", "saved"),
+    ("lite", "single", "locked"),
+    ("pro", "batch", "locked"),
+    ("pro", "resume", "missing"),
+    ("pro", "single", "disabled"),
+    ("lite", "batch", "unchanged"),
+    ("pro", "batch", "cancelled"),
+])
+def test_transcript_start_preserves_pending_edits(
+        batch_resume_studio, tmp_path, monkeypatch, edition, entry, outcome):
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    if edition == "lite":
+        studio.st["mode"] = edition
+        studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+    studio.st["autosave_transcript"] = outcome != "disabled"
+    studio.select("text")
+    previous_media = tmp_path / "original.wav"
+    next_media = tmp_path / "next.wav"
+    for media in (previous_media, next_media):
+        media.write_bytes(b"synthetic media")
+    result = previous_media.with_suffix(".txt")
+    previous_text = "checked transcript\n" if outcome == "unchanged" else "old transcript\n"
+    if outcome != "missing":
+        result.write_text(previous_text, encoding="utf-8")
+    studio._cur_media = str(previous_media)
+    studio.lb_file.configure(text=previous_media.name)
+    studio._handle(("edit_t", str(result)))
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "checked transcript")
+    studio._on_txt_edited()
+    assert bool(getattr(studio, "_txt_autosave_job", None)) == (outcome != "disabled")
+    assert studio.txt_t.edit_modified()
+    if result.exists():
+        assert result.read_text(encoding="utf-8") == previous_text
+
+    def find_button(parent, label):
+        for child in parent.winfo_children():
+            if isinstance(child, studio_module.Button) and child._text == label:
+                return child
+            nested = find_button(child, label)
+            if nested is not None:
+                return nested
+        return None
+
+    if entry == "single":
+        studio.var_path.set(str(next_media))
+        button = find_button(studio.pages["text"], studio_module.t("btn_transcribe"))
+    elif entry == "batch":
+        selection = () if outcome == "cancelled" else (str(next_media),)
+        monkeypatch.setattr(studio_module.filedialog, "askopenfilenames", lambda **_: selection)
+        button = find_button(studio.pages["text"], studio_module.t("btn_batch_transcribe"))
+    else:
+        studio._batch_pending = [str(next_media)]
+        studio._sync_batch_resume_button()
+        button = studio.btn_resume
+
+    launches, writes = [], []
+    toast = Mock()
+    monkeypatch.setattr(studio.toast, "show", toast)
+    replace = studio_module.os.replace
+    error = PermissionError("injected write failure")
+
+    def write(source, destination):
+        if destination == str(result):
+            writes.append(destination)
+            if outcome == "locked":
+                raise error
+        return replace(source, destination)
+
+    def worker(target, args, daemon):
+        def start():
+            saved = result.read_text(encoding="utf-8") if result.exists() else None
+            launches.append((target.__name__, saved))
+        return Mock(start=start)
+
+    with monkeypatch.context() as effects:
+        effects.setattr(studio_module.os, "replace", write)
+        effects.setattr(studio_module.threading, "Thread", worker)
+        button._on_press(None)
+        button._on_release(None)
+
+    if outcome in ("locked", "missing", "cancelled"):
+        assert launches == [] and not studio._trans_busy
+        assert studio._cur_media == str(previous_media)
+        assert studio.lb_file.cget("text") == previous_media.name
+        assert studio._txt_edit_target == str(result)
+        assert studio.txt_t.get("1.0", "end-1c") == "checked transcript"
+        assert studio.txt_t.edit_modified()
+        if outcome == "missing":
+            assert not result.exists()
+        else:
+            assert result.read_text(encoding="utf-8") == previous_text
+        if outcome == "cancelled":
+            toast.assert_not_called()
+        else:
+            message, kind = toast.call_args.args
+            assert kind == "err"
+            detail = str(error) if outcome == "locked" else result.name
+            assert detail in message
+    else:
+        worker_name = "_transcribe_job" if entry == "single" else "_batch_transcribe_worker"
+        expected_text = previous_text if outcome == "disabled" else "checked transcript\n"
+        assert launches == [(worker_name, expected_text)]
+        assert studio._txt_edit_target is None
+        assert not studio.txt_t.get("1.0", "end-1c")
+        assert not getattr(studio, "_txt_autosave_job", None)
+        assert writes == ([str(result)] if outcome == "saved" else [])
+        toast.assert_not_called()
 
 
 @pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
