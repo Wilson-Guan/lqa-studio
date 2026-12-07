@@ -6096,25 +6096,23 @@ class Studio:
                 self.q.put((sink, tr("(没识别出语音)")))
             body = "\n".join(lines) or "(没识别出语音)"
             out_dir = self.st.get("txt_out_dir", "")
-            plain = os.path.splitext(path)[0] + ".txt"
-            # 共享输出目录里同名文件会互相覆盖（a/audio_1.wav 与 b/audio_1.wav
-            # 都写 audio_1.txt）；内容不同就另存一份，内容相同则照旧覆盖
+            default_name = os.path.splitext(os.path.basename(path))[0] + ".txt"
             out_txt = text_out_path(path, out_dir, body)
+            saved_name = os.path.basename(out_txt)
             try:
                 with _staged_export(out_txt, prefix=".lqa-text-", replace_existing=True) as stream:
                     stream.write(body + "\n")
             except Exception as error:
                 saved = False
-                message = t("msg_txt_save_fail") % (os.path.basename(out_txt), error)
+                message = t("msg_txt_save_fail") % (saved_name, error)
                 self.q.put((sink, message))
                 if not quiet:
                     self.q.put(("toast", (message, "err")))
             else:
                 saved = True
-                if out_txt != plain:
-                    self.q.put((sink, tr("同名结果已存在，另存为 %s")
-                                % os.path.basename(out_txt)))
-                self.q.put((sink, t("msg_saved_txt") % os.path.basename(out_txt)))
+                if saved_name != default_name:
+                    self.q.put((sink, tr("同名结果已存在，另存为 %s") % saved_name))
+                self.q.put((sink, t("msg_saved_txt") % saved_name))
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
                 self.q.put((sink, tr("共 %d 行 · %d 字") % (len(lines), nchars)))
                 self.q.put(("txt_path", out_txt))

@@ -5356,6 +5356,47 @@ def test_transcribe_write_failure_preserves_previous_result(
     root.update()
 
 
+@pytest.mark.parametrize(("prior_text", "expected_name"), [
+    pytest.param(None, "sample.txt", id="new"),
+    pytest.param("[  0.00-  1.00] sample\n", "sample.txt", id="same-text"),
+    pytest.param("unrelated transcript\n", "sample-1.txt", id="collision"),
+])
+def test_transcribe_reports_actual_rename_in_shared_output(
+        studio_app, tmp_path, monkeypatch, prior_text, expected_name):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _ = studio_app
+    media = tmp_path / "sample.wav"
+    output = tmp_path / "transcripts"
+    output.mkdir()
+    studio.st["txt_out_dir"] = str(output)
+    default_target = output / "sample.txt"
+    if prior_text is not None:
+        default_target.write_text(prior_text, encoding="utf-8")
+
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="sample")], None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    monkeypatch.setattr(studio, "_hist_update_text", Mock())
+    monkeypatch.setattr(studio.toast, "show", Mock())
+
+    saved = studio._transcribe(str(media), "log_t", bind_edit_target=True)
+    studio._pump()
+
+    expected = output / expected_name
+    log = studio.txt_t.get("1.0", "end")
+    collision_notice = studio_module.tr("同名结果已存在，另存为 %s") % expected_name
+    assert (collision_notice in log) == (expected != default_target)
+    assert (studio_module.t("msg_saved_txt") % expected_name) in log
+    assert saved == studio._txt_edit_target == str(expected)
+    assert expected.read_text(encoding="utf-8") == "[  0.00-  1.00] sample\n"
+    if expected != default_target:
+        assert default_target.read_text(encoding="utf-8") == prior_text
+
+
 @pytest.mark.parametrize("shared_output", [False, True])
 def test_transcribe_preserves_unreadable_same_name_txt(
         studio_app, tmp_path, monkeypatch, shared_output):
