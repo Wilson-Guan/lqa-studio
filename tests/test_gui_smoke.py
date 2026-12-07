@@ -3137,6 +3137,73 @@ def test_batch_does_not_reuse_unattributed_sidecar(
         assert bodies[2] in sidecar.with_name("clip-1.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("edition", ("pro", "lite"))
+def test_batch_transcribes_empty_sidecar_without_overwriting_it(
+        batch_resume_studio, tmp_path, monkeypatch, edition):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    if edition == "lite":
+        studio.st["mode"] = edition
+        studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+    ready = tmp_path / "ready.wav"
+    empty = tmp_path / "empty.wav"
+    for media in (ready, empty):
+        media.write_bytes(b"synthetic media")
+    ready.with_suffix(".txt").write_text("ready result", encoding="utf-8")
+    sidecar = empty.with_suffix(".txt")
+    sidecar.write_bytes(b"")
+    decodes = []
+
+    def decode(path, cancel):
+        decodes.append(path)
+        return bytes(studio_module.SR16)
+
+    model = SimpleNamespace(transcribe=lambda *_args, **kwargs: (
+        [SimpleNamespace(start=0.0, end=1.0, text="fresh transcription")], None))
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio, "_get_model", lambda _name: model)
+    monkeypatch.setattr(studio, "_open_any", Mock())
+
+    studio._batch_transcribe_worker([str(ready), str(empty)])
+
+    assert decodes == [str(empty)]
+    assert sidecar.read_bytes() == b""
+    assert ready.with_suffix(".txt").read_text(encoding="utf-8") == "ready result"
+    assert "fresh transcription" in (tmp_path / "empty-1.txt").read_text(encoding="utf-8")
+    summary, = tmp_path.glob("batch_summary_*.txt")
+    report = summary.read_text(encoding="utf-8")
+    assert report.index("ready result") < report.index("fresh transcription")
+    assert studio._batch_pending == []
+
+
+@pytest.mark.parametrize("emptied_during_batch", (False, True))
+def test_batch_keeps_empty_sidecar_pending_after_stop(
+        batch_resume_studio, tmp_path, monkeypatch, emptied_during_batch):
+    studio = batch_resume_studio
+    interrupted, empty, ready = (tmp_path / name for name in ("first.wav", "empty.wav", "ready.wav"))
+    for media in (interrupted, empty, ready):
+        media.write_bytes(b"synthetic media")
+    sidecar = empty.with_suffix(".txt")
+    sidecar.write_bytes(b"initial result" if emptied_during_batch else b"")
+    ready.with_suffix(".txt").write_text("ready result", encoding="utf-8")
+
+    def stop(path, _sink, *, quiet):
+        assert quiet and path == str(interrupted)
+        if emptied_during_batch:
+            sidecar.write_bytes(b"")
+        return None
+
+    monkeypatch.setattr(studio, "_transcribe", stop)
+    studio._batch_transcribe_worker([str(interrupted), str(empty), str(ready)])
+
+    assert studio._batch_pending == [str(interrupted), str(empty)]
+    assert sidecar.read_bytes() == b""
+
+
 @pytest.mark.parametrize("interrupted", [False, None], ids=["failed", "cancelled"])
 def test_batch_resume_does_not_accept_completed_siblings_sidecar(
         batch_resume_studio, tmp_path, monkeypatch, interrupted):

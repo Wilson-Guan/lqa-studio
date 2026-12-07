@@ -13,6 +13,7 @@ import math
 import os
 import queue
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -6196,6 +6197,14 @@ class Studio:
     def _batch_transcribe_worker(self, files, reuse_sidecars=True):
         total, done, failed, cancelled = len(files), 0, [], False
         outputs = {}
+
+        def has_nonempty_sidecar(path):
+            try:
+                info = os.stat(path)
+            except OSError:
+                return False
+            return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
         try:
             reusable = {}
             if reuse_sidecars:
@@ -6203,14 +6212,14 @@ class Studio:
                 keys = {media: os.path.normcase(os.path.abspath(path)) for media, path in sidecars.items()}
                 counts = Counter(keys.values())
                 reusable = {media: path for media, path in sidecars.items()
-                            if counts[keys[media]] == 1 and os.path.isfile(path)}
+                            if counts[keys[media]] == 1 and has_nonempty_sidecar(path)}
             for i, media in enumerate(files, 1):
                 if self._trans_cancel.is_set():
                     cancelled = True
                     break
                 txt = reusable.get(media)
                 name = os.path.basename(media)
-                if txt and os.path.isfile(txt):
+                if txt and has_nonempty_sidecar(txt):
                     self.q.put(("log_t", tr("==== [%d/%d] %s ==== （已有 txt，跳过）") % (i, total, name)))
                     done += 1
                     outputs[media] = txt
@@ -6242,7 +6251,7 @@ class Studio:
             # 记下没跑完的，界面可一键续跑（取消 / 失败都算）
             self._batch_pending = [
                 media for media in files if media not in outputs
-                and (media not in reusable or not os.path.isfile(reusable[media]))
+                and (media not in reusable or not has_nonempty_sidecar(reusable[media]))
             ] if cancelled or failed else []
             self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))
