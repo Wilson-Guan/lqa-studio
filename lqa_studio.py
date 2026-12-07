@@ -6022,46 +6022,33 @@ class Studio:
         if not os.path.exists(path):
             self.toast.show(t("msg_path_missing") % shorten(path, 42), "err")
             return
-        self.var_path.set(path)
-        self._cur_media = path
-        try:
-            finfo = "（%s）" % human_size(os.path.getsize(path))
-        except Exception:
-            finfo = ""
-        self.lb_file.configure(text=t("msg_processing") + os.path.basename(path) + finfo)
-        self._reset_transcript_output()
-        if not self._claim_transcribe():
-            return
-        try:
-            threading.Thread(target=self._transcribe_job,
-                             args=(path, self.cb_tlang.get()), daemon=True).start()
-        except Exception as e:
-            self._trans_busy = False
-            self.toast.show(t("msg_transcribe_fail") % e, "err")
+        self._start_single_transcribe(path)
 
     def pick_file(self):
-        p = filedialog.askopenfilename(
+        path = filedialog.askopenfilename(
             title="选择音频或视频",
             filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
                        ("全部文件", "*.*")])
-        if not p:
-            return
-        self.var_path.set(p)
-        self._cur_media = p
-        try:
-            finfo = "（%s）" % human_size(os.path.getsize(p))
-        except Exception:
-            finfo = ""
-        self.lb_file.configure(text=t("msg_processing") + os.path.basename(p) + finfo)
-        self._reset_transcript_output()
+        if path:
+            self._start_single_transcribe(path)
+
+    def _start_single_transcribe(self, path):
         if not self._claim_transcribe():
             return
         try:
+            self.var_path.set(path)
+            self._cur_media = path
+            try:
+                finfo = "（%s）" % human_size(os.path.getsize(path))
+            except OSError:
+                finfo = ""
+            self.lb_file.configure(text=t("msg_processing") + os.path.basename(path) + finfo)
+            self._reset_transcript_output()
             threading.Thread(target=self._transcribe_job,
-                             args=(p, self.cb_tlang.get()), daemon=True).start()
-        except Exception as e:
+                             args=(path, self.cb_tlang.get()), daemon=True).start()
+        except Exception as error:
             self._trans_busy = False
-            self.toast.show(t("msg_transcribe_fail") % e, "err")
+            self.toast.show(t("msg_transcribe_fail") % error, "err")
 
     def _batch_transcribe(self):
         if not self._claim_transcribe():

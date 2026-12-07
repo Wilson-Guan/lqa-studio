@@ -2243,6 +2243,59 @@ def test_batch_resume_button_survives_rebuild(batch_resume_studio, tmp_path, mon
     assert studio.btn_resume._state == "disabled"
 
 
+@pytest.mark.parametrize("entry", ["paste", "picker"])
+@pytest.mark.parametrize("busy", [False, True])
+def test_single_transcribe_claims_before_changing_current_result(
+        studio_app, tmp_path, monkeypatch, entry, busy):
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    current = tmp_path / "current.wav"
+    requested = tmp_path / "requested.wav"
+    requested.write_bytes(b"synthetic media")
+    studio._cur_media = str(current)
+    studio.var_path.set(str(requested if entry == "paste" else current))
+    entry_text = studio.var_path.get()
+    current_txt = str(current.with_suffix(".txt"))
+    studio._handle(("edit_t", current_txt))
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "current result")
+    studio.lb_file.configure(text="current file")
+    studio._trans_busy = busy
+    studio._trans_cancel.set()
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    monkeypatch.setattr(studio_module.filedialog, "askopenfilename", lambda **kwargs: str(requested))
+    worker = Mock()
+    with monkeypatch.context() as threads:
+        threads.setattr(studio_module.threading, "Thread", worker)
+        if entry == "paste":
+            studio.run_pasted()
+        else:
+            studio.pick_file()
+
+    assert studio._trans_busy is True
+    if busy:
+        worker.assert_not_called()
+        shown.assert_called_once_with(studio_module.t("msg_transcribe_busy"), "warn")
+        assert studio._cur_media == str(current)
+        assert studio.var_path.get() == entry_text
+        assert studio._txt_edit_target == current_txt
+        assert studio.txt_t.get("1.0", "end-1c") == "current result"
+        assert studio.lb_file.cget("text") == "current file"
+        assert studio._trans_cancel.is_set()
+    else:
+        worker.assert_called_once_with(
+            target=studio._transcribe_job, args=(str(requested), studio.cb_tlang.get()), daemon=True)
+        worker.return_value.start.assert_called_once_with()
+        shown.assert_not_called()
+        assert studio._cur_media == studio.var_path.get() == str(requested)
+        assert studio._txt_edit_target is None
+        assert studio.txt_t.get("1.0", "end-1c") == ""
+        assert requested.name in studio.lb_file.cget("text")
+        assert not studio._trans_cancel.is_set()
+
+
 def test_batch_resume_keeps_pending_when_thread_cannot_start(batch_resume_studio, tmp_path, monkeypatch):
     import lqa_studio as app
 
