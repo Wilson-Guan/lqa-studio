@@ -26,7 +26,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.324"
+APP_VER = "1.8.325"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -906,7 +906,7 @@ def to_srt(text):
     """
     cues = []
     for raw in str(text or "").splitlines():
-        m = re.match(r"\s*\[([\d:.]+)\s*[-–]\s*([\d:.]+)\]\s*(.*)", raw)
+        m = re.match(r"\s*\[\s*([\d:.]+)\s*[-–]\s*([\d:.]+)\s*\]\s*(.*)", raw)
         if not m:
             continue
         start, end = _ts_seconds(m.group(1)), _ts_seconds(m.group(2))

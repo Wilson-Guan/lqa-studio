@@ -4451,27 +4451,39 @@ class _NoCap:
         return None
 
 
-def test_export_srt_writes_subtitle_file(studio_app, tmp_path, monkeypatch):
-    """转写页「导出 SRT」：写出的字幕能被播放器直接读，空内容要提示。"""
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+def test_export_srt_writes_subtitle_file(studio_root, tmp_path, monkeypatch, mode):
+    """原样导出识别生成的时间轴；只有备注时不生成空字幕。"""
+    from types import SimpleNamespace
+
     import lqa_studio as L
 
-    studio, root = studio_app
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings(), mode=mode))
+    monkeypatch.setattr(L, "save_settings", lambda settings: True)
+    studio = L.Studio(studio_root)
+    assert studio.is_lite is (mode == "lite")
     shown = []
     monkeypatch.setattr(studio.toast, "show",
                         lambda text, kind="ok": shown.append((text, kind)))
     out = tmp_path / "out.srt"
     monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out))
+    monkeypatch.setattr(L, "decode_16k", lambda path, cancel: bytes(4 * L.SR16))
+    model = Mock()
+    model.transcribe.return_value = ([
+        SimpleNamespace(start=1.0, end=2.5, text="hello"),
+        SimpleNamespace(start=3.0, end=4.0, text="第二句"),
+    ], None)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
 
-    studio.txt_t.configure(state="normal")
-    studio.txt_t.delete("1.0", "end")
-    studio.txt_t._ph = False
-    studio.txt_t.insert("1.0", "[1.00-2.50] hello\n[3.00-4.00] 第二句")
-    studio.txt_t.configure(state="disabled")
+    assert studio._transcribe(str(tmp_path / "synthetic.wav"), "log_t") is True
+    studio._pump()
+    assert "[  1.00-  2.50] hello" in studio.txt_t.get("1.0", "end")
     studio._export_srt()
-    body = out.read_text(encoding="utf-8")
-    assert body.startswith("1\n00:00:01,000 --> 00:00:02,500\nhello\n")
-    assert "2\n00:00:03,000 --> 00:00:04,000" in body
-    assert shown and "2" in shown[-1][0], shown
+    assert shown[-1] == (L.t("msg_exported") % 2, "ok"), shown
+    assert out.read_text(encoding="utf-8") == (
+        "1\n00:00:01,000 --> 00:00:02,500\nhello\n\n"
+        "2\n00:00:03,000 --> 00:00:04,000\n第二句\n"
+    )
 
     # 只有普通文本（没有时间轴）：不写空文件，给一句人话
     shown.clear()
@@ -4484,7 +4496,7 @@ def test_export_srt_writes_subtitle_file(studio_app, tmp_path, monkeypatch):
     studio._export_srt()
     assert not out2.exists()
     assert shown and shown[-1][1] == "warn", shown
-    root.update()
+    studio_root.update()
 
 
 def test_jump_timestamp_reports_playback_failure(studio_app, tmp_path, monkeypatch):

@@ -702,6 +702,20 @@ def test_srt_export_from_timestamped_transcript():
     assert to_srt("没有时间轴的普通文本") == ""
 
 
+def test_srt_export_accepts_padding_inside_timestamp_brackets():
+    text = "\n".join([
+        "[%6.2f-%6.2f] 第一句" % (0.0, 0.25),
+        " [00:01:02.50 – 00:01:05.00 \t] Second cue",
+        "[  5.00-  5.00 ] 零时长",
+        "[  5.00-  6.00 ] \t",
+    ])
+
+    assert utils.to_srt(text) == (
+        "1\n00:00:00,000 --> 00:00:00,250\n第一句\n\n"
+        "2\n00:01:02,500 --> 00:01:05,000\nSecond cue\n"
+    )
+
+
 def test_self_check_items_and_report_are_the_same_source():
     """结构化自检与可复制清单必须同源：行数、顺序、内容一致，级别只在结构化版里。"""
     st = dict(utils.default_settings())
