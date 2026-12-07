@@ -1872,7 +1872,6 @@ class Studio:
         self.btn_lang_read = Button(header, t("btn_lang_read"), "secondary",
                                     self._enlarge_lang, width=96, height=28)
         self.btn_lang_read.pack(side="right")
-        self.btn_lang_read.configure_state("disabled")
         self.btn_lang_more = Button(header, t("btn_load_more"), "ghost",
                                     self._load_more_lang, width=96, height=28)
 
@@ -1913,22 +1912,28 @@ class Studio:
                                     font=(T.f_num, T.fs_caption))
         self.txt_lang.tag_configure("result_divider", foreground=T.accent)
         self.txt_lang.tag_raise("sel")
-        self._lang_hover_line = None
-        self.txt_lang.configure(state="disabled")
-        self._placeholder(self.txt_lang, t("ph_lang"))
         self.lang_empty_overlay, self.lb_lang_empty, self.lb_lang_empty_hint = (
             self._create_list_empty_state(
                 self.lang_result_host, I_SEARCH, t("empty_lang_title"),
                 t("empty_lang_hint")))
-        # 以相对尺寸覆盖结果区，窗口缩放时空状态仍在内容区正中。
-        self.lang_empty_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.txt_lang.bind("<Motion>", self._lang_row_hover, add="+")
         self.txt_lang.bind("<Leave>", self._lang_row_leave, add="+")
-        self._lang_empty_message = t("empty_lang_title")
-        self._lang_empty_hint_message = t("empty_lang_hint")
         self.lang_result_host.bind("<Configure>", self._lang_empty_resize, add="+")
         self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
         self.txt_lang.bind("<Control-Return>", self._enlarge_lang)
+        self._reset_lang_search()
+
+    def _reset_lang_search(self):
+        self._lang_db, self._lang_words, self._lang_col = "", (), None
+        self._lang_rows = []
+        self._lang_off = 0
+        self._lang_hover_line = None
+        self.txt_lang.configure(state="normal")
+        self.txt_lang.delete("1.0", "end")
+        self._placeholder(self.txt_lang, t("ph_lang"))
+        self.lb_lang_info.configure(text="")
+        self.btn_lang_more.pack_forget()
+        self._set_lang_empty_state(t("empty_lang_title"))
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
@@ -2165,6 +2170,8 @@ class Studio:
             self.btn_lang_more.pack_forget()
 
     def _load_more_lang(self):
+        if not self._lang_db:
+            return
         try:
             rows = self._lang_page(getattr(self, "_lang_off", 0))
         except Exception as e:
@@ -7272,10 +7279,14 @@ class Studio:
                 pass
 
     def pick_langdb(self):
-        f = filedialog.askopenfilename(title=t("btn_pick_langdb"),
-                                       filetypes=[("SQLite", "*.db *.sqlite"), ("全部", "*.*")])
-        if f:
-            self.st["langpack_db"] = f
+        path = filedialog.askopenfilename(title=t("btn_pick_langdb"),
+                                          filetypes=[("SQLite", "*.db *.sqlite"), ("全部", "*.*")])
+        if path:
+            if not self.is_lite and self._lang_db:
+                current = os.path.normcase(os.path.abspath(self._lang_db))
+                if os.path.normcase(os.path.abspath(path)) != current:
+                    self._reset_lang_search()
+            self.st["langpack_db"] = path
             # 以前只改内存和设置页标签，没写盘：重启后又要重新选
             self._save_now()
             self._refresh_langdb_labels()

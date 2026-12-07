@@ -4010,6 +4010,79 @@ def test_pick_langdb_saves_and_updates_both_labels(studio_app, monkeypatch, tmp_
     root.update()
 
 
+@pytest.mark.parametrize("transition", ["lang", "settings", "rebuild"])
+def test_lang_search_does_not_export_invisible_results(
+        studio_app, monkeypatch, tmp_path, transition):
+    import csv
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    old_db = tmp_path / "previous.db"
+    new_db = tmp_path / "replacement.db"
+    old_ids = [str(idx) for idx in range(610001, 610206)]
+    new_ids = ["710001"]
+    for database, ids in ((old_db, old_ids), (new_db, new_ids)):
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("create table lp (idx text, key text, zh text, en text)")
+            connection.executemany("insert into lp values (?,?,?,?)",
+                                   [(idx, f"key{idx}", "测试", f"Needle {idx}") for idx in ids])
+
+    copy = Mock(return_value=True)
+    monkeypatch.setattr(studio_module, "copy_text", copy)
+    studio.st["langpack_db"] = str(old_db)
+    studio.select("lang")
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    assert studio.btn_lang_more.winfo_manager() == "pack"
+    studio._copy_lang_idx()
+    copy.assert_called_once_with(",".join(old_ids[:200]))
+    copy.reset_mock()
+
+    if transition == "rebuild":
+        studio._rebuild_ui()
+        expected_ids = old_ids
+    else:
+        studio.select(transition)
+        label = studio.lb_langdb_lang if transition == "lang" else studio.lb_langdb
+        pick = next(button._cmd for button in label.master.winfo_children()
+                    if getattr(button, "_cmd", None) == studio.pick_langdb)
+        for choice in ("", old_db.as_posix(), str(new_db)):
+            monkeypatch.setattr(studio_module.filedialog, "askopenfilename",
+                                lambda selected=choice, **kwargs: selected)
+            pick()
+            if choice != str(new_db):
+                assert studio.btn_lang_more.winfo_manager() == "pack"
+                assert [row[0] for row in studio._lang_rows] == old_ids[:200]
+        assert studio.st["langpack_db"] == str(new_db)
+        assert studio.var_lang.get() == "Needle"
+        expected_ids = new_ids
+    studio.select("lang")
+    root.update()
+
+    studio.out_root = str(tmp_path)
+    studio._export_lang_csv()
+    assert not list(tmp_path.glob("lang_search_*.csv")), "导出了不属于当前结果的旧查询"
+    assert studio.btn_lang_more.winfo_manager() == ""
+    assert studio.btn_lang_read._state == "disabled"
+    studio.btn_lang_more._cmd()
+    studio._copy_lang_idx()
+    copy.assert_not_called()
+    assert studio.txt_lang._ph
+    assert not studio.txt_lang.tag_ranges("lang_idx")
+
+    studio.var_lang.set("Needle")
+    studio._do_lang_search()
+    studio._copy_lang_idx()
+    copy.assert_called_once_with(",".join(expected_ids[:200]))
+    studio._export_lang_csv()
+    exported, = tmp_path.glob("lang_search_*.csv")
+    with exported.open(encoding="utf-8-sig", newline="") as handle:
+        assert [row["idx"] for row in csv.DictReader(handle)] == expected_ids
+
+
 def test_save_st_maps_localized_labels_back(studio_app, monkeypatch):
     """保存设置时，本地化下拉标签要换回存储值（high/green/1.5）。
 
