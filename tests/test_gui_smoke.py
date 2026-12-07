@@ -5356,6 +5356,52 @@ def test_transcribe_write_failure_preserves_previous_result(
     root.update()
 
 
+@pytest.mark.parametrize("shared_output", [False, True])
+def test_transcribe_preserves_unreadable_same_name_txt(
+        studio_app, tmp_path, monkeypatch, shared_output):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _ = studio_app
+    media = tmp_path / "synthetic.wav"
+    output = tmp_path / "transcripts" if shared_output else tmp_path
+    output.mkdir(exist_ok=True)
+    studio.st["txt_out_dir"] = str(output) if shared_output else ""
+    existing = output / "synthetic.txt"
+    previous = "旧转写\n".encode("utf-8")
+    existing.write_bytes(previous)
+    occupied = output / "synthetic-1.txt"
+    occupied.write_bytes(b"another transcript\n")
+    expected = output / "synthetic-2.txt"
+
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="new transcript")], None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    monkeypatch.setattr(studio, "_hist_update_text", Mock())
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    denied = []
+    open_file = utils.io.open
+
+    def deny_existing_read(path, mode="r", *args, **kwargs):
+        if path == str(existing) and mode == "r":
+            denied.append(path)
+            raise PermissionError(13, "injected transcript read failure", path)
+        return open_file(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(utils.io, "open", deny_existing_read)
+        saved = studio._transcribe(str(media), "log_t", bind_edit_target=True)
+    studio._pump()
+
+    assert denied == [str(existing)]
+    assert existing.read_bytes() == previous
+    assert occupied.read_bytes() == b"another transcript\n"
+    assert saved == studio._last_txt == studio._txt_edit_target == str(expected)
+    assert expected.read_text(encoding="utf-8") == "[  0.00-  1.00] new transcript\n"
+
+
 def test_batch_transcribe_retries_after_publish_failure(studio_app, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

@@ -27,7 +27,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.343"
+APP_VER = "1.8.344"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -710,8 +710,8 @@ def text_out_path(media_path, out_dir, text=""):
 
     转写输出目录是个共享文件夹，只按 basename 落盘：`a/audio_1.wav` 和
     `b/audio_1.wav` 都会写 `audio_1.txt`，后一个把前一个悄悄盖掉。
-    这里只在「已存在且内容确实不同」时另存 `audio_1-1.txt`；
-    内容一致（同一份媒体重跑一遍）仍然写原路径，不会堆一堆副本。
+    已存在的结果只有确认内容一致才复用；内容不同或旧文件无法读取时，
+    另存为 `audio_1-1.txt` 等未占用的路径。
     """
     base = os.path.splitext(os.path.basename(media_path))[0]
     if out_dir and os.path.isdir(out_dir):
@@ -723,8 +723,8 @@ def text_out_path(media_path, out_dir, text=""):
     try:
         with io.open(target, encoding="utf-8", errors="replace") as fh:
             old = fh.read()
-    except Exception:
-        return target
+    except OSError:
+        return unique_path(target)
     if old.strip() == text.strip():
         return target
     return unique_path(target)
