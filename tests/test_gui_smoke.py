@@ -1204,10 +1204,10 @@ def test_batch_transcribe_skips_bad_file_and_continues(monkeypatch, tmp_path, ma
 
     def fake_transcribe(path, sink, **kw):
         calls.append(os.path.basename(path))
-        return False if "bad" in path else True
+        return False if "bad" in path else os.path.splitext(path)[0] + ".txt"
 
     monkeypatch.setattr(app, "_transcribe", fake_transcribe)
-    monkeypatch.setattr(app, "_batch_summary", lambda fs: None)
+    monkeypatch.setattr(app, "_batch_summary", lambda files, outputs: None)
     app._batch_transcribe_worker(files)
 
     assert calls == ["a.mp4", "bad.mp4", "c.mp4"], "坏文件后应继续，而不是中断"
@@ -1236,10 +1236,10 @@ def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path, make_
 
     def fake_transcribe(path, sink, **kw):
         calls.append(os.path.basename(path))
-        return None if "b.mp4" in path else True
+        return None if "b.mp4" in path else os.path.splitext(path)[0] + ".txt"
 
     monkeypatch.setattr(app, "_transcribe", fake_transcribe)
-    monkeypatch.setattr(app, "_batch_summary", lambda fs: None)
+    monkeypatch.setattr(app, "_batch_summary", lambda files, outputs: None)
     app._batch_transcribe_worker(files)
 
     assert calls == ["a.mp4", "b.mp4"], "取消后不应继续"
@@ -2063,7 +2063,7 @@ def test_transcribe_window_setting_is_used(studio_app, monkeypatch, tmp_path):
     monkeypatch.setattr(L.history, "update_text", lambda *a, **k: None)
 
     media = tmp_path / "synthetic.wav"
-    assert app._transcribe(str(media), "log_t") is True
+    assert app._transcribe(str(media), "log_t") == str(media.with_suffix(".txt"))
     assert seen.get("target") == 6.0
     assert seen.get("min_len") == 3.0 and seen.get("max_len") == 12.0
     assert media.with_suffix(".txt").is_file()
@@ -2145,7 +2145,7 @@ def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path, make_tk_root
                 (tmp_path / "ok.txt").write_text("done", encoding="utf-8")
 
         monkeypatch.setattr(app, "_transcribe", lambda p, s, **k: False)  # 全部失败
-        monkeypatch.setattr(app, "_batch_summary", lambda fs: None)
+        monkeypatch.setattr(app, "_batch_summary", lambda files, outputs: None)
         app._batch_transcribe_worker(files)
 
         pending = getattr(app, "_batch_pending", None)
@@ -2210,7 +2210,7 @@ def test_batch_resume_button_survives_rebuild(batch_resume_studio, tmp_path, mon
             return False
         output = (tmp_path / os.path.basename(path)).with_suffix(".txt")
         output.write_text("transcribed", encoding="utf-8")
-        return True
+        return str(output)
 
     def deliver_resume_events():
         while not studio.q.empty():
@@ -2219,7 +2219,7 @@ def test_batch_resume_button_survives_rebuild(batch_resume_studio, tmp_path, mon
                 studio._handle(item)
 
     monkeypatch.setattr(studio, "_transcribe", transcribe)
-    monkeypatch.setattr(studio, "_batch_summary", lambda _files: None)
+    monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs: None)
     studio.select("text")
     assert studio.btn_resume._state == "disabled"
     studio._batch_transcribe_worker([str(completed), str(retry)])
@@ -2680,13 +2680,84 @@ def test_batch_summary_reads_gbk_transcript(studio_app, tmp_path):
     studio, root = studio_app
     media = tmp_path / "clip_a.wav"
     media.write_bytes(b"wav")
-    (tmp_path / "clip_a.txt").write_bytes("中文逐句\r\n第二行".encode("gbk"))
-    studio._batch_summary([str(media)])
+    transcript = media.with_suffix(".txt")
+    transcript.write_bytes("中文逐句\r\n第二行".encode("gbk"))
+    studio._batch_summary([str(media)], {str(media): str(transcript)})
     summaries = list(tmp_path.glob("batch_summary_*.txt"))
     assert summaries, "应当生成汇总文件"
     body = summaries[0].read_text(encoding="utf-8")
     assert "中文逐句" in body and "第二行" in body
     root.update()
+
+
+@pytest.mark.parametrize("save_failure", [False, True])
+def test_batch_summary_and_resume_use_actual_output_paths(
+        studio_app, tmp_path, monkeypatch, save_failure):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    first = tmp_path / "first" / "clip.wav"
+    second = tmp_path / "second" / "clip.wav"
+    retry = tmp_path / "retry.wav"
+    existing = tmp_path / "existing.wav"
+    for media in (first, second, retry, existing):
+        media.parent.mkdir(exist_ok=True)
+        media.write_bytes(b"synthetic media")
+    existing.with_suffix(".txt").write_text("already transcribed", encoding="utf-8")
+    output = tmp_path / "results"
+    output.mkdir()
+    studio.st["txt_out_dir"] = str(output)
+    calls = []
+    samples = {str(first): 1, str(second): 2, str(retry): 3}
+    transcripts = {1: "first transcript", 2: "second transcript", 3: "retry transcript"}
+
+    def decode(path, cancel):
+        calls.append(path)
+        return bytes(samples[path] * studio_module.SR16)
+
+    def recognize(chunk, **kwargs):
+        duration = len(chunk) // studio_module.SR16
+        return [SimpleNamespace(start=0.0, end=1.0, text=transcripts[duration])], None
+
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio, "_get_model", lambda _: SimpleNamespace(transcribe=recognize))
+    replace = studio_module.os.replace
+    retry_output = output / "retry.txt"
+
+    def publish(source, target):
+        if save_failure and target == str(retry_output):
+            raise PermissionError("injected transcript publish failure")
+        return replace(source, target)
+
+    files = [str(media) for media in (first, existing, second, retry)]
+    with monkeypatch.context() as fault:
+        fault.setattr(studio_module.os, "replace", publish)
+        studio._batch_transcribe_worker(files)
+
+    assert calls == [str(first), str(second), str(retry)]
+    assert "first transcript" in (output / "clip.txt").read_text(encoding="utf-8")
+    assert "second transcript" in (output / "clip-1.txt").read_text(encoding="utf-8")
+    summary, = first.parent.glob("batch_summary_*.txt")
+    body = summary.read_text(encoding="utf-8")
+    assert "already transcribed" in body
+    if save_failure:
+        assert studio._batch_pending == [str(retry)]
+        assert not retry_output.exists()
+        assert "retry transcript" not in body
+    else:
+        assert studio._batch_pending == []
+        assert "retry transcript" in body
+    assert body.index("first transcript") < body.index("already transcribed")
+    assert body.index("already transcribed") < body.index("second transcript")
+
+    if save_failure:
+        calls.clear()
+        studio._batch_transcribe_worker(studio._batch_pending)
+        assert calls == [str(retry)]
+        assert studio._batch_pending == []
+        assert retry_output.is_file()
 
 
 def test_lang_result_double_click_opens_big_window(studio_app, monkeypatch):
@@ -4529,7 +4600,8 @@ def test_export_srt_writes_subtitle_file(studio_root, tmp_path, monkeypatch, mod
     ], None)
     monkeypatch.setattr(studio, "_get_model", lambda name: model)
 
-    assert studio._transcribe(str(tmp_path / "synthetic.wav"), "log_t") is True
+    media = tmp_path / "synthetic.wav"
+    assert studio._transcribe(str(media), "log_t") == str(media.with_suffix(".txt"))
     studio._pump()
     assert "[  1.00-  2.50] hello" in studio.txt_t.get("1.0", "end")
     studio._export_srt()
@@ -4629,7 +4701,7 @@ def test_batch_transcribe_retries_after_publish_failure(studio_app, tmp_path, mo
     model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="synthetic")], None)
     monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
     monkeypatch.setattr(studio, "_get_model", lambda _: model)
-    monkeypatch.setattr(studio, "_batch_summary", lambda _: None)
+    monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs: None)
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
     replace = studio_module.os.replace

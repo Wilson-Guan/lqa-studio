@@ -5823,7 +5823,7 @@ class Studio:
 
     def _transcribe(self, path, sink, model=None, lang=None, cancel=None,
                     quiet=False, bind_edit_target=False):
-        """跑一次转写。返回 True=已保存结果，False=识别或保存失败，None=被取消。
+        """跑一次转写。成功返回实际保存路径，失败返回 False，取消返回 None。
 
         quiet=True 时不弹单条 toast（批量转写里十条提示会刷屏，只留最后的总结）。
         """
@@ -5936,7 +5936,7 @@ class Studio:
                     self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
             if sink == "log_t":
                 self.q.put(("edit_t", out_txt if saved and bind_edit_target else None))
-            return saved
+            return out_txt if saved else False
         except FileNotFoundError as e:
             missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
             append_failure_log(os.path.join(HERE, "logs"), "transcribe", "%s 未找到" % missing)
@@ -6073,6 +6073,7 @@ class Studio:
 
     def _batch_transcribe_worker(self, files):
         total, done, failed, cancelled = len(files), 0, [], False
+        outputs = {}
         try:
             for i, f in enumerate(files, 1):
                 txt = os.path.splitext(f)[0] + ".txt"
@@ -6080,6 +6081,7 @@ class Studio:
                 if os.path.exists(txt):
                     self.q.put(("log_t", tr("==== [%d/%d] %s ==== （已有 txt，跳过）") % (i, total, name)))
                     done += 1
+                    outputs[f] = txt
                     continue
                 self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, name)))
                 self.q.put(("status", t("msg_transcribe_progress") % (i, total)
@@ -6091,6 +6093,7 @@ class Studio:
                     break
                 if res:
                     done += 1
+                    outputs[f] = res
                 else:
                     # 单个坏文件（损坏、没音轨）不该把后面的一起带走
                     failed.append(name)
@@ -6100,15 +6103,13 @@ class Studio:
             elif failed:
                 head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
                 self.q.put(("toast", (t("msg_batch_partial") % (done, len(failed), head), "err")))
-                if len(files) > 1:
-                    self._batch_summary(files)
             else:
                 self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
-                if total > 1:
-                    self._batch_summary(files)
+            if not cancelled and total > 1:
+                self._batch_summary(files, outputs)
             # 记下没跑完的，界面可一键续跑（取消 / 失败都算）
             remaining = [f for f in files
-                         if not os.path.exists(os.path.splitext(f)[0] + ".txt")]
+                         if f not in outputs and not os.path.exists(os.path.splitext(f)[0] + ".txt")]
             self._batch_pending = remaining if (cancelled or failed) else []
             self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))
@@ -6132,12 +6133,12 @@ class Studio:
             return
         self._start_batch(files)
 
-    def _batch_summary(self, files):
+    def _batch_summary(self, files, outputs):
         try:
             parts = []
             for f in files:
-                txt = os.path.splitext(f)[0] + ".txt"
-                if os.path.exists(txt):
+                txt = outputs.get(f)
+                if txt and os.path.isfile(txt):
                     content = read_text(txt)
                     parts.append("==== %s ====" % os.path.basename(f) + chr(10) + content.strip())
             if not parts:
