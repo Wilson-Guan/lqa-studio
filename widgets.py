@@ -391,7 +391,7 @@ class Card(tk.Canvas):
         self.inner.bind("<Configure>", self._sync_inner)
         self.bind("<Configure>", self._sync_outer)
         if title:
-            head = tk.Frame(self.inner, bg=T.surface)
+            head = self.header = tk.Frame(self.inner, bg=T.surface)
             head.pack(fill="x")
             tk.Label(head, text=title, bg=T.surface, fg=T.text,
                      font=(T.f_ui, T.fs_heading, "bold"), padx=0, pady=0).pack(side="left")
