@@ -2393,6 +2393,76 @@ def test_batch_resume_keeps_pending_when_thread_cannot_start(batch_resume_studio
     shown.assert_called_once_with(app.t("msg_transcribe_fail") % "thread unavailable", "err")
 
 
+@pytest.mark.parametrize("edition", ("pro", "lite"))
+@pytest.mark.parametrize("stop_when", ("before-first", "between-files"))
+def test_batch_stop_does_not_start_next_item(
+        batch_resume_studio, tmp_path, monkeypatch, edition, stop_when):
+    from pathlib import Path
+
+    import lqa_studio as studio_module
+
+    studio = batch_resume_studio
+    if edition == "lite":
+        studio.st["mode"] = edition
+        studio._rebuild_ui()
+    assert studio.is_lite == (edition == "lite")
+    first, ready, last = (tmp_path / name for name in ("first.wav", "ready.wav", "last.wav"))
+    files = [str(media) for media in (first, ready, last)]
+    for media in (first, ready, last):
+        media.write_bytes(b"synthetic media")
+    existing_text = ready.with_suffix(".txt")
+    existing_text.write_bytes(b"existing result")
+    calls = []
+
+    def transcribe(path, _sink, *, quiet):
+        assert quiet
+        calls.append(path)
+        if studio._trans_cancel.is_set():
+            return None
+        output = Path(path).with_suffix(".txt")
+        output.write_text("synthetic transcript", encoding="utf-8")
+        if path == str(first) and stop_when == "between-files":
+            studio.stop_transcribe()
+        return str(output)
+
+    def drain_events():
+        events = []
+        while not studio.q.empty():
+            event = studio.q.get_nowait()
+            events.append(event)
+            if event[0] == "batch_pending":
+                studio._handle(event)
+        return events
+
+    monkeypatch.setattr(studio, "_transcribe", transcribe)
+    monkeypatch.setattr(studio, "_open_any", Mock())
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    assert studio._claim_transcribe()
+    if stop_when == "before-first":
+        studio.stop_transcribe()
+    studio._batch_transcribe_worker(files)
+    events = drain_events()
+    finished = [str(first)] if stop_when == "between-files" else []
+    pending = [str(last)] if finished else [str(first), str(last)]
+    assert calls == finished
+    assert [message for key, message in events if key == "toast"] == [
+        (studio_module.t("msg_batch_cancelled") % (len(finished), len(files)), "warn")]
+    assert not any(ready.name in str(event) for event in events if event[0] == "log_t")
+    assert studio._batch_pending == pending and studio.btn_resume._state == "normal"
+    assert not studio._trans_busy and studio._trans_cancel.is_set()
+
+    calls.clear()
+    with monkeypatch.context() as threads:
+        threads.setattr(studio_module.threading, "Thread", lambda target, args, daemon:
+                        Mock(start=lambda: target(*args)))
+        studio._resume_batch()
+    drain_events()
+    assert calls == pending
+    assert not studio._trans_busy and not studio._trans_cancel.is_set()
+    assert studio._batch_pending == [] and studio.btn_resume._state == "disabled"
+    assert existing_text.read_bytes() == b"existing result"
+
+
 def test_history_filter_rejects_bad_dates_and_export_follows_filter(studio_app, monkeypatch, tmp_path):
     """历史页筛选要可信：坏日期不能静默忽略，导出要跟随当前筛选。"""
     import csv

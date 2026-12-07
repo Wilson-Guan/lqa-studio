@@ -6144,6 +6144,9 @@ class Studio:
                 reusable = {media: path for media, path in sidecars.items()
                             if counts[keys[media]] == 1 and os.path.isfile(path)}
             for i, media in enumerate(files, 1):
+                if self._trans_cancel.is_set():
+                    cancelled = True
+                    break
                 txt = reusable.get(media)
                 name = os.path.basename(media)
                 if txt and os.path.isfile(txt):
