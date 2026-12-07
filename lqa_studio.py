@@ -38,7 +38,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
                    crash_log_summary, rotate_log, append_failure_log, read_failure_log,
-                   sibling_with_suffix, text_out_path, to_srt, make_icon, check_update,
+                   sibling_with_suffix, text_out_target, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, self_check_items,
@@ -6097,19 +6097,29 @@ class Studio:
             body = "\n".join(lines) or "(没识别出语音)"
             out_dir = self.st.get("txt_out_dir", "")
             default_name = os.path.splitext(os.path.basename(path))[0] + ".txt"
-            out_txt = text_out_path(path, out_dir, body)
-            saved_name = os.path.basename(out_txt)
+            out_txt, reuse_existing = text_out_target(path, out_dir, body)
             try:
-                with _staged_export(out_txt, prefix=".lqa-text-", replace_existing=True) as stream:
-                    stream.write(body + "\n")
+                for attempt in range(3):
+                    if reuse_existing:
+                        break
+                    try:
+                        with _staged_export(out_txt, prefix=".lqa-text-") as stream:
+                            stream.write(body + "\n")
+                    except FileExistsError:
+                        if attempt == 2:
+                            raise
+                        out_txt, reuse_existing = text_out_target(path, out_dir, body)
+                    else:
+                        break
             except Exception as error:
                 saved = False
-                message = t("msg_txt_save_fail") % (saved_name, error)
+                message = t("msg_txt_save_fail") % (os.path.basename(out_txt), error)
                 self.q.put((sink, message))
                 if not quiet:
                     self.q.put(("toast", (message, "err")))
             else:
                 saved = True
+                saved_name = os.path.basename(out_txt)
                 if saved_name != default_name:
                     self.q.put((sink, tr("同名结果已存在，另存为 %s") % saved_name))
                 self.q.put((sink, t("msg_saved_txt") % saved_name))

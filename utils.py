@@ -27,7 +27,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.345"
+APP_VER = "1.8.346"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -705,29 +705,28 @@ def unique_path(path):
     return "%s-%d%s" % (base, int(time.time() * 1000), ext)
 
 
-def text_out_path(media_path, out_dir, text=""):
-    """转写/OCR 结果该写到哪，避免同名文件互相覆盖。
-
-    转写输出目录是个共享文件夹，只按 basename 落盘：`a/audio_1.wav` 和
-    `b/audio_1.wav` 都会写 `audio_1.txt`，后一个把前一个悄悄盖掉。
-    已存在的结果只有确认内容一致才复用；内容不同或旧文件无法读取时，
-    另存为 `audio_1-1.txt` 等未占用的路径。
-    """
+def text_out_target(media_path, out_dir, text=""):
+    """返回目标路径以及是否可直接复用已有正文。新路径仍需以不覆盖方式发布。"""
     base = os.path.splitext(os.path.basename(media_path))[0]
     if out_dir and os.path.isdir(out_dir):
         target = os.path.join(out_dir, base + ".txt")
     else:
         target = os.path.splitext(media_path)[0] + ".txt"
     if not text or not os.path.exists(target):
-        return target
+        return target, False
     try:
         with io.open(target, encoding="utf-8", errors="replace") as fh:
             old = fh.read()
     except OSError:
-        return unique_path(target)
+        return unique_path(target), False
     if old.strip() == text.strip():
-        return target
-    return unique_path(target)
+        return target, True
+    return unique_path(target), False
+
+
+def text_out_path(media_path, out_dir, text=""):
+    """只查询结果路径；传入正文时避开内容不同或读不到的已有结果。"""
+    return text_out_target(media_path, out_dir, text)[0]
 
 
 def clean_path(text):

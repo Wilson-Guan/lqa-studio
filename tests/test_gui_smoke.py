@@ -3138,17 +3138,17 @@ def test_batch_summary_and_resume_use_actual_output_paths(
 
     monkeypatch.setattr(studio_module, "decode_16k", decode)
     monkeypatch.setattr(studio, "_get_model", lambda _: SimpleNamespace(transcribe=recognize))
-    replace = studio_module.os.replace
+    publish_original = studio_module.publish_new_file
     retry_output = output / "retry.txt"
 
     def publish(source, target):
         if save_failure and target == str(retry_output):
             raise PermissionError("injected transcript publish failure")
-        return replace(source, target)
+        return publish_original(source, target)
 
     files = [str(media) for media in (first, existing, second, retry)]
     with monkeypatch.context() as fault:
-        fault.setattr(studio_module.os, "replace", publish)
+        fault.setattr(studio_module, "publish_new_file", publish)
         studio._batch_transcribe_worker(files)
 
     assert calls == [str(first), str(second), str(retry)]
@@ -5306,7 +5306,8 @@ def test_transcribe_write_failure_preserves_previous_result(
     output.mkdir()
     studio.st["txt_out_dir"] = str(output)
     target = output / "synthetic.txt"
-    previous = b"[  0.00-  1.00] synthetic\n"
+    previous = b"previous transcript\n"
+    attempted = output / "synthetic-1.txt" if has_previous else target
     if has_previous:
         target.write_bytes(previous)
     model = Mock()
@@ -5331,7 +5332,7 @@ def test_transcribe_write_failure_preserves_previous_result(
 
     def open_direct(path, mode, **kwargs):
         stream = open(path, mode, **kwargs)
-        return fail_write(stream) if path == str(target) and mode == "w" else stream
+        return fail_write(stream) if path == str(attempted) and mode == "w" else stream
 
     def open_staged(**kwargs):
         stream = make_temp(**kwargs)
@@ -5352,13 +5353,13 @@ def test_transcribe_write_failure_preserves_previous_result(
     assert "[  0.00-  1.00] synthetic" in studio.txt_t.get("1.0", "end")
     assert studio.txt_t.cget("state") == "normal"
     assert len(shown) == 1 and shown[0][1] == "err", shown
-    assert target.name in shown[0][0]
+    assert attempted.name in shown[0][0]
     root.update()
 
 
 @pytest.mark.parametrize(("prior_text", "expected_name"), [
     pytest.param(None, "sample.txt", id="new"),
-    pytest.param("[  0.00-  1.00] sample\n", "sample.txt", id="same-text"),
+    pytest.param("[  0.00-  1.00] sample\n\n", "sample.txt", id="same-text"),
     pytest.param("unrelated transcript\n", "sample-1.txt", id="collision"),
 ])
 def test_transcribe_reports_actual_rename_in_shared_output(
@@ -5374,7 +5375,7 @@ def test_transcribe_reports_actual_rename_in_shared_output(
     studio.st["txt_out_dir"] = str(output)
     default_target = output / "sample.txt"
     if prior_text is not None:
-        default_target.write_text(prior_text, encoding="utf-8")
+        default_target.write_bytes(prior_text.encode("utf-8"))
 
     model = Mock()
     model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="sample")], None)
@@ -5392,9 +5393,72 @@ def test_transcribe_reports_actual_rename_in_shared_output(
     assert (collision_notice in log) == (expected != default_target)
     assert (studio_module.t("msg_saved_txt") % expected_name) in log
     assert saved == studio._txt_edit_target == str(expected)
-    assert expected.read_text(encoding="utf-8") == "[  0.00-  1.00] sample\n"
-    if expected != default_target:
-        assert default_target.read_text(encoding="utf-8") == prior_text
+    assert expected.read_text(encoding="utf-8").strip() == "[  0.00-  1.00] sample"
+    if prior_text is not None:
+        assert default_target.read_bytes() == prior_text.encode("utf-8")
+
+
+@pytest.mark.parametrize(("previous", "late_names", "expected_name"), [
+    pytest.param(None, ("take.txt",), "take-1.txt", id="base-name"),
+    pytest.param(b"previous transcript\n", ("take-1.txt",), "take-2.txt", id="numbered-name"),
+    pytest.param(None, ("take.txt", "take-1.txt", "take-2.txt"), None, id="retry-limit"),
+])
+def test_transcribe_does_not_replace_a_late_output(
+        studio_app, tmp_path, monkeypatch, previous, late_names, expected_name):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _ = studio_app
+    media = tmp_path / "take.wav"
+    target = media.with_suffix(".txt")
+    if previous is not None:
+        target.write_bytes(previous)
+
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="new text")], None)
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    update_history = Mock()
+    monkeypatch.setattr(studio, "_hist_update_text", update_history)
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    make_temp = studio_module.tempfile.NamedTemporaryFile
+    late_paths = iter(tmp_path / name for name in late_names)
+    incoming = {}
+
+    def occupy_after_selection(**kwargs):
+        stream = make_temp(**kwargs)
+        if kwargs.get("prefix") == ".lqa-text-":
+            late_path = next(late_paths, None)
+            if late_path is not None:
+                content = ("written by another task: " + late_path.name).encode("utf-8")
+                with late_path.open("xb") as other_output:
+                    other_output.write(content)
+                incoming[late_path] = content
+        return stream
+
+    with monkeypatch.context() as fault:
+        fault.setattr(studio_module.tempfile, "NamedTemporaryFile", occupy_after_selection)
+        saved = studio._transcribe(str(media), "log_t", bind_edit_target=True)
+    studio._pump()
+
+    assert all(late_path.read_bytes() == content for late_path, content in incoming.items())
+    assert {late_path.name for late_path in incoming} == set(late_names)
+    if previous is not None:
+        assert target.read_bytes() == previous
+    assert not list(tmp_path.glob(".lqa-text-*"))
+    if expected_name is None:
+        assert saved is False
+        assert studio._txt_edit_target is None
+        assert {path.name for path in tmp_path.glob("*.txt")} == set(late_names)
+        update_history.assert_not_called()
+        assert shown.call_args.args[1] == "err"
+    else:
+        expected = tmp_path / expected_name
+        assert saved == studio._last_txt == studio._txt_edit_target == str(expected)
+        assert expected.read_text(encoding="utf-8") == "[  0.00-  1.00] new text\n"
+        update_history.assert_called_once()
 
 
 @pytest.mark.parametrize("shared_output", [False, True])
@@ -5459,15 +5523,15 @@ def test_batch_transcribe_retries_after_publish_failure(studio_app, tmp_path, mo
     monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs: None)
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
-    replace = studio_module.os.replace
+    publish = studio_module.publish_new_file
 
     def blocked(source, destination):
         if destination == str(retry_output):
             raise PermissionError(13, "injected transcript publish failure", source, None, destination)
-        return replace(source, destination)
+        return publish(source, destination)
 
     with monkeypatch.context() as fault:
-        fault.setattr(studio_module.os, "replace", blocked)
+        fault.setattr(studio_module, "publish_new_file", blocked)
         studio._batch_transcribe_worker([str(retry_media), str(good_media)])
         studio._pump()
 
@@ -6055,15 +6119,15 @@ def test_transcript_autosave_uses_only_the_result_file(studio_app, tmp_path, mon
     model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="synthetic")], None)
     monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
     monkeypatch.setattr(studio, "_get_model", lambda _: model)
-    replace = studio_module.os.replace
+    publish_original = studio_module.publish_new_file
     succeeded = scenario == "saved-elsewhere"
 
     def publish(source, destination):
         if destination == str(published) and not succeeded:
             raise PermissionError("injected transcript publish failure")
-        return replace(source, destination)
+        return publish_original(source, destination)
 
-    monkeypatch.setattr(studio_module.os, "replace", publish)
+    monkeypatch.setattr(studio_module, "publish_new_file", publish)
     studio._transcribe_job(str(media))
     studio._pump()
     assert studio.txt_t.cget("state") == "normal"
