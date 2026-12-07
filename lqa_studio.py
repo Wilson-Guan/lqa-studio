@@ -840,9 +840,13 @@ class Studio:
                 0, 0, text=empty_hint, fill=T.dim, font=(T.f_ui, T.fs_caption),
                 justify="center", tags=("shot_empty", "shot_empty_hint"))
         self.shot_prev.bind("<Configure>", self._layout_shot_empty_state, add="+")
+        self.shot_prev.bind("<Configure>", self._queue_gallery_stage_fit, add="+")
+        self.shot_prev.bind("<Map>", self._queue_gallery_stage_fit, add="+")
+        self.shot_prev.bind("<Destroy>", self._cancel_gallery_stage_fit, add="+")
         self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
+        self.shot_prev.bind("<ButtonRelease-1>", self._queue_gallery_stage_fit, add="+")
         self.shot_prev.bind("<Double-Button-1>", self._zoom_shot)
         self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
 
@@ -5076,37 +5080,89 @@ class Studio:
             tile.itemconfigure("selected", state="normal" if candidate == path else "hidden")
         self._gal_origin = (0, 0)
         try:
-            from PIL import Image, ImageTk
-            im = Image.open(path)
-            orig_w, orig_h = im.size
-            note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
-            name = os.path.basename(path)
-            label = ("%s%s" % (shorten(name, 30), note) if self.is_lite else
-                     "%s · %dx%d%s" % (shorten(name, 26), orig_w, orig_h, note))
-            self.lb_shot.configure(text=label)
-            z = getattr(self, "_gal_zoom", 1.0)
-            # 缩略图行和底部文件名都可能改变预览区高度，等布局后再按画布大小适配。
-            # 在别的页面用热键截图时画布可能还没布局，先用工作区尺寸估算。
-            cv = self.shot_prev
-            cv.update_idletasks()
-            visible = cv.winfo_viewable() and cv.winfo_width() > 1 and cv.winfo_height() > 1
-            if visible:
-                w, h = cv.winfo_width(), cv.winfo_height()
-            else:
-                w = max(320, self.host.winfo_width() - 80)
-                h = max(180, self.host.winfo_height() - 320)
-            im.thumbnail((max(1, int(w * z)), max(1, int(h * z))))
-            if visible:
-                self._gal_origin = (max(0, (w - im.width) // 2), max(0, (h - im.height) // 2))
-            self._gal_big = ImageTk.PhotoImage(im)
-            self._gal_scale = (im.size[0] / max(1, orig_w), im.size[1] / max(1, orig_h))
-            self._gal_orig = (orig_w, orig_h)
-            self.shot_prev.delete("all")
-            self.shot_prev.create_image(*self._gal_origin, anchor="nw", image=self._gal_big)
+            from PIL import Image
+            with Image.open(path) as im:
+                orig_w, orig_h = im.size
+                note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
+                name = os.path.basename(path)
+                label = ("%s%s" % (shorten(name, 30), note) if self.is_lite else
+                         "%s · %dx%d%s" % (shorten(name, 26), orig_w, orig_h, note))
+                self.lb_shot.configure(text=label)
+                z = getattr(self, "_gal_zoom", 1.0)
+                # 缩略图行和底部文件名都可能改变预览区高度，等布局后再按画布大小适配。
+                # 在别的页面用热键截图时画布可能还没布局，先用工作区尺寸估算。
+                cv = self.shot_prev
+                cv.update_idletasks()
+                visible = cv.winfo_viewable() and cv.winfo_width() > 1 and cv.winfo_height() > 1
+                if visible:
+                    w, h = cv.winfo_width(), cv.winfo_height()
+                else:
+                    w = max(320, self.host.winfo_width() - 80)
+                    h = max(180, self.host.winfo_height() - 320)
+                self._paint_gallery_stage(im, (w, h), z, visible)
+                cv._gallery_image_path = path
         except Exception as e:
             self.shot_prev.delete("all")
             self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
             self.lb_shot.configure(text=shorten(os.path.basename(path), 26))
+
+    def _paint_gallery_stage(self, im, area, zoom, center, *, refit=False):
+        from PIL import ImageTk
+
+        w, h = area
+        orig_w, orig_h = im.size
+        im.thumbnail((max(1, int(w * zoom)), max(1, int(h * zoom))))
+        origin = (max(0, (w - im.width) // 2), max(0, (h - im.height) // 2)) if center else (0, 0)
+        cv = self.shot_prev
+        photo = ImageTk.PhotoImage(im, master=cv)
+        if refit:
+            cv.itemconfigure("gallery_image", image=photo)
+            cv.coords("gallery_image", *origin)
+        else:
+            cv.delete("all")
+            cv.create_image(*origin, anchor="nw", image=photo, tags="gallery_image")
+        self._gal_big = photo
+        self._gal_origin = origin
+        self._gal_scale = (im.width / max(1, orig_w), im.height / max(1, orig_h))
+        self._gal_orig = (orig_w, orig_h)
+        cv._gallery_image_area = area if center else None
+
+    def _queue_gallery_stage_fit(self, event):
+        cv = event.widget
+        if getattr(self, "_gal_zoom", 1.0) != 1.0 or not cv.find_withtag("gallery_image"):
+            return
+        self._cancel_gallery_stage_fit(event)
+        area = cv.winfo_width(), cv.winfo_height()
+        if min(area) > 1 and area != getattr(cv, "_gallery_image_area", None):
+            # Wait for resize events to settle before decoding the selected image again.
+            cv._gallery_fit_job = cv.after(75, self._fit_gallery_stage, cv)
+
+    def _cancel_gallery_stage_fit(self, event):
+        cv = event.widget
+        job = getattr(cv, "_gallery_fit_job", None)
+        if job is not None:
+            cv.after_cancel(job)
+            cv._gallery_fit_job = None
+
+    def _fit_gallery_stage(self, cv):
+        cv._gallery_fit_job = None
+        # Leave manual zoom and an annotation already being dragged in place.
+        if (cv is not self.shot_prev or not cv.winfo_viewable()
+                or getattr(self, "_gal_zoom", 1.0) != 1.0 or hasattr(self, "_ann_start")
+                or not cv.find_withtag("gallery_image")):
+            return
+        area = cv.winfo_width(), cv.winfo_height()
+        if min(area) <= 1 or area == getattr(cv, "_gallery_image_area", None):
+            return
+        from PIL import Image
+
+        try:
+            # The current capture can change before its preview is painted.
+            with Image.open(cv._gallery_image_path) as im:
+                self._paint_gallery_stage(im, area, 1.0, True, refit=True)
+        except OSError:
+            # Keep the last painted image if the file is no longer readable.
+            pass
 
     def _push_to_feishu(self):
         row = self.var_feishu_row.get().strip()
