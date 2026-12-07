@@ -4032,7 +4032,7 @@ def test_save_st_maps_localized_labels_back(studio_app, monkeypatch):
 
 
 def test_lang_search_load_more_pages(studio_app, tmp_path, monkeypatch):
-    """语言包搜索超过 200 条时可「加载更多」，不是永远只给一页。"""
+    """下一页从新行开始，且「复制 idx」不遗漏分页处的编号。"""
     import sqlite3
     import lqa_studio as L
 
@@ -4040,13 +4040,15 @@ def test_lang_search_load_more_pages(studio_app, tmp_path, monkeypatch):
     db = tmp_path / "lp.db"
     con = sqlite3.connect(db)
     con.execute("create table lp (idx text, key text, zh text, en text)")
+    expected_ids = [str(idx) for idx in range(610001, 610206)]
     con.executemany("insert into lp values (?,?,?,?)",
-                    [("%04d" % i, "k%d" % i, "中文%d" % i, "magic item %d" % i)
-                     for i in range(250)])
+                    [(idx, f"k{idx}", f"中文{idx}", f"magic item {idx}.") for idx in expected_ids])
     con.commit()
     con.close()
 
     monkeypatch.setattr(L, "save_settings", lambda s: True)
+    copy = Mock(return_value=True)
+    monkeypatch.setattr(L, "copy_text", copy)
     studio.st["langpack_db"] = str(db)
     studio.var_lang.set("magic")
     studio._do_lang_search()
@@ -4054,14 +4056,25 @@ def test_lang_search_load_more_pages(studio_app, tmp_path, monkeypatch):
 
     assert len(studio._lang_rows) == 200
     assert studio.btn_lang_more.winfo_manager() == "pack", "还有下一页要露出「加载更多」"
-    text = studio.txt_lang.get("1.0", "end")
+    text = studio.txt_lang.get("1.0", "end-1c")
     assert text.count("】 item") == 200, "首屏应是 200 行"
+    assert [line.split(" | ", 1)[0] for line in text.splitlines()] == expected_ids[:200]
+    studio._copy_lang_idx()
+    copy.assert_called_once_with(",".join(expected_ids[:200]))
+    copy.reset_mock()
 
-    studio._load_more_lang()
+    studio.btn_lang_more._cmd()
     root.update()
-    assert len(studio._lang_rows) == 250
-    assert studio.txt_lang.get("1.0", "end").count("】 item") == 250
+    assert [row[0] for row in studio._lang_rows] == expected_ids
+    text = studio.txt_lang.get("1.0", "end-1c")
+    assert text.count("】 item") == 205
     assert studio.btn_lang_more.winfo_manager() == "", "到底后按钮应收起"
+    studio._copy_lang_idx()
+    assert copy.call_count == 1
+    visible_ids = [line.split(" | ", 1)[0] for line in text.splitlines()]
+    copied_ids = copy.call_args.args[0].split(",")
+    assert (len(visible_ids), len(copied_ids)) == (205, 205)
+    assert visible_ids == copied_ids == expected_ids
 
 
 def test_video_audio_switch_synced_and_saved(studio_app, monkeypatch):

@@ -2144,7 +2144,7 @@ class Studio:
         words = getattr(self, "_lang_words", [])
         spans = []
         for idx, key, zh, en in rows:
-            if spans:
+            if spans or self.txt_lang.compare("end-1c", ">", "1.0"):
                 spans.extend(("\n", ()))
             spans.extend(("%s | %s | " % (idx, mark_matches(key, words)), ("result_meta",),
                           mark_matches(zh or "", words), (),
