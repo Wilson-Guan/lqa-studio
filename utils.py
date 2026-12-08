@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.381"
+APP_VER = "1.8.382"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -37,6 +37,7 @@ SR = 48000
 SR16 = 16000          # decode_16k 的采样率；别拿 SR 换算 16k 音频的时间
 DECODE_TIMEOUT = 600  # 单个文件解码超时（秒）：损坏/超大文件不能无限挂着
 TK_SCALING_BASE = 1.2  # 本工具在 96 DPI 下的字体基准
+OCR_DEFAULT_LANG = "eng+chi_sim"
 
 
 def _load_secrets():
@@ -79,6 +80,7 @@ def default_settings():
         # 下面这些原来没声明，sanitize 只按 defaults 建表，于是保存了也会在
         # 下次启动时被丢掉（自动 OCR、监听目录、语料前缀、LLM 判读…都中招）
         "auto_ocr": False,
+        "ocr_lang": OCR_DEFAULT_LANG,
         "shot_copy_after": True,
         "shot_format": "png",
         "shot_watermark": True,

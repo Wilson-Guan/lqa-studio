@@ -81,6 +81,7 @@ def test_watch_ocr_does_not_index_output_from_failed_process(
     original = source.read_bytes()
     path = str(source)
     studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st = {}
     studio.q = queue.Queue()
     engine = Mock(return_value=SimpleNamespace(returncode=2, stdout="incomplete OCR", stderr=stderr))
     failure_log = Mock()
@@ -111,6 +112,40 @@ def test_watch_ocr_does_not_index_output_from_failed_process(
     row, = history.search("合成 OCR 正文", kind="shot")
     assert row[1] == path and row[4] == "合成 OCR 正文"
     assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize(("saved", "expected"), [
+    pytest.param({}, "eng+chi_sim", id="legacy-default"),
+    pytest.param({"ocr_lang": "eng"}, "eng", id="english-only"),
+    pytest.param({"ocr_lang": "chi_sim"}, "chi_sim", id="chinese-only"),
+    pytest.param({"ocr_lang": "jpn"}, "jpn", id="japanese"),
+    pytest.param({"ocr_lang": "kor"}, "kor", id="korean"),
+    pytest.param({"ocr_lang": "jpn+eng"}, "jpn+eng", id="custom-combination"),
+    pytest.param({"ocr_lang": None}, "eng+chi_sim", id="invalid"),
+])
+def test_watch_ocr_uses_saved_language(tmp_path, monkeypatch, saved, expected):
+    from PIL import Image
+
+    import lqa_studio as studio_module
+    import utils
+
+    source = tmp_path / "watched.png"
+    Image.new("RGB", (24, 16), "white").save(source)
+    path = str(source)
+    assert utils.save_settings(saved)
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st = utils.load_settings()
+    studio.q = queue.Queue()
+    engine = Mock(return_value=SimpleNamespace(returncode=0, stdout="合成 OCR 正文"))
+    monkeypatch.setattr(studio_module, "run_hidden", engine)
+
+    studio._watch_ocr(path)
+
+    engine.assert_called_once_with(
+        ["tesseract", path, "stdout", "-l", expected],
+        capture_output=True, text=True, encoding="utf-8", timeout=180)
+    row, = studio_module.history.search("合成 OCR 正文", kind="shot")
+    assert row[1] == path and row[4] == "合成 OCR 正文"
 
 
 @pytest.mark.parametrize("existing_at_start", [False, True])

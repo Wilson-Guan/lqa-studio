@@ -29,7 +29,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 
 import utils as utils_mod
-from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16,
+from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16, OCR_DEFAULT_LANG,
                    TK_SCALING_BASE, ui_scale_factor, clamp_scale_to_screen, read_text,
                    parse_resolution, redact_secrets, mark_matches,
                    default_settings, load_settings, save_settings,
@@ -1095,9 +1095,9 @@ class Studio:
             ocr = tk.Frame(panel, bg=T.surface)
             ocr.pack(fill="x", pady=(gap, gap))
             label(ocr, "shot_ocr_language", size=T.fs_caption).pack(side="left")
-            self.cb_ocr_lang = ttk.Combobox(ocr, values=["eng+chi_sim", "eng", "chi_sim", "jpn", "kor"],
+            self.cb_ocr_lang = ttk.Combobox(ocr, values=[OCR_DEFAULT_LANG, "eng", "chi_sim", "jpn", "kor"],
                                             state="readonly", width=11)
-            self.cb_ocr_lang.set(self.st.get("ocr_lang", "eng+chi_sim"))
+            self.cb_ocr_lang.set(self.st.get("ocr_lang", OCR_DEFAULT_LANG))
             self.cb_ocr_lang.pack(side="right")
             self.cb_ocr_lang.bind("<<ComboboxSelected>>",
                                   lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
@@ -6064,14 +6064,14 @@ class Studio:
         # 抛 "main thread is not in main loop"，之前 OCR 因此一直直接失败。
         cb = getattr(self, "cb_ocr_lang", None)
         try:
-            langs = cb.get() if cb is not None else "eng+chi_sim"
+            langs = cb.get() if cb is not None else OCR_DEFAULT_LANG
         except Exception:
-            langs = "eng+chi_sim"
+            langs = OCR_DEFAULT_LANG
         self.status(t("msg_ocr_running"))
         threading.Thread(target=self._ocr_worker, args=(path, langs),
                          kwargs={"match_after": match_after}, daemon=True).start()
 
-    def _ocr_worker(self, path, langs="eng+chi_sim", *, match_after=False):
+    def _ocr_worker(self, path, langs=OCR_DEFAULT_LANG, *, match_after=False):
         def notify(message, level="err"):
             self.q.put(("ocr_notice", (path, (message, level))))
 
@@ -7653,8 +7653,9 @@ class Studio:
         if not self._ocr_claim(path):
             return
         try:
+            langs = self.st.get("ocr_lang", OCR_DEFAULT_LANG)
             with self._ocr_guard():
-                result = run_hidden(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+                result = run_hidden(["tesseract", path, "stdout", "-l", langs],
                                     capture_output=True, text=True, encoding="utf-8",
                                     timeout=180)
             if result.returncode != 0:

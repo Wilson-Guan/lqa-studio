@@ -5674,6 +5674,50 @@ def test_watch_started_offline_recovers_without_replaying_old_files(
     assert watcher.is_set()
 
 
+def test_watch_ocr_uses_language_changed_while_running(studio_app, monkeypatch, tmp_path):
+    import queue
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    folder = tmp_path / "watched"
+    folder.mkdir()
+    calls = queue.Queue()
+    reports = queue.Queue()
+    watch_directory = studio_module.watch_directory
+    monkeypatch.setattr(studio_module, "watch_directory", lambda path, handler: watch_directory(
+        path, handler, interval=0.03, settle=0))
+
+    def run(command, **kwargs):
+        calls.put(command)
+        return SimpleNamespace(returncode=0, stdout="synthetic OCR")
+
+    monkeypatch.setattr(studio_module, "run_hidden", run)
+    monkeypatch.setattr(studio, "_hist_add", lambda *args: reports.put(args))
+    root.deiconify()
+    studio.select("shot")
+    root.update()
+    studio.st.update(watch_enabled=True, watch_dir=str(folder))
+    studio._apply_watch_setting()
+    watcher = studio._watch_stop
+    try:
+        for language in ("jpn", "eng"):
+            studio.cb_ocr_lang.set(language)
+            studio.cb_ocr_lang.event_generate("<<ComboboxSelected>>")
+            assert studio.st["ocr_lang"] == language
+            path = folder / f"{language}.png"
+            Image.new("RGB", (24, 16), "white").save(path)
+            assert calls.get(timeout=5) == ["tesseract", str(path), "stdout", "-l", language]
+            assert reports.get(timeout=5) == ("shot", str(path), "synthetic OCR")
+            assert studio._watch_stop is watcher and not watcher.is_set()
+    finally:
+        studio.st["watch_enabled"] = False
+        studio._apply_watch_setting()
+
+
 def test_custom_resolution_validated(studio_app, monkeypatch):
     """自定义分辨率：奇数取偶、超范围/乱写给提示并回退原设置。"""
     import tkinter.simpledialog as sd
