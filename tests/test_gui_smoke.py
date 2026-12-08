@@ -6305,6 +6305,69 @@ def test_export_settings_strips_all_secrets(studio_app, tmp_path, monkeypatch):
     root.update()
 
 
+@pytest.mark.parametrize("scenario", ["new-write", "replace-write", "replace-publish", "replace-ok"])
+def test_export_settings_only_publishes_complete_backup(studio_app, monkeypatch, tmp_path, scenario):
+    import json
+    from pathlib import Path
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    target = tmp_path / "settings-backup.json"
+    previous = b'{ "lang": "en" }\r\n'
+    if scenario != "new-write":
+        target.write_bytes(previous)
+    studio.st.update(feishu_token="synthetic-token", feishu_sheet="synthetic-sheet",
+                     llm_api_key="synthetic-api-key", hf_token="synthetic-hf-key",
+                     shot_module="测试 · 확인")
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", Mock(return_value=str(target)))
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    replace = studio_module.os.replace
+    published = []
+    keys_to_remove = ("feishu_token", "feishu_sheet", "llm_api_key", "hf_token")
+
+    def write_partial(settings, stream, **kwargs):
+        stream.write('{"shot_module":')
+        raise OSError("synthetic write interruption")
+
+    def publish(source, destination):
+        if destination == str(target):
+            staged = Path(source)
+            assert staged.parent == target.parent and staged != target
+            data = json.loads(staged.read_text(encoding="utf-8"))
+            assert data["shot_module"] == "测试 · 확인"
+            assert all(key not in data for key in keys_to_remove)
+            assert target.read_bytes() == previous
+            published.append(destination)
+            if scenario == "replace-publish":
+                raise PermissionError("synthetic locked destination")
+        return replace(source, destination)
+
+    with monkeypatch.context() as injection:
+        if scenario.endswith("-write"):
+            injection.setattr(studio_module.json, "dump", write_partial)
+        else:
+            injection.setattr(studio_module.os, "replace", publish)
+        studio.export_settings()
+
+    if scenario == "replace-ok":
+        assert published == [str(target)]
+        data = json.loads(target.read_text(encoding="utf-8"))
+        assert data["shot_module"] == "测试 · 확인"
+        assert all(key not in data for key in keys_to_remove)
+        shown.assert_called_once_with(studio_module.t("msg_cfg_exported"), "ok")
+    else:
+        message, kind = shown.call_args.args
+        assert shown.call_count == 1 and kind == "err"
+        assert "synthetic" in message
+        if scenario == "new-write":
+            assert not target.exists()
+        else:
+            assert target.read_bytes() == previous
+    assert not list(tmp_path.glob(".lqa-settings-*"))
+
+
 def test_gallery_loads_only_when_shot_page_shown(monkeypatch, make_tk_root):
     """启动落在录音页时不解码画廊缩略图；切到截图页才加载（启动更快）。"""
     import lqa_studio as L

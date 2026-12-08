@@ -7847,7 +7847,7 @@ class Studio:
             # 传给同事就等于把密钥发出去了
             for k in SECRET_KEYS + ("feishu_sheet",):
                 data.pop(k, None)
-            with open(path, "w", encoding="utf-8") as fh:
+            with _staged_export(path, prefix=".lqa-settings-", replace_existing=True) as fh:
                 json.dump(data, fh, ensure_ascii=False, indent=2)
             self.toast.show(t("msg_cfg_exported"), "ok")
         except Exception as e:
