@@ -103,11 +103,145 @@ def test_download_release_rejects_truncated_zip(tmp_path, monkeypatch):
         return _Resp(b"0123456789", {"Content-Length": "1000"})
 
     monkeypatch.setattr(_url, "urlopen", fake_urlopen)
+    monkeypatch.setattr(utils, "_gh_token", lambda: "")
     dest = str(tmp_path / "u.zip")
     ok, res = utils.download_release("v9.9.9", dest, repo="someone/lqa")
     assert ok is False
-    assert "不完整" in res
+    assert res == ("incomplete", "10/1000 bytes")
     assert not os.path.exists(dest), "残缺的包不该留在盘上"
+
+
+@pytest.mark.parametrize("case,existing", [
+    ("interrupted", False), ("interrupted", True),
+    ("header-truncated", True), ("metadata-truncated", True), ("size-disagreement", True),
+    ("invalid-zip", True), ("empty-zip", True), ("missing-size-truncated", False),
+    ("locked", True), ("ok", True), ("ok-no-header", False), ("ok-no-sizes", False),
+])
+def test_download_release_publishes_only_complete_package(tmp_path, monkeypatch, case, existing):
+    import io
+    import json
+    import urllib.request
+    from pathlib import Path
+
+    source = Path(_make_zip(tmp_path)).read_bytes()
+    dest = tmp_path / "_update.zip"
+    previous = b"previous package" if existing else None
+    if previous is not None:
+        dest.write_bytes(previous)
+    incomplete = case in {"header-truncated", "metadata-truncated", "size-disagreement"}
+    payload = source[:-12] if incomplete else source
+    if case == "invalid-zip":
+        payload = b"x" * len(source)
+    elif case == "empty-zip":
+        empty = io.BytesIO()
+        with zipfile.ZipFile(empty, "w"):
+            pass
+        payload = empty.getvalue()
+    elif case == "missing-size-truncated":
+        payload = source[:-12]
+    reported_size = len(payload) if case in {"size-disagreement", "empty-zip"} else len(source)
+    no_sizes = case in {"missing-size-truncated", "ok-no-sizes"}
+    before_each_read = []
+    progress = []
+    attempts = []
+    real_replace = os.replace
+
+    class AssetStream(io.BytesIO):
+        headers = ({} if no_sizes or case in {"metadata-truncated", "ok-no-header"}
+                   else {"Content-Length": str(reported_size)})
+
+        def read(self, size=-1):
+            before_each_read.append(dest.read_bytes() if dest.exists() else None)
+            if case == "interrupted" and self.tell():
+                raise TimeoutError("synthetic stream interruption")
+            return super().read(min(size, 48))
+
+    def fetch(request, timeout):
+        if request.full_url.endswith("/releases/tags/v9.9.9"):
+            asset = {"name": "LQA-Studio.zip", "url": "https://example.invalid/asset"}
+            if not no_sizes:
+                asset["size"] = len(payload) if case == "empty-zip" else len(source)
+            return io.BytesIO(json.dumps({"assets": [asset]}).encode("utf-8"))
+        assert request.full_url == "https://example.invalid/asset"
+        return AssetStream(payload)
+
+    def replace(staged, destination):
+        if Path(destination) == dest:
+            staged = Path(staged)
+            assert staged.parent == dest.parent and staged != dest
+            assert staged.read_bytes() == source
+            assert (dest.read_bytes() if dest.exists() else None) == previous
+            attempts.append(staged)
+            if case == "locked":
+                raise PermissionError("synthetic locked destination")
+        return real_replace(staged, destination)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fetch)
+    monkeypatch.setattr(utils, "_gh_token", lambda: "")
+    monkeypatch.setattr(utils.os, "replace", replace)
+    ok, result = utils.download_release("v9.9.9", str(dest), repo="someone/lqa",
+                                        progress=lambda done, total: progress.append((done, total)))
+
+    if case.startswith("ok"):
+        assert (ok, result) == (True, str(dest))
+        assert dest.read_bytes() == source
+        assert progress == [] if no_sizes else progress[-1] == (len(source), len(source))
+        assert len(attempts) == 1
+    else:
+        assert not ok
+        code, detail = result
+        expected = "incomplete" if incomplete else (
+            "invalid_zip" if case in {"invalid-zip", "empty-zip", "missing-size-truncated"} else "failed")
+        assert code == expected and detail
+        assert (dest.read_bytes() if dest.exists() else None) == previous
+        assert len(attempts) == int(case == "locked")
+    assert before_each_read and set(before_each_read) == {previous}
+    assert {path.name for path in tmp_path.iterdir()} == (
+        {"upd.zip", dest.name} if dest.exists() else {"upd.zip"})
+
+
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+@pytest.mark.parametrize(("code", "reason"), [
+    ("no_asset", "msg_download_no_asset"),
+    ("incomplete", "msg_download_incomplete"),
+    ("invalid_zip", "msg_download_invalid_zip"),
+    ("failed", "msg_download_retry"),
+])
+def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatch, language, code, reason):
+    import queue
+    from unittest.mock import Mock
+
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st, studio.q = {}, queue.Queue()
+    studio.is_lite = False
+    detail = "" if code == "no_asset" else "synthetic diagnostic"
+    download = Mock(return_value=(False, (code, detail)))
+    apply, log = Mock(), Mock()
+    monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "check_update",
+                        lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
+    monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
+    monkeypatch.setattr(studio_module, "download_release", download)
+    monkeypatch.setattr(studio_module, "apply_update", apply)
+    monkeypatch.setattr(studio_module, "append_failure_log", log)
+    previous = i18n.get_lang()
+    try:
+        i18n.set_lang(language)
+        studio._update_worker_inner()
+        assert studio.q.get_nowait() == ("status", i18n.t("msg_downloading") % "v9.9.9")
+        assert studio.q.get_nowait() == ("toast", (i18n.t("msg_download_fail") % i18n.t(reason), "err"))
+        assert studio.q.get_nowait() == ("status", i18n.t("msg_ready"))
+        assert studio.q.empty()
+    finally:
+        i18n.set_lang(previous)
+    apply.assert_not_called()
+    if detail:
+        log.assert_called_once_with(str(tmp_path / "logs"), "update", detail)
+    else:
+        log.assert_not_called()
 
 
 def test_clean_update_leftovers_removes_zip_and_old_tmp(tmp_path):

@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.391"
+APP_VER = "1.8.392"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -385,11 +385,14 @@ def pick_release_asset(assets, lite=False):
 
 
 def download_release(tag, dest, repo=None, progress=None, lite=False):
-    """下载 release 的 zip 资产到 dest。progress(已下载字节, 总字节) 可选。返回 (True, dest) 或 (False, 错误)。"""
+    """校验下载后再替换 dest。失败时返回 (False, (原因代码, 诊断细节))。"""
     import json as _json
     import urllib.request
+    from zipfile import BadZipFile, ZipFile
+
     repo = (repo or DEFAULT_UPDATE_REPO or "").strip().strip("/")
     token = _gh_token()
+    staged = None
     try:
         api = "https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag)
         h1 = {"User-Agent": "LQA-Studio"}
@@ -401,15 +404,22 @@ def download_release(tag, dest, repo=None, progress=None, lite=False):
         asset = pick_release_asset(data.get("assets", []), lite=lite)
         zip_url = asset.get("url") if asset else None
         if not zip_url:
-            return False, "release 没有 zip 资产"
+            return False, ("no_asset", "")
+        metadata_size = asset.get("size")
+        if type(metadata_size) is not int or metadata_size <= 0:
+            metadata_size = 0
         h2 = {"User-Agent": "LQA-Studio", "Accept": "application/octet-stream"}
         if token:
             h2["Authorization"] = "token " + token
         req = urllib.request.Request(zip_url, headers=h2)
         with urllib.request.urlopen(req, timeout=1200) as r:
-            total = int(r.headers.get("Content-Length", 0) or 0)
+            header_size = int(r.headers.get("Content-Length", 0) or 0)
+            total = metadata_size or header_size
             done = 0
-            with open(dest, "wb") as fh:
+            with tempfile.NamedTemporaryFile(
+                    mode="wb", dir=os.path.dirname(os.path.abspath(dest)),
+                    prefix=".lqa-update-", suffix=".tmp", delete=False) as fh:
+                staged = fh.name
                 while True:
                     chunk = r.read(256 * 1024)
                     if not chunk:
@@ -418,17 +428,26 @@ def download_release(tag, dest, repo=None, progress=None, lite=False):
                     done += len(chunk)
                     if progress and total:
                         progress(done, total)
-        # 断网/超时会让下载「正常结束」但文件是残的：解压时才报错，用户只看到
-        # 一句 zip 相关异常。宁可在这里说清楚「下了一半」。
-        if total and done != total:
-            try:
-                os.remove(dest)
-            except Exception:
-                pass
-            return False, "下载不完整（%d/%d 字节）" % (done, total)
+        for size in (metadata_size, header_size):
+            if size and done != size:
+                return False, ("incomplete", f"{done}/{size} bytes")
+        try:
+            with ZipFile(staged) as package:
+                if not any(not entry.is_dir() for entry in package.infolist()):
+                    return False, ("invalid_zip", "ZIP contains no files")
+        except BadZipFile as error:
+            return False, ("invalid_zip", str(error))
+        os.replace(staged, dest)
+        staged = None
         return True, dest
     except Exception as e:
-        return False, str(e)
+        return False, ("failed", redact_secrets(str(e), (token,)))
+    finally:
+        if staged is not None:
+            try:
+                os.unlink(staged)
+            except OSError:
+                pass
 
 
 def clean_update_leftovers(app_dir, tmp_age_hours=1):

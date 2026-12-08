@@ -4660,7 +4660,18 @@ class Studio:
         ok, res = download_release(latest, zip_path, progress=prog,
                                    lite=bool(getattr(self, "is_lite", False)))
         if not ok:
-            self.q.put(("toast", (t("msg_download_fail") % res, "err")))
+            code, detail = res
+            if detail:
+                append_failure_log(os.path.join(HERE, "logs"), "update", detail)
+            if code == "no_asset":
+                reason = t("msg_download_no_asset")
+            elif code == "incomplete":
+                reason = t("msg_download_incomplete")
+            elif code == "invalid_zip":
+                reason = t("msg_download_invalid_zip")
+            else:
+                reason = t("msg_download_retry")
+            self.q.put(("toast", (t("msg_download_fail") % reason, "err")))
             self.q.put(("status", t("msg_ready")))
             return
         self.q.put(("status", t("msg_applying")))
