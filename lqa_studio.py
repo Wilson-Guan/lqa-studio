@@ -4803,12 +4803,17 @@ class Studio:
             self._set_endpoints(val)
         elif kind == "update":
             self._show_update(*val)
-        elif kind == "ocr":
+        elif kind in ("ocr", "ocr_notice"):
             path, result = val
             if self.is_lite or path != getattr(self, "_gal_cur", None):
                 return
-            self._show_shot_ocr(result)
-            self.status(t("msg_ocr_done"))
+            if kind == "ocr_notice":
+                message, level = result
+                self.status(message)
+                self.toast.show(message, level)
+            else:
+                self._show_shot_ocr(result)
+                self.status(t("msg_ocr_done"))
         elif kind in ("txt_path", "watch_txt_path"):
             if kind == "watch_txt_path" and self._preserve_manual_transcript():
                 return
@@ -6026,36 +6031,44 @@ class Studio:
                          kwargs={"match_after": match_after}, daemon=True).start()
 
     def _ocr_worker(self, path, langs="eng+chi_sim", *, match_after=False):
+        def notify(message, level="err"):
+            self.q.put(("ocr_notice", (path, (message, level))))
+
         try:
-            with self._ocr_guard():
-                r = run_hidden(["tesseract", path, "stdout", "-l", langs],
-                               capture_output=True, text=True, encoding="utf-8",
-                               timeout=180)
-            text = (r.stdout or "").strip()
-            if r.returncode != 0 or not text:
-                self.q.put(("ocr", (path, t("msg_ocr_fail") % (r.stderr or "")[:200])))
+            try:
+                with self._ocr_guard():
+                    result = run_hidden(["tesseract", path, "stdout", "-l", langs],
+                                        capture_output=True, text=True, encoding="utf-8",
+                                        timeout=180)
+            except FileNotFoundError:
+                append_failure_log(os.path.join(HERE, "logs"), "ocr", "tesseract 未找到")
+                notify(t("msg_ocr_no_tool"))
+                return
+            if result.returncode != 0:
+                detail = " ".join((result.stderr or "").split())[:200] or "tesseract (%d)" % result.returncode
+                append_failure_log(os.path.join(HERE, "logs"), "ocr", detail)
+                notify(t("msg_ocr_fail") % detail)
+                return
+            text = (result.stdout or "").strip()
+            if not text:
+                notify(t("msg_ocr_empty"), "warn")
+                return
+            self.q.put(("ocr", (path, text)))
+            self._hist_update_text(path, text)
+            txt_path, save_error = _save_generated_text(path, "", text)
+            if save_error is None:
+                self.q.put(("txt_path", txt_path))
             else:
-                self.q.put(("ocr", (path, text)))
-                self._hist_update_text(path, text)
-                txt_path, save_error = _save_generated_text(path, "", text)
-                if save_error is None:
-                    self.q.put(("txt_path", txt_path))
-                else:
-                    message = t("msg_txt_save_fail") % (os.path.basename(txt_path), save_error)
-                    self.q.put(("toast", (message, "err")))
-                if match_after:
-                    db = self.st.get("langpack_db", "")
-                    if db and os.path.exists(db):
-                        self.q.put(("status", tr("匹配语言包中…")))
-                        self._ocr_match_worker(text, db, shot_path=path)
-        except FileNotFoundError:
-            # 只报「[WinError 2] 系统找不到指定的文件」等于没说：点名缺的是 tesseract
-            append_failure_log(os.path.join(HERE, "logs"), "ocr", "tesseract 未找到")
-            self.q.put(("ocr", (path, t("msg_ocr_no_tool"))))
-            self.q.put(("toast", (t("msg_ocr_no_tool"), "err")))
-        except Exception as e:
-            append_failure_log(os.path.join(HERE, "logs"), "ocr", e)
-            self.q.put(("ocr", (path, t("msg_ocr_fail") % e)))
+                message = t("msg_txt_save_fail") % (os.path.basename(txt_path), save_error)
+                self.q.put(("toast", (message, "err")))
+            if match_after:
+                db = self.st.get("langpack_db", "")
+                if db and os.path.exists(db):
+                    self.q.put(("status", tr("匹配语言包中…")))
+                    self._ocr_match_worker(text, db, shot_path=path)
+        except Exception as error:
+            append_failure_log(os.path.join(HERE, "logs"), "ocr", error)
+            notify(t("msg_ocr_fail") % " ".join(str(error).split())[:200])
         finally:
             self._ocr_release(path)
 

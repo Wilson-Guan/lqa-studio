@@ -8413,6 +8413,118 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
     assert "tesseract" in text and "[WinError 2]" not in text
 
 
+@pytest.mark.parametrize("failure", ["exit", "no-stderr", "empty", "missing", "timeout"])
+def test_ocr_failure_does_not_become_recognized_text(studio_app, monkeypatch, tmp_path, failure):
+    from subprocess import TimeoutExpired
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    photo = tmp_path / "synthetic.png"
+    Image.new("RGB", (32, 18), "white").save(photo)
+    database = tmp_path / "synthetic.db"
+    database.touch()
+    studio.st["langpack_db"] = str(database)
+    studio._show_gal(str(photo))
+    studio_module.history.add("shot", str(photo))
+
+    failure_detail = {
+        "exit": (SimpleNamespace(returncode=1, stdout="partial output", stderr="synthetic error"),
+                 "synthetic error"),
+        "no-stderr": (SimpleNamespace(returncode=2, stdout="", stderr=""), "tesseract (2)"),
+        "empty": (SimpleNamespace(returncode=0, stdout=" \n\t", stderr="generic warning"), ""),
+        "missing": (FileNotFoundError("synthetic missing tool"), ""),
+        "timeout": (TimeoutExpired("tesseract", 180), "timed out"),
+    }
+    result, detail = failure_detail[failure]
+    recognize = Mock(side_effect=result) if isinstance(result, Exception) else Mock(return_value=result)
+    monkeypatch.setattr(studio_module, "run_hidden", recognize)
+    monkeypatch.setattr(studio_module, "append_failure_log", Mock())
+    shown, copied, opened, matched = Mock(), Mock(), Mock(), Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    monkeypatch.setattr(studio, "_copy_or_show", copied)
+    monkeypatch.setattr(studio, "_text_window", opened)
+    monkeypatch.setattr(studio, "_ocr_match_worker", matched)
+
+    path = str(photo)
+    assert studio._ocr_claim(path)
+    studio._ocr_worker(path, match_after=True)
+    studio._pump()
+    translate = studio_module.t
+    status = studio.lb_status.cget("text")
+    toast = shown.call_args.args if shown.called else None
+    studio._copy_ocr_text()
+    copied_text = copied.call_args.args[0] if copied.called else None
+    studio._enlarge_ocr()
+    studio._copy_shot_report()
+    report = copied.call_args.args[0]
+    start_matching = Mock()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(studio_module.threading, "Thread", start_matching)
+        studio._match_ocr_to_lang()
+    match_text = start_matching.call_args.kwargs["args"][0] if start_matching.called else None
+    assert (copied_text, match_text, opened.called, translate("rep_no_ocr") in report) == (
+        None, None, False, True)
+    assert studio.txt_ocr._ph
+    assert studio.btn_ocr_read._state == "disabled"
+    assert status and status != translate("msg_ocr_done")
+    assert toast == (status, "warn" if failure == "empty" else "err")
+    if failure == "empty":
+        assert status == translate("msg_ocr_empty")
+    elif failure == "missing":
+        assert status == translate("msg_ocr_no_tool")
+    else:
+        assert detail in status
+    matched.assert_not_called()
+    row, = studio_module.history.search("", kind="shot")
+    assert not row[4]
+    assert not photo.with_suffix(".txt").exists()
+
+    assert studio._ocr_claim(path)
+    text = translate("msg_ocr_fail") % "合成造句 · 合成認識 · 합성 인식"
+    recognize.side_effect = None
+    recognize.return_value = SimpleNamespace(returncode=0, stdout=text + "\n", stderr="")
+    studio._ocr_worker(path, match_after=True)
+    studio._pump()
+    studio._copy_ocr_text()
+    assert copied.call_args.args[0] == text
+    assert studio.btn_ocr_read._state == "normal"
+    assert photo.with_suffix(".txt").read_text(encoding="utf-8") == text + "\n"
+    matched.assert_called_once_with(text, str(database), shot_path=path)
+
+
+@pytest.mark.parametrize("same_photo", [True, False])
+def test_ocr_failure_cannot_overwrite_a_valid_result(studio_app, monkeypatch, tmp_path, same_photo):
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    photo = tmp_path / "selected.png"
+    Image.new("RGB", (32, 18), "white").save(photo)
+    selected = str(photo)
+    failed = selected if same_photo else str(tmp_path / "other.png")
+    studio._show_gal(selected)
+    studio._handle(("ocr", (selected, "valid result")))
+    note = Mock()
+    monkeypatch.setattr(studio.toast, "show", note)
+    monkeypatch.setattr(studio_module, "run_hidden", Mock(side_effect=OSError("synthetic OCR error")))
+    monkeypatch.setattr(studio_module, "append_failure_log", Mock())
+
+    studio._ocr_worker(failed)
+    studio._pump()
+
+    assert studio.txt_ocr.get("1.0", "end-1c") == "valid result"
+    if same_photo:
+        note.assert_called_once_with(studio_module.t("msg_ocr_fail") % "synthetic OCR error", "err")
+    else:
+        note.assert_not_called()
+        assert studio.lb_status.cget("text") == studio_module.t("msg_ocr_done")
+
+
 @pytest.mark.parametrize("scenario", ["new", "existing", "same", "late", "write", "publish"])
 def test_ocr_text_preserves_existing_files_and_reports_the_actual_result(
         studio_app, monkeypatch, tmp_path, scenario):
