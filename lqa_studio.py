@@ -2828,6 +2828,7 @@ class Studio:
             return
         if not self._claim_job("quotes", t("btn_quotes_check")):
             return
+        self._quote_results = None
         self.lb_lang_info.configure(text=tr("语录体检中…"))
         threading.Thread(target=self._quotes_worker, args=(path, prefix, db, lang), daemon=True).start()
 
@@ -2847,6 +2848,7 @@ class Studio:
             self.toast.show(self._export_err(exc), "err")
 
     def _quotes_worker(self, path, prefix, db, lang):
+        completed_rows = None
         try:
             audio = decode_16k(path)
             if not len(audio):
@@ -2893,14 +2895,14 @@ class Studio:
                         lock.release()
                     except Exception:
                         pass
-            self.q.put(("quotes_done", results))
+            completed_rows = results
             self.q.put(("log_lang", t("msg_quotes_done") % (hit, len(segs))))
             self.q.put(("toast", (tr("语录体检完成"), "ok")))
         except Exception as e:
             self.q.put(("log_lang", t("msg_quotes_fail") % e))
             self.q.put(("toast", (t("msg_quotes_fail") % e, "err")))
         finally:
-            self._finish_job("quotes")
+            self.q.put(("quotes_done", completed_rows))
 
     # ---------- 历史页 ----------
     def _page_history(self):
@@ -4651,6 +4653,7 @@ class Studio:
             self._match_results = val
         elif kind == "quotes_done":
             self._quote_results = val
+            self._finish_job("quotes")
         elif kind == "batch_pending":
             pending = self._sync_batch_resume_button()
             if pending:

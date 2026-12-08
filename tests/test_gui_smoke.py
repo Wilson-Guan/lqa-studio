@@ -8467,6 +8467,97 @@ def test_quotes_export_reports_locked_path_and_retries(
     root.update()
 
 
+@pytest.mark.parametrize("when", ["running", "decode", "no-match", "recognition", "queued"])
+def test_quotes_export_uses_only_the_current_completed_check(
+        studio_app, tmp_path, monkeypatch, when):
+    import csv
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    library = tmp_path / "synthetic.db"
+    media = tmp_path / "sample.wav"
+    library.touch()
+    media.touch()
+    studio.st["langpack_db"] = str(library)
+    studio.var_qpath.set(str(media))
+    studio.var_qprefix.set("previous")
+    monkeypatch.setattr(studio, "_save_now", lambda: None)
+    thread_type = studio_module.threading.Thread
+    pending = []
+
+    def thread_factory(*args, **kwargs):
+        if kwargs.get("target") == studio._quotes_worker:
+            return SimpleNamespace(start=lambda: pending.append(kwargs["args"]))
+        return thread_type(*args, **kwargs)
+
+    problem = None
+    phrase = "previous phrase"
+
+    def decode(path):
+        assert path == str(media)
+        return np.ones(0 if problem == "decode" else 16000, dtype="float32")
+
+    def quotes(path, prefix):
+        assert path == str(library)
+        return [] if problem == "no-match" else [(prefix + "_01", "合成", phrase)]
+
+    def recognize(clip, **kwargs):
+        if problem == "recognition":
+            raise RuntimeError("synthetic recognition failure")
+        return [SimpleNamespace(text=phrase)], None
+
+    monkeypatch.setattr(studio_module.threading, "Thread", thread_factory)
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio_module, "segment_quotes", lambda audio: [(0.0, 1.0)])
+    monkeypatch.setattr(studio_module, "load_langpack_quotes", quotes)
+    monkeypatch.setattr(studio, "_get_model", lambda: SimpleNamespace(transcribe=recognize))
+
+    older = tmp_path / "previous.csv"
+    current = tmp_path / "current.csv"
+    export_path = Mock(return_value=str(older))
+    monkeypatch.setattr(studio, "_export_path", export_path)
+    studio._do_quotes_check()
+    studio._quotes_worker(*pending.pop())
+    studio._pump()
+    studio._export_quotes_csv()
+    older_bytes = older.read_bytes()
+
+    problem = when
+    phrase = "current phrase"
+    studio.var_qprefix.set("current")
+    export_path.return_value = str(current)
+    export_path.reset_mock()
+    studio._do_quotes_check()
+    failed = when in {"decode", "no-match", "recognition"}
+    if when != "running":
+        studio._quotes_worker(*pending.pop())
+        if failed:
+            studio._pump()
+    studio._export_quotes_csv()
+    assert not current.exists()
+    export_path.assert_not_called()
+
+    if when == "queued":
+        studio._do_quotes_check()
+        assert not pending
+    if failed:
+        problem = None
+        studio._do_quotes_check()
+    if pending:
+        studio._quotes_worker(*pending.pop())
+    studio._pump()
+    studio._export_quotes_csv()
+    with current.open(encoding="utf-8-sig", newline="") as stream:
+        assert list(csv.reader(stream))[1:] == [
+            ["0.00", "1.00", "一致", "1.00", "current_01", "current phrase"],
+        ]
+    assert older.read_bytes() == older_bytes
+
+
 @pytest.mark.parametrize("match_count", [1, 2, 3])
 def test_hist_export_truncation_uses_results_snapshot(studio_app, tmp_path, monkeypatch, match_count):
     import csv
