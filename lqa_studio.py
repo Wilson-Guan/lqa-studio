@@ -1276,7 +1276,7 @@ class Studio:
         foot.pack(side="bottom", fill="x", pady=(10, 0))
         Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
                icon=I_COPY, height=32).pack(side="right")
-        Button(foot, t("btn_open_txt"), "ghost", self._open_last_txt, width=96,
+        Button(foot, t("btn_open_txt"), "ghost", self._open_audio_txt, width=96,
                height=32).pack(side="right", padx=(0, 8))
         Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_a),
                width=90, height=32).pack(side="right", padx=(0, 8))
@@ -1320,6 +1320,7 @@ class Studio:
         self.txt_a.pack(side="left", fill="both", expand=True)
         self.txt_a.configure(state="disabled")
         self._placeholder(self.txt_a, t("ph_audio"))
+        self._audio_txt_path = None
 
     def _load_audio_list(self):
         files = []
@@ -1383,9 +1384,16 @@ class Studio:
             self.txt_a._ph = False
             self.txt_a.insert("end", content)
             self.txt_a.configure(state="disabled", fg=T.text)
-            self._last_txt = paths[idx]
+            self._audio_txt_path = paths[idx]
         except Exception as e:
             self.toast.show(tr("加载失败：%s") % e, "err")
+
+    def _open_audio_txt(self):
+        path = self._audio_txt_path
+        if path and os.path.isfile(path):
+            self._open_any(path)
+        else:
+            self.toast.show(tr("还没有转写结果 txt"), "warn")
 
     def _open_selected_audio(self):
         sel = self.audio_list.curselection()
@@ -1456,6 +1464,7 @@ class Studio:
             return
         path = self._audio_paths[sel[0]]
         self.status(tr("重新转写中…"))
+        self._audio_txt_path = None
         self.txt_a.configure(state="normal")
         self.txt_a.delete("1.0", "end")
         self.txt_a.configure(state="disabled")
@@ -4750,6 +4759,8 @@ class Studio:
             self.lb_vpath.configure(text="%s · %s" % (os.path.basename(self.video_path), val))
         elif kind == "log_a":
             self._append(self.txt_a, val)
+        elif kind == "audio_txt_path":
+            self._audio_txt_path = val
         elif kind == "auto_copy_a":
             if copy_text(val):
                 self.toast.show(tr("已自动复制转写结果"), "ok")
@@ -5092,10 +5103,12 @@ class Studio:
         try:
             with _staged_export(path, prefix=".lqa-text-", replace_existing=True) as stream:
                 stream.write(text + "\n")
-            self._last_txt = path
             if widget is self.txt_t:
+                self._last_txt = path
                 self._txt_edit_target = path
                 widget.edit_modified(False)
+            elif widget is self.txt_a:
+                self._audio_txt_path = path
             self.toast.show(t("msg_saved_at") % path, "ok")
         except Exception as e:
             self.toast.show(t("msg_txt_save_fail") % (shorten(path, 30), e), "err")
@@ -6402,6 +6415,8 @@ class Studio:
         watching = sink == "log_watch_t"
         self._trans_lock.acquire()
         try:
+            if sink == "log_a":
+                self.q.put(("audio_txt_path", None))
             if watching:
                 self._watch_trans_t0 = time.time()
             else:
@@ -6486,7 +6501,10 @@ class Studio:
                 self.q.put((sink, t("msg_saved_txt") % saved_name))
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
                 self.q.put((sink, tr("共 %d 行 · %d 字") % (len(lines), nchars)))
-                self.q.put(("watch_txt_path" if watching else "txt_path", out_txt))
+                if sink == "log_a":
+                    self.q.put(("audio_txt_path", out_txt))
+                else:
+                    self.q.put(("watch_txt_path" if watching else "txt_path", out_txt))
                 self._hist_update_text(history_path if history_path is not None else path,
                                        "\n".join(lines))
             self.q.put(("progress", sink, 100))
@@ -6973,6 +6991,7 @@ class Studio:
                 pass
 
     def _audio_pipeline(self, path, auto_copy=False, auto_open=False):
+        self.q.put(("audio_txt_path", None))
         try:
             w = wave.open(path)
             ch = w.getnchannels()

@@ -7056,6 +7056,7 @@ def test_audio_delivery_uses_only_this_recordings_saved_transcript(
     occupied = output / "record.txt"
     old_body = body + "\n" if outcome == "reused" else "existing result\n"
     occupied.write_text(old_body, encoding="utf-8")
+    studio._audio_txt_path = str(occupied)
     saved = occupied if outcome == "reused" else output / "record-1.txt"
     copied, opened = Mock(return_value=True), Mock(return_value=True)
     monkeypatch.setattr(studio_module, "copy_text", copied)
@@ -7112,6 +7113,81 @@ def test_audio_delivery_uses_only_this_recordings_saved_transcript(
         if outcome == "save_failed":
             assert refuse.call_count == 1
             assert refuse.call_args.args[1] == str(saved)
+
+    opened.reset_mock()
+    _click_audio_open_txt(studio, studio_module)
+    if outcome in {"saved", "reused", "unreadable"}:
+        opened.assert_called_once_with(str(saved))
+    else:
+        opened.assert_not_called()
+
+
+def _click_audio_open_txt(studio, studio_module):
+    candidates = [studio.pages["audio"]]
+    while candidates:
+        widget = candidates.pop()
+        if isinstance(widget, studio_module.Button) and widget._text == studio_module.t("btn_open_txt"):
+            widget._on_press(None)
+            widget._on_release(None)
+            return
+        candidates.extend(widget.winfo_children())
+    pytest.fail("No Open TXT button on the audio page")
+
+
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+def test_audio_open_txt_follows_the_displayed_audio_result(studio_root, tmp_path, monkeypatch, mode):
+    from pathlib import Path
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "captures"))
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    monkeypatch.setattr(studio_module, "save_settings", Mock(return_value=True))
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite is (mode == "lite")
+    studio.select("audio")
+    studio_root.update()
+    opened, shown = Mock(return_value=True), Mock()
+    monkeypatch.setattr(studio, "_open_any", opened)
+    monkeypatch.setattr(studio.toast, "show", shown)
+    unrelated = tmp_path / "manual.txt"
+    unrelated.write_text("Manual transcription", encoding="utf-8")
+    studio._cur_media = str(unrelated.with_suffix(".mp4"))
+    studio._handle(("txt_path", str(unrelated)))
+
+    _click_audio_open_txt(studio, studio_module)
+    opened.assert_not_called()
+    shown.assert_called_once_with(studio_module.tr("还没有转写结果 txt"), "warn")
+
+    audio_result = Path(studio.out_audio) / "history.txt"
+    body = "录音正文\n録音内容"
+    audio_result.write_text(body, encoding="utf-8")
+    studio._load_hist_txt_list()
+    studio_root.deiconify()
+    studio_root.update()
+    studio.cb_hist_txt.current(0)
+    studio.cb_hist_txt.event_generate("<<ComboboxSelected>>")
+    assert studio.txt_a.get("1.0", "end-1c") == body
+    assert studio._last_txt == str(unrelated)
+    _click_audio_open_txt(studio, studio_module)
+    opened.assert_called_once_with(str(audio_result))
+
+    new_path = tmp_path / "review.txt"
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", Mock(return_value=str(new_path)))
+    studio._save_as(studio.txt_a)
+    assert new_path.read_text(encoding="utf-8") == body + "\n"
+    assert studio._last_txt == str(unrelated)
+    studio._handle(("txt_path", str(unrelated)))
+    opened.reset_mock()
+    _click_audio_open_txt(studio, studio_module)
+    opened.assert_called_once_with(str(new_path))
+
+    new_path.rename(tmp_path / "moved-review.txt")
+    opened.reset_mock()
+    _click_audio_open_txt(studio, studio_module)
+    opened.assert_not_called()
+    assert unrelated.read_text(encoding="utf-8") == "Manual transcription"
+    assert audio_result.read_text(encoding="utf-8") == body
 
 
 @pytest.mark.parametrize("trimmed", [False, True])
@@ -9096,6 +9172,8 @@ def test_save_as_text_publishes_only_complete_output(studio_app, tmp_path, monke
         target.write_bytes(previous)
     previous_txt = str(tmp_path / "source.txt")
     studio._last_txt = previous_txt
+    previous_audio_txt = str(tmp_path / "audio-source.txt")
+    studio._audio_txt_path = previous_audio_txt
     shown = []
     monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **kwargs: str(target))
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
@@ -9150,12 +9228,14 @@ def test_save_as_text_publishes_only_complete_output(studio_app, tmp_path, monke
     if scenario == "replace-success":
         assert shown[-1][1] == "ok", shown
         assert target.read_bytes() == expected.replace("\n", os.linesep).encode("utf-8")
-        assert studio._last_txt == (previous_txt if scope == "srt" else str(target))
+        assert studio._last_txt == (str(target) if scope == "transcribe-txt" else previous_txt)
+        assert studio._audio_txt_path == (str(target) if scope == "audio-txt" else previous_audio_txt)
     else:
         assert shown[-1][1] == "err", shown
         if scope == "srt" and scenario == "replace-publish":
             assert shown[-1][0] == studio_module.t("msg_export_locked") % target.name
         assert studio._last_txt == previous_txt
+        assert studio._audio_txt_path == previous_audio_txt
         if scenario == "new-write":
             assert not target.exists()
         else:
