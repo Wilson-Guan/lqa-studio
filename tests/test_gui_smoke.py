@@ -6480,6 +6480,7 @@ def test_audio_delivery_uses_only_this_recordings_saved_transcript(
     assert entry[1] == original
     assert not list(output.glob(".lqa-text-*.tmp"))
     if outcome in {"saved", "reused", "unreadable"}:
+        assert entry[4] == body
         assert saved.read_text(encoding="utf-8") == body + "\n"
         opened.assert_called_once_with(str(saved))
         if outcome == "unreadable":
@@ -6488,12 +6489,47 @@ def test_audio_delivery_uses_only_this_recordings_saved_transcript(
         else:
             copied.assert_called_once_with(body)
     else:
+        assert entry[4] == ""
         assert not saved.exists()
         opened.assert_not_called()
         copied.assert_not_called()
         if outcome == "save_failed":
             assert refuse.call_count == 1
             assert refuse.call_args.args[1] == str(saved)
+
+
+@pytest.mark.parametrize("trimmed", [False, True])
+def test_audio_history_search_uses_the_saved_text_on_the_original_recording(
+        studio_app, tmp_path, monkeypatch, trimmed):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    source = tmp_path / "record.wav"
+    clips = [(2, 0.0), (3, 0.3), (2, 0.0)] if trimmed else [(1, 0.3)]
+    _write_test_wav(source, clips, rate=16000)
+    decoded = source.with_stem("record_seg") if trimmed else source
+    phrase = "孤立条目 · searchable speech"
+    body = "[  0.00-  0.50] " + phrase
+
+    def decode(path, cancel):
+        assert path == str(decoded)
+        assert os.path.isfile(path)
+        return bytes(studio_module.SR16)
+
+    model = Mock()
+    model.transcribe.return_value = ([SimpleNamespace(start=0, end=0.5, text=phrase)], None)
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+
+    studio._audio_pipeline(str(source))
+
+    assert decoded.with_suffix(".txt").read_text(encoding="utf-8") == body + "\n"
+    rows = studio_module.history.search("", kind="audio")
+    assert len(rows) == 1 and rows[0][1] == str(source)
+    assert studio_module.history.search(phrase, kind="audio") == rows
+    assert rows[0][4] == body
 
 
 def test_start_audio_refuses_when_disk_is_nearly_full(studio_app, monkeypatch):

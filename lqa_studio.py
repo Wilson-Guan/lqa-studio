@@ -6221,7 +6221,7 @@ class Studio:
         return self._wm
 
     def _transcribe(self, path, sink, model=None, lang=None, cancel=None,
-                    quiet=False, bind_edit_target=False):
+                    quiet=False, bind_edit_target=False, *, history_path=None):
         """跑一次转写。成功返回实际保存路径，失败返回 False，取消返回 None。
 
         quiet=True 时不弹单条 toast（批量转写里十条提示会刷屏，只留最后的总结）。
@@ -6333,7 +6333,8 @@ class Studio:
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
                 self.q.put((sink, tr("共 %d 行 · %d 字") % (len(lines), nchars)))
                 self.q.put(("watch_txt_path" if watching else "txt_path", out_txt))
-                self._hist_update_text(path, "\n".join(lines))
+                self._hist_update_text(history_path if history_path is not None else path,
+                                       "\n".join(lines))
             self.q.put(("progress", sink, 100))
             if saved and not quiet:
                 self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
@@ -6865,8 +6866,8 @@ class Studio:
                     self.q.put(("log_a", tr("几乎全程静音：设备不对或当时没声音")))
                     self.q.put(("toast", (tr("没有检测到声音"), "warn")))
                     return
-            saved = self._transcribe(cut, "log_a", cancel=threading.Event())
             self._hist_add("audio", path)
+            saved = self._transcribe(cut, "log_a", cancel=threading.Event(), history_path=path)
             if saved:
                 if auto_copy:
                     try:
