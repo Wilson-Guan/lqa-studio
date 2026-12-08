@@ -1886,6 +1886,108 @@ def test_audio_autostop_cannot_stop_another_capture(
             assert studio.video is not None
 
 
+@pytest.mark.parametrize(("mode", "scenario"), [
+    ("pro", "new_audio"), ("lite", "screen"), ("pro", "manual_stop"),
+    ("lite", "device"), ("pro", "disk"), ("lite", "too_short"),
+])
+def test_audio_error_only_finishes_its_own_recording(
+        studio_root, tmp_path, monkeypatch, mode, scenario):
+    import wave
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "out"),
+                    onboarded=True)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(studio_module, "save_settings", Mock(return_value=True))
+    monkeypatch.setattr(studio_module, "disk_free", lambda _path: None)
+
+    class Capture:
+        def __init__(self, _level, _tick, on_error=None):
+            self.on_error = on_error
+            self.capturing = False
+            self.frames = 0
+
+        def start(self, path, speaker_name=None):
+            self.frames = 8 if scenario == "too_short" else 1024
+            with wave.open(path, "wb") as stream:
+                stream.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                stream.writeframes(b"\x00\x20" * self.frames)
+            self.capturing = True
+            return "synthetic endpoint"
+
+        def stop(self):
+            self.capturing = False
+
+        def fail(self, reason):
+            self.capturing = False
+            self.on_error(reason)
+
+    monkeypatch.setattr(studio_module, "AudioCapture", Capture)
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (mode == "lite")
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    monkeypatch.setattr(studio, "_draw_rec_button", Mock())
+    monkeypatch.setattr(studio, "_audio_pipeline", Mock())
+    thread = studio_module.threading.Thread
+    workers = []
+
+    def schedule(*args, **kwargs):
+        target = kwargs.get("target")
+        if target in (studio._audio_finish, studio._audio_pipeline):
+            return SimpleNamespace(start=lambda: workers.append((target, kwargs["args"])))
+        return thread(*args, **kwargs)
+
+    monkeypatch.setattr(studio_module.threading, "Thread", schedule)
+    studio.cb_a_autostop.set("30")
+    studio.start_audio()
+    first, path = studio.cap, studio.cap_path
+    original = Path(path).read_bytes()
+    message = studio_module.DISK_FULL if scenario == "disk" else "test device disconnected"
+    if scenario == "manual_stop":
+        studio.stop_audio()
+        first.fail(message)
+    else:
+        first.fail(message)
+        if scenario == "new_audio":
+            studio.start_audio()
+        elif scenario == "screen":
+            studio.video = _FakeProc()
+            studio.cap_path = str(tmp_path / "screen-loop.wav")
+            studio.cap = Capture(None, None)
+            studio.cap.start(studio.cap_path)
+    active = studio.cap
+    expected_untouched = scenario in {"new_audio", "screen", "manual_stop"}
+    current_label = studio.lb_adev.cget("text")
+    studio._draw_rec_button.reset_mock()
+    studio.toast.show.reset_mock()
+    studio._pump()
+
+    for target, arguments in workers:
+        target(*arguments)
+    first.fail(message)
+    studio._pump()
+
+    expected = [] if scenario in {"new_audio", "screen", "too_short"} else [path]
+    assert [call.args[0] for call in studio._audio_pipeline.call_args_list] == expected
+    assert len(workers) == len(expected)
+    assert Path(path).read_bytes() == original and studio.cap is active
+    if expected_untouched:
+        studio._draw_rec_button.assert_not_called()
+        studio.toast.show.assert_not_called()
+        assert studio.lb_adev.cget("text") == current_label
+        if scenario != "manual_stop":
+            assert active.capturing and active is not first
+    else:
+        assert studio._audio_stop_job is None
+        studio._draw_rec_button.assert_called_once_with(False)
+        shown = studio_module.t("msg_audio_disk_stop") if scenario == "disk" else message
+        studio.toast.show.assert_called_once_with(studio_module.t("msg_audio_interrupted") % shown,
+                                                   "err")
+
+
 def test_ocr_runs_serially(monkeypatch, tmp_path, make_tk_root):
     """连拍/监听会同时触发多次 OCR：不能真的并发起多个 tesseract。"""
     import threading as _th

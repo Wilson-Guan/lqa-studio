@@ -455,6 +455,7 @@ class Studio:
         self._shot_delay_job = None
         self.cap = None
         self.cap_path = None
+        self._audio_error_capture = None
         self._audio_stop_job = None
         self.video = None
         self.video_path = None
@@ -4668,14 +4669,18 @@ class Studio:
         elif kind == "hotkey":
             self._on_hotkey(val)
         elif kind == "audio_err":
+            capture, path, reason = val
+            if capture is not self.cap or capture is not self._audio_error_capture or self.video:
+                return
+            self._audio_error_capture = None
+            self._cancel_audio_stop_timer()
             # 录制中途出错（设备被拔/被独占/磁盘写满）：已录部分已落盘，交给转写流水线
             # 磁盘那条别把 "disk_full" 直接摆给用户看
-            shown = t("msg_audio_disk_stop") if val == DISK_FULL else val
+            shown = t("msg_audio_disk_stop") if reason == DISK_FULL else reason
             self._draw_rec_button(False)
             self.lb_adev.configure(text=t("msg_audio_interrupted") % shown)
             self.status(t("status_rec_failed"))
             self.toast.show(t("msg_audio_interrupted") % shown, "err")
-            path = getattr(self, "cap_path", None)
             if path and os.path.exists(path) and os.path.getsize(path) > 1024:
                 # 已录到的部分还有内容，才值得走一遍切段+转写
                 threading.Thread(target=self._audio_pipeline,
@@ -6647,20 +6652,23 @@ class Studio:
             if free < AUDIO_DISK_WARN:
                 self.toast.show(t("msg_audio_disk_low") % human_size(free), "warn")
         self._cancel_audio_stop_timer()
-        self.cap = AudioCapture(lambda v: self.q.put(("level", v)),
-                                lambda t: self.q.put(("atime", t)),
-                                lambda m: self.q.put(("audio_err", m)))
-        self.cap_path = unique_path(os.path.join(
+        path = unique_path(os.path.join(
             self.out_audio, "audio_%s.wav" % time.strftime("%Y%m%d_%H%M%S")))
+        capture = AudioCapture(lambda v: self.q.put(("level", v)),
+                               lambda t: self.q.put(("atime", t)),
+                               lambda reason: self.q.put(("audio_err", (capture, path, reason))))
+        self.cap, self.cap_path = capture, path
+        self._audio_error_capture = capture
         sel = self.cb_adev.current()
         name = None
         if sel and sel > 0 and hasattr(self, "_endpoints") and sel - 1 < len(self._endpoints):
             name = self._endpoints[sel - 1][1]
-        dev = self.cap.start(self.cap_path, speaker_name=name)
+        dev = capture.start(path, speaker_name=name)
         if not dev:
             # 设备不可用/被独占：别把异常扔进 tkinter 回调，给一句人话
-            reason = getattr(self.cap, "error", "") or ""
+            reason = getattr(capture, "error", "") or ""
             self.cap = None
+            self._audio_error_capture = None
             self._draw_rec_button(False)
             self.lb_adev.configure(text=t("msg_audio_no_device"))
             self.status(t("status_rec_failed"))
@@ -6713,6 +6721,7 @@ class Studio:
             return
         if getattr(self, "_audio_stopping", False):
             return
+        self._audio_error_capture = None
         self._cancel_audio_stop_timer()
         self._audio_stopping = True
         path = self.cap_path
