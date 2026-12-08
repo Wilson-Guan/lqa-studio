@@ -1842,7 +1842,7 @@ class Studio:
         # 旧的「中文命中」对不上新文案，`lang_col_value` 返回 None，搜索静默退回全列。
         self.cb_lang_col.set(lang_col_label(getattr(self, "_lang_col_sel", "all")))
         self.cb_lang_col.pack(side="left", padx=(0, 8))
-        self.cb_lang_col.bind("<<ComboboxSelected>>", lambda e: self._do_lang_search())
+        self.cb_lang_col.bind("<<ComboboxSelected>>", self._on_lang_col_pick)
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88, height=34,
                icon=I_SEARCH).pack(side="left")
         # 没有语言包库时这一页完全不能用：把路径和选择入口放在这里，
@@ -2016,6 +2016,12 @@ class Studio:
         self.lb_lang_info.configure(text="")
         self.btn_lang_more.pack_forget()
         self._set_lang_empty_state(t("empty_lang_title"))
+
+    def _on_lang_col_pick(self, _event=None):
+        """只选筛选列、还没搜索时也要记住：否则切界面语言重建后这次选择就丢了。"""
+        self._lang_col_sel = lang_col_value(self.cb_lang_col.get(),
+                                            getattr(self, "_lang_col_sel", "all"))
+        self._do_lang_search()
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
@@ -7881,7 +7887,12 @@ class Studio:
         self.st["theme"] = self.cb_theme.get()
         self.st["ui_scale"] = scale_value(self.cb_scale.get())
         self.st["mode"] = "lite" if self.cb_mode.get() == t("mode_lite") else "pro"
-        set_lang(self.st["ui_lang"])
+        changed = (self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme
+                   or self.st["ui_scale"] != old_scale or self.st["mode"] != old_mode)
+        busy = self._task_busy()
+        # 正在录屏/录音/转写时不重建界面；这时也不能把运行语言切过去，
+        # 否则页头按新语言重画、页面里的控件还是旧语言（英文标题配中文按钮）。
+        set_lang(old_lang if (changed and busy) else self.st["ui_lang"])
         ok_saved = save_settings(self.st)
         self._dirs()
         if ok_saved is False:          # 只有明确失败才拦；测试里桩化返回 None 不算
@@ -7893,9 +7904,8 @@ class Studio:
             self._apply_watch_setting()
         except Exception:
             pass
-        if (self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme
-                or self.st["ui_scale"] != old_scale or self.st["mode"] != old_mode):
-            if self._task_busy():
+        if changed:
+            if busy:
                 self.toast.show(t("msg_visual_restart"), "warn")
             else:
                 self._rebuild_ui()

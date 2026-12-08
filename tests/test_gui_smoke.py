@@ -5313,6 +5313,76 @@ def test_lite_mode_hint_mentions_transcription():
         assert word in text, (lang, text)
 
 
+def test_lang_col_pick_without_search_survives_language_switch(studio_app, tmp_path, monkeypatch):
+    """只选了「中文命中」还没搜索，切界面语言重建后这次选择也不能丢。
+
+    巡检复验：先搜过再切语言能保住筛选；只选不搜（真实路径：转写途中切语言并保存）
+    就丢了，切回后搜英文词会返回只在英文列命中的条目。
+    """
+    import sqlite3
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("1", "k1", "魔法技巧", "silver sword"),
+        ("2", "k2", "银色钥匙", "silent key"),
+    ])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+    studio.select("lang")
+    root.update()
+
+    studio.var_lang.set("")                     # 还没搜索
+    studio.cb_lang_col.set(L.t("label_hit_zh"))
+    studio._on_lang_col_pick()
+    assert studio._lang_col_sel == "zh"
+
+    try:
+        set_lang("en")
+        studio.st["ui_lang"] = "en"
+        studio._rebuild_ui()
+        studio.select("lang")
+        root.update()
+        studio.var_lang.set("silver")
+        studio._do_lang_search()
+        assert studio._lang_rows == [], \
+            "只选不搜后切语言，筛选仍丢失：%r" % ([r[0] for r in studio._lang_rows],)
+    finally:
+        set_lang("zh")
+        studio.st["ui_lang"] = "zh"
+
+
+def test_language_change_while_busy_keeps_one_language(studio_app, monkeypatch):
+    """转写中切界面语言并保存：不能出现「英文标题 + 中文按钮」。
+
+    有任务在跑时不会重建界面，旧实现却已经把运行语言切过去了，页头按新语言画、
+    页面内容还是旧语言。现在忙时保持旧语言，设置照常保存，下次启动生效。
+    """
+    import lqa_studio as L
+    from i18n import get_lang
+
+    studio, root = studio_app
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    title_before = studio.lb_title.cget("text")
+    studio._trans_busy = True
+    try:
+        studio.cb_ui_lang.set("en")
+        studio.save_st()
+        assert get_lang() == "zh", "忙时不该切运行语言"
+        assert studio.lb_title.cget("text") == title_before
+        assert studio.st["ui_lang"] == "en", "用户的选择仍要保存"
+    finally:
+        studio._trans_busy = False
+        studio.st["ui_lang"] = "zh"
+        root.update()
+
+
 def test_lang_search_clears_results_when_db_missing(studio_app, tmp_path, monkeypatch):
     """换到无效语言包库后，结果区不能留着上一次的「数据库不存在」或旧命中。
 
