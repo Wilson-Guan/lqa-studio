@@ -9,14 +9,13 @@
 2. 代码里用到的每个 `tr("…")` 源串都必须在 `EN_BY_ZH` 里有译文；
 3. 译文里不能夹中文。
 """
-import io
-import os
 import re
+from pathlib import Path
 
 import i18n
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TARGET = os.path.join(ROOT, "lqa_studio.py")
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / "lqa_studio.py"
 CJK = re.compile(r"[\u4e00-\u9fff]")
 # 直接以中文字面量开头 => 没走 tr/t
 RAW_CALL = re.compile(r'(?:toast\.show|self\.status)\(\s*"([^"]*)"')
@@ -24,8 +23,12 @@ TR_CALL = re.compile(r'\btr\(\s*"([^"]+)"')
 
 
 def _src():
-    with io.open(TARGET, encoding="utf-8") as fh:
-        return fh.read()
+    return TARGET.read_text(encoding="utf-8")
+
+
+def _runtime_sources(root):
+    return "\n".join(path.read_text(encoding="utf-8") for path in sorted(root.glob("*.py"))
+                     if path.is_file() and path.name != "i18n.py")
 
 
 def test_no_raw_chinese_in_toast_or_status():
@@ -173,27 +176,31 @@ def test_no_raw_chinese_in_queue_messages():
     assert not bad, "这些队列消息没走 i18n：%r" % bad[:5]
 
 
+def test_translation_reference_scope_excludes_other_copies_and_test_files(tmp_path):
+    root = tmp_path / "checkout"
+    root.mkdir()
+    app = 't("runtime_label")\ntr("runtime message")\n'
+    (root / "lqa_studio.py").write_text(app, encoding="utf-8")
+    excluded = (
+        root / "i18n.py",
+        root / "tests" / "test_ui.py",
+        root / "tmp" / "verification" / "snapshot.py",
+        tmp_path / "other-checkout" / "lqa_studio.py",
+    )
+    for path in excluded:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('t("unused_label")\ntr("unused message")\n', encoding="utf-8")
+
+    assert _runtime_sources(root) == app
+
+
 def test_no_unused_i18n_keys():
     """i18n 键不许留死键：删掉不再使用的文案，四语言一起删。
 
     只用直接引用的键会被统计到；`title_<page>` / `sub_<page>` 是唯一允许的
     动态拼接（select() 里按页面 key 拼出来），显式放行。
     """
-    root = os.path.dirname(ROOT)
-    src = []
-    for base, dirs, files in os.walk(root):
-        if any(part in base for part in (".git", "dist", "build", "__pycache__",
-                                         ".pytest_cache", "captures")):
-            continue
-        for fn in files:
-            if fn.endswith(".py") and fn != "i18n.py":
-                try:
-                    with io.open(os.path.join(base, fn), encoding="utf-8",
-                                 errors="ignore") as fh:
-                        src.append(fh.read())
-                except Exception:
-                    pass
-    blob = "".join(src)
+    blob = _runtime_sources(ROOT)
     pages = ("shot", "audio", "screen", "text", "lang", "history", "settings", "about")
     allowed = {"%s_%s" % (pre, p) for pre in ("title", "sub") for p in pages}
     dead = []
@@ -208,21 +215,7 @@ def test_no_unused_i18n_keys():
 
 def test_no_unused_tr_translations():
     """`EN_BY_ZH`（tr 的历史中文文案表）也不许留死条目。"""
-    root = os.path.dirname(ROOT)
-    src = []
-    for base, dirs, files in os.walk(root):
-        if any(part in base for part in (".git", "dist", "build", "__pycache__",
-                                         ".pytest_cache", "captures")):
-            continue
-        for fn in files:
-            if fn.endswith(".py") and fn != "i18n.py":
-                try:
-                    with io.open(os.path.join(base, fn), encoding="utf-8",
-                                 errors="ignore") as fh:
-                        src.append(fh.read())
-                except Exception:
-                    pass
-    blob = "".join(src)
+    blob = _runtime_sources(ROOT)
     dead = [zh for zh in i18n.EN_BY_ZH
             if ('"%s"' % zh) not in blob and ("'%s'" % zh) not in blob]
     assert not dead, "这些 tr 译文已无人使用：%r" % dead[:5]
