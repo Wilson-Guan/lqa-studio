@@ -695,6 +695,89 @@ def test_watch_transcription_is_not_cancelled_by_manual_stop(
     assert model.transcribe.call_count == 2
 
 
+@pytest.mark.parametrize("manual_state", ["editing", "running", "empty"])
+def test_watch_result_does_not_replace_manual_transcript(
+        studio_app, tmp_path, monkeypatch, manual_state):
+    import threading
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    manual = tmp_path / "manual.wav"
+    watched = tmp_path / "watched.wav"
+    manual_txt = manual.with_suffix(".txt")
+    watched_txt = watched.with_suffix(".txt")
+    opened = Mock(return_value=True)
+    monkeypatch.setattr(studio, "_open_any", opened)
+    entered, release = threading.Event(), threading.Event()
+    workers = []
+
+    def decode(path, cancel):
+        if path == str(watched):
+            workers.append(threading.current_thread())
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError("synthetic watcher did not resume")
+        return (b"w" if path == str(watched) else b"m") * studio_module.SR16
+
+    def recognize(chunk, **kwargs):
+        text = "watched body" if chunk[0] == ord("w") else "manual body"
+        return [SimpleNamespace(start=0, end=0.5, text=text)], None
+
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio_module, "plan_windows",
+                        lambda audio, **kwargs: [(0, len(audio))])
+    monkeypatch.setattr(studio, "_get_model", lambda name: SimpleNamespace(transcribe=recognize))
+    if manual_state != "empty":
+        assert studio._claim_transcribe()
+        assert studio._reset_transcript_output()
+        studio._cur_media = str(manual)
+        studio.var_path.set(str(manual))
+        if manual_state == "editing":
+            studio._transcribe_job(str(manual))
+            studio._pump()
+            studio.txt_t.insert("end", "editor correction")
+            studio._on_txt_edited()
+
+    text_before = studio.txt_t.get("1.0", "end-1c")
+    hint_before = studio.lb_txt_saved.cget("text")
+    progress_before = studio.lb_prog_t.cget("text")
+    studio._on_watch_file(str(watched))
+    try:
+        assert entered.wait(10)
+        studio._pump()
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(10)
+    assert workers and not workers[0].is_alive()
+    studio._pump()
+
+    assert watched_txt.read_text(encoding="utf-8") == "[  0.00-  0.50] watched body\n"
+    if manual_state == "empty":
+        assert "watched body" in studio.txt_t.get("1.0", "end-1c")
+        assert studio._last_txt == str(watched_txt)
+        assert studio.txt_t.cget("state") == "normal"
+        return
+
+    assert studio.txt_t.get("1.0", "end-1c") == text_before
+    assert studio.lb_prog_t.cget("text") == progress_before
+    assert studio.lb_txt_saved.cget("text") == hint_before
+    if manual_state == "editing":
+        assert studio._txt_edit_target == str(manual_txt)
+        assert studio._flush_txt_autosave() is True
+        assert manual_txt.read_text(encoding="utf-8") == text_before.rstrip() + "\n"
+    else:
+        studio._transcribe_job(str(manual))
+        studio._pump()
+        assert "watched body" not in studio.txt_t.get("1.0", "end-1c")
+        assert manual_txt.read_text(encoding="utf-8") == "[  0.00-  0.50] manual body\n"
+    assert watched_txt.read_text(encoding="utf-8") == "[  0.00-  0.50] watched body\n"
+    studio._open_last_txt(use_transcript_target=True)
+    opened.assert_called_once_with(str(manual_txt))
+
+
 def test_watch_transcribes_new_file_while_drained_thread_is_exiting(tmp_path):
     import queue
     import threading
@@ -737,7 +820,7 @@ def test_watch_transcribes_new_file_while_drained_thread_is_exiting(tmp_path):
 
         assert app._watch_worker is not workers[0], "新音频入队后仍指向已不再取件的线程"
         assert completed.wait(5), "没有下一次文件事件，新音频也必须被处理"
-        assert results == [(path, "log_t") for path in paths]
+        assert results == [(path, "log_watch_t") for path in paths]
     finally:
         release.set()
         for worker in {app._watch_worker, *workers} - {None}:
@@ -782,7 +865,7 @@ def test_watch_transcription_queue_survives_ui_rebuild(studio_app, monkeypatch, 
         release.set()
 
         assert completed.wait(5), "重建界面丢掉了已入队但尚未开始的音频"
-        assert results == [(path, "log_t") for path in paths]
+        assert results == [(path, "log_watch_t") for path in paths]
         assert len(workers) == 2 and workers[0] is workers[1]
         start_watcher.assert_called_once_with(str(tmp_path), app._on_watch_file)
         assert app._watch_stop is stop_watch and not stop_watch.is_set()

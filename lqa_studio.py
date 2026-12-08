@@ -443,6 +443,7 @@ class Studio:
         self.q = queue.Queue()
         self._trans_cancel = threading.Event()
         self._trans_busy = False
+        self._manual_transcript_started = False
         self._batch_pending = []
         # 所有转写共用同一个 WhisperModel，它不保证线程安全：转写页 / 批量 /
         # 监听目录 / 录音流水线可能同时开跑，必须串起来
@@ -4391,14 +4392,19 @@ class Studio:
             self.toggle_video()
 
     def _set_progress(self, sink, pct):
+        if sink == "log_watch_t":
+            if self._preserve_manual_transcript():
+                return
+            t0 = getattr(self, "_watch_trans_t0", None)
+        else:
+            t0 = getattr(self, "_trans_t0", None)
         text = "%d%%" % pct
-        t0 = getattr(self, "_trans_t0", None)
         if t0 and 0 < pct < 99:
             elapsed = time.time() - t0
             if elapsed > 2 and pct > 0:
                 remaining = elapsed * (100 - pct) / pct
                 text += " · 剩约 %s" % self._fmt_secs(remaining)
-        if sink == "log_t":
+        if sink in ("log_t", "log_watch_t"):
             self.prog_t.set(pct)
             self.lb_prog_t.configure(text=text)
         elif sink == "log_a":
@@ -4633,7 +4639,9 @@ class Studio:
                         self._append(self.txt_v, tr("已复制视频路径"))
                 except Exception:
                     pass
-        elif kind == "log_t":
+        elif kind in ("log_t", "log_watch_t"):
+            if kind == "log_watch_t" and self._preserve_manual_transcript():
+                return
             self._txt_edit_target = None
             self._append(self.txt_t, val)
         elif kind == "log_lang":
@@ -4712,7 +4720,9 @@ class Studio:
             self.txt_ocr.configure(state="disabled", fg=T.text)
             self.btn_ocr_read.configure_state("normal" if val.strip() else "disabled")
             self.status(t("msg_ocr_done"))
-        elif kind == "txt_path":
+        elif kind in ("txt_path", "watch_txt_path"):
+            if kind == "watch_txt_path" and self._preserve_manual_transcript():
+                return
             self._last_txt = val
             try:
                 self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(val, 70))
@@ -4740,7 +4750,9 @@ class Studio:
             self.txt_check.insert("end", val)
             self.txt_check.configure(state="disabled", fg=T.text)
             self.status(t("msg_check_done"))
-        elif kind == "edit_t":
+        elif kind in ("edit_t", "watch_edit_t"):
+            if kind == "watch_edit_t" and self._preserve_manual_transcript():
+                return
             self._txt_edit_target = val
             self.txt_t.configure(state="normal")
             self.txt_t._ph = False
@@ -6219,9 +6231,13 @@ class Studio:
             cancel = self._trans_cancel
         if getattr(self, "_trans_lock", None) is None:
             self._trans_lock = threading.Lock()
+        watching = sink == "log_watch_t"
         self._trans_lock.acquire()
         try:
-            self._trans_t0 = time.time()
+            if watching:
+                self._watch_trans_t0 = time.time()
+            else:
+                self._trans_t0 = time.time()
             self.q.put((sink, t("msg_transcribing") % model))
             self.q.put(("progress", sink, 0))
             audio = decode_16k(path, cancel)
@@ -6316,7 +6332,7 @@ class Studio:
                 self.q.put((sink, t("msg_saved_txt") % saved_name))
                 nchars = sum(len(l.split("] ", 1)[-1]) for l in lines) if lines else 0
                 self.q.put((sink, tr("共 %d 行 · %d 字") % (len(lines), nchars)))
-                self.q.put(("txt_path", out_txt))
+                self.q.put(("watch_txt_path" if watching else "txt_path", out_txt))
                 self._hist_update_text(path, "\n".join(lines))
             self.q.put(("progress", sink, 100))
             if saved and not quiet:
@@ -6331,6 +6347,8 @@ class Studio:
                     self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
             if sink == "log_t":
                 self.q.put(("edit_t", out_txt if saved and bind_edit_target else None))
+            elif watching:
+                self.q.put(("watch_edit_t", None))
             return out_txt if saved else False
         except FileNotFoundError as e:
             missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
@@ -6390,6 +6408,7 @@ class Studio:
                 return False
         self._cancel_txt_autosave()
         self._txt_edit_target = None
+        self._manual_transcript_started = True
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
         self.txt_t.configure(state="disabled", fg=T.text)
@@ -7469,8 +7488,12 @@ class Studio:
             self.q.put(("log_lang", tr("监听：新图片 %s → OCR") % os.path.basename(path)))
             threading.Thread(target=self._watch_ocr, args=(path,), daemon=True).start()
         elif ext in (".wav", ".mp3", ".m4a", ".flac"):
-            self.q.put(("log_t", tr("监听：新音频 %s → 转写") % os.path.basename(path)))
+            self.q.put(("log_watch_t", tr("监听：新音频 %s → 转写") % os.path.basename(path)))
             threading.Thread(target=self._watch_transcribe, args=(path,), daemon=True).start()
+
+    def _preserve_manual_transcript(self):
+        return bool(self._trans_busy or self._manual_transcript_started or self._txt_edit_target
+                    or (self.txt_t.cget("state") == "normal" and self.txt_t.edit_modified()))
 
     def _watch_ocr(self, path):
         if not self._ocr_claim(path):
@@ -7506,9 +7529,9 @@ class Studio:
                     self._watch_worker = None
                     return
             try:
-                self._transcribe(path, "log_t", cancel=threading.Event())
+                self._transcribe(path, "log_watch_t", cancel=threading.Event())
             except Exception as e:
-                self.q.put(("log_t", tr("监听转写失败 %s：%s") % (os.path.basename(path), e)))
+                self.q.put(("log_watch_t", tr("监听转写失败 %s：%s") % (os.path.basename(path), e)))
 
     def _claim_job(self, key, label=""):
         """长任务防重入：同一个 key 在跑时返回 False 并提示一句。
