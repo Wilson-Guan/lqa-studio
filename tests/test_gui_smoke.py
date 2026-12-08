@@ -2178,6 +2178,71 @@ def test_ocr_runs_serially(monkeypatch, tmp_path, make_tk_root):
     root.destroy()
 
 
+@pytest.mark.parametrize("scenario", ["queued-other", "failed-check", "duplicate-check"])
+def test_full_check_matches_only_its_accepted_ocr_request(studio_app, tmp_path, monkeypatch, scenario):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    other = tmp_path / "other.png"
+    selected = tmp_path / "selected.png"
+    library = tmp_path / "synthetic.db"
+    for source in (other, selected, library):
+        source.touch()
+    studio.st["langpack_db"] = str(library)
+    studio._gal_cur = str(selected)
+    real_thread = studio_module.threading.Thread
+    pending = []
+    fail_check = scenario == "failed-check"
+
+    def thread_factory(*args, **kwargs):
+        if kwargs.get("target") == studio._ocr_worker:
+            task_args = kwargs.get("args", ())
+            task_kwargs = kwargs.get("kwargs", {})
+            return SimpleNamespace(start=lambda: pending.append((task_args, task_kwargs)))
+        return real_thread(*args, **kwargs)
+
+    def recognize(command, **kwargs):
+        image = Path(command[1])
+        if fail_check and image == selected:
+            return SimpleNamespace(returncode=1, stdout="", stderr="synthetic OCR failure")
+        return SimpleNamespace(returncode=0, stdout=image.stem + " OCR", stderr="")
+
+    def run_next():
+        task_args, task_kwargs = pending.pop(0)
+        studio._ocr_worker(*task_args, **task_kwargs)
+
+    match = Mock()
+    monkeypatch.setattr(studio_module.threading, "Thread", thread_factory)
+    monkeypatch.setattr(studio_module, "run_hidden", recognize)
+    monkeypatch.setattr(studio, "_ocr_match_worker", match)
+
+    if scenario != "failed-check":
+        studio._do_ocr(str(other))
+    if scenario == "duplicate-check":
+        studio._do_ocr(str(selected))
+    studio._do_full_check()
+    if scenario == "failed-check":
+        studio._do_ocr(str(other))
+    assert len(pending) == 2
+
+    run_next()
+    match.assert_not_called()
+    run_next()
+    assert not pending
+    if scenario != "queued-other":
+        match.assert_not_called()
+        fail_check = False
+        studio._do_full_check()
+        run_next()
+
+    match.assert_called_once_with("selected OCR", str(library))
+    assert selected.with_suffix(".txt").read_text(encoding="utf-8").strip() == "selected OCR"
+    assert other.with_suffix(".txt").read_text(encoding="utf-8").strip() == "other OCR"
+
+
 def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path, make_tk_root):
     """单条消息处理失败不能弄死队列泵，也不能一声不响丢掉。"""
     app, root = _batch_app(monkeypatch, make_tk_root)
@@ -2468,7 +2533,7 @@ def test_delayed_callbacks_use_their_own_targets(monkeypatch, tmp_path, make_tk_
     Image.new("RGB", (20, 20)).save(b)
 
     seen = []
-    monkeypatch.setattr(app, "_ocr_worker", lambda path, langs="eng": seen.append(path))
+    monkeypatch.setattr(app, "_ocr_worker", lambda path, langs, *, match_after: seen.append(path))
     monkeypatch.setattr(app, "_ocr_claim", lambda path: True)
     monkeypatch.setattr(app, "_ocr_release", lambda path: None)
     app._gal_cur = str(b)

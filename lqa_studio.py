@@ -5695,12 +5695,7 @@ class Studio:
         threading.Thread(target=self._annotate_worker, args=(path,), daemon=True).start()
 
     def _do_full_check(self):
-        path = getattr(self, "_gal_cur", None)
-        if not path or not os.path.exists(path):
-            self.toast.show(t("msg_pick_shot"), "warn")
-            return
-        self._auto_match_after_ocr = True
-        self._do_ocr()
+        self._do_ocr(match_after=True)
 
     def _do_diff(self):
         path = getattr(self, "_gal_cur", None)
@@ -5918,7 +5913,7 @@ class Studio:
         with self._ocr_lock:
             self._ocr_inflight.discard(path)
 
-    def _do_ocr(self, path=None):
+    def _do_ocr(self, path=None, *, match_after=False):
         path = path or getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
@@ -5935,9 +5930,10 @@ class Studio:
         except Exception:
             langs = "eng+chi_sim"
         self.status(t("msg_ocr_running"))
-        threading.Thread(target=self._ocr_worker, args=(path, langs), daemon=True).start()
+        threading.Thread(target=self._ocr_worker, args=(path, langs),
+                         kwargs={"match_after": match_after}, daemon=True).start()
 
-    def _ocr_worker(self, path, langs="eng+chi_sim"):
+    def _ocr_worker(self, path, langs="eng+chi_sim", *, match_after=False):
         try:
             with self._ocr_guard():
                 r = run_hidden(["tesseract", path, "stdout", "-l", langs],
@@ -5955,8 +5951,7 @@ class Studio:
                 else:
                     message = t("msg_txt_save_fail") % (os.path.basename(txt_path), save_error)
                     self.q.put(("toast", (message, "err")))
-                if getattr(self, "_auto_match_after_ocr", False):
-                    self._auto_match_after_ocr = False
+                if match_after:
                     db = self.st.get("langpack_db", "")
                     if db and os.path.exists(db):
                         self.q.put(("status", tr("匹配语言包中…")))
