@@ -272,9 +272,7 @@ def _read(fn, default, attempts=3):
     return default
 
 
-def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
-           offset=0, *, readonly=False):
-    """查询历史；只读调用不创建或修复数据库，读取错误向调用方报告。"""
+def _match_conditions(query, kind, date_from, date_to):
     # 关键词里的 % 和 _ 要当字面字符（LQA 文案里 %s、player_name 很常见）
     like = like_literal(query)
     conds = ["(name LIKE ? ESCAPE '!' OR text LIKE ? ESCAPE '!')"]
@@ -288,6 +286,13 @@ def search(query, limit=100, kind=None, date_from=None, date_to=None, order="cre
     if date_to:
         conds.append("created<=?")
         args.append(date_to)
+    return conds, args
+
+
+def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
+           offset=0, *, readonly=False):
+    """查询历史；只读调用不创建或修复数据库，读取错误向调用方报告。"""
+    conds, args = _match_conditions(query, kind, date_from, date_to)
     order_sql = "size" if order == "size" else "created"
     # 排序加 id 兜底：同大小/同秒的条目顺序稳定，翻页才不会重复或漏行
     sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
@@ -302,20 +307,51 @@ def search(query, limit=100, kind=None, date_from=None, date_to=None, order="cre
     return _read(lambda con: con.execute(sql, args).fetchall(), [])
 
 
+def search_page(query, limit, kind=None, date_from=None, date_to=None, order="created",
+                *, cursor=None):
+    """返回历史页、下一页游标、首屏匹配总数；读取失败返回 None。
+
+    游标固定本次查询的最大 ID，再从上一页末尾的排序值和 ID 继续。
+    所以新行等刷新再出现；即使末尾那一行已被删除，仍能向后翻。
+    """
+    limit = max(int(limit), 1)
+    order_sql = "size" if order == "size" else "created"
+
+    def read_page(con):
+        conds, args = _match_conditions(query, kind, date_from, date_to)
+        total = None
+        if cursor is None:
+            con.execute("BEGIN")
+            max_id = con.execute("SELECT COALESCE(MAX(id), 0) FROM items").fetchone()[0]
+        else:
+            max_id, last_value, last_id = cursor
+        conds.append("id<=?")
+        args.append(max_id)
+        if cursor is None:
+            total = con.execute("SELECT COUNT(*) FROM items WHERE " + " AND ".join(conds),
+                                args).fetchone()[0]
+        elif last_value is None:
+            conds.append(f"{order_sql} IS NULL AND id<?")
+            args.append(last_id)
+        else:
+            conds.append(f"(({order_sql}, id)<(?, ?) OR {order_sql} IS NULL)")
+            args.extend([last_value, last_id])
+        sql = ("SELECT kind, path, name, size, text, created, id FROM items WHERE "
+               + " AND ".join(conds) + f" ORDER BY {order_sql} DESC, id DESC LIMIT ?")
+        found = con.execute(sql, [*args, limit + 1]).fetchall()
+        next_cursor = None
+        if len(found) > limit:
+            last = found[limit - 1]
+            last_value = last[3] if order_sql == "size" else last[5]
+            next_cursor = (max_id, last_value, last[6])
+        return [row[:6] for row in found[:limit]], next_cursor, total
+
+    return _read(read_page, None)
+
+
 def count_matches(query, kind=None, date_from=None, date_to=None):
     """当前条件下总共有多少条（用来区分「只显示了前 N 条」）。"""
-    like = like_literal(query)
-    conds = ["(name LIKE ? ESCAPE '!' OR text LIKE ? ESCAPE '!')"]
-    args = [like, like]
-    if kind:
-        conds.append("kind=?")
-        args.append(kind)
-    if date_from:
-        conds.append("created>=?")
-        args.append(date_from)
-    if date_to:
-        conds.append("created<=?")
-        args.append(date_to)
+    conds, args = _match_conditions(query, kind, date_from, date_to)
     sql = "SELECT COUNT(*) FROM items WHERE " + " AND ".join(conds)
     return _read(lambda con: con.execute(sql, args).fetchone()[0], 0)
 

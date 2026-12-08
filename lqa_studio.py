@@ -3189,6 +3189,7 @@ class Studio:
         self._hist_paths = []
         self._hist_texts = []
         self._hist_flt = None
+        self._hist_cursor = None
         self._hist_total = 0
         self._refresh_hist_stats()
         self._do_history_search()
@@ -3426,7 +3427,7 @@ class Studio:
             msg += "  ·  " + t("hist_filtered")
         self.lb_hist_info.configure(text=msg)
         # 还有下一页就露出「加载更多」，翻到底就收起
-        if not missing_only and shown < total:
+        if not missing_only and self._hist_cursor is not None:
             if not self.btn_hist_more.winfo_manager():
                 self.btn_hist_more.pack(side="right")
         else:
@@ -3439,6 +3440,7 @@ class Studio:
         seq = getattr(self, "_hist_missing_seq", 0) + 1
         self._hist_missing_seq = seq
         self._hist_flt = flt
+        self._hist_cursor = None
         self._hist_missing_rows = None
         self._hist_missing_pending = 0
         self._hist_missing_scan_capped = False
@@ -3463,8 +3465,8 @@ class Studio:
             rows = [row for row in rows if is_path_confirmed_missing(row[1])]
             self._apply_hist_missing(seq, rows)
             return
-        rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order, 0)
-        self._hist_total = history.count_matches(q, kind, date_from, date_to)
+        rows, self._hist_cursor, self._hist_total = history.search_page(
+            q, HIST_PAGE, kind, date_from, date_to, order) or ([], None, 0)
         self._fill_hist_rows(rows)
 
     def _hist_missing_worker(self, rows, seq):
@@ -3509,15 +3511,21 @@ class Studio:
         if missing_switch is not None and missing_switch.get():
             return
         flt = getattr(self, "_hist_flt", None)
-        if not flt:
+        if not flt or self._hist_cursor is None:
             return
         q, kind, date_from, date_to, order = flt
-        rows = history.search(q, HIST_PAGE, kind, date_from, date_to, order,
-                              len(self._hist_paths))
+        page = history.search_page(q, HIST_PAGE, kind, date_from, date_to, order,
+                                   cursor=self._hist_cursor)
+        if page is None:
+            return
+        rows, self._hist_cursor, _total = page
         self._hist_append(rows)
         self._style_hist_rows()
         self._update_hist_empty_state()
-        self._hist_info(getattr(self, "_hist_total", len(self._hist_paths)))
+        shown = len(self._hist_paths)
+        self._hist_total = (shown if self._hist_cursor is None
+                            else max(self._hist_total, shown + 1))
+        self._hist_info(self._hist_total)
 
     def _hist_menu_items(self, path, has_text=False):
         """历史页右键菜单项（抽出来方便测试，不用真的弹菜单）。"""

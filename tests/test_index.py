@@ -312,6 +312,38 @@ def test_search_offset_pages_without_gaps_or_dupes(db, tmp_path):
     assert index.search("", limit=3, offset=100) == []
 
 
+@pytest.mark.parametrize("order", ["created", "size"])
+def test_search_page_keeps_order_across_tied_and_null_sort_values(db, tmp_path, order):
+    import sqlite3
+    from contextlib import closing
+
+    paths = [_mk(tmp_path, f"item_{number}.png", text="line 100%", size=8) for number in range(5)]
+    _mk(tmp_path, "literal_decoy.png", text="line 100x")
+    _mk(tmp_path, "wrong_kind.wav", kind="audio", text="line 100%")
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.executemany("UPDATE items SET created=1000 WHERE path=?",
+                               [(path,) for path in paths])
+        if order == "size":
+            connection.executemany("UPDATE items SET size=NULL WHERE path=?",
+                                   [(path,) for path in paths[1:3]])
+        else:
+            connection.executemany("UPDATE items SET created=NULL WHERE path=?",
+                                   [(path,) for path in paths[1:3]])
+
+    filters = dict(kind="shot", order=order)
+    if order == "size":
+        filters.update(date_from=900, date_to=1100)
+        _mk(tmp_path, "wrong_date.png", text="line 100%")
+    expected = index.search("100%", **filters)
+    assert [row[1] for row in expected] == [paths[number] for number in (4, 3, 0, 2, 1)]
+    page, cursor, total = index.search_page("100%", 2, **filters)
+    assert page == expected[:2] and total == 5 and cursor is not None
+    following, cursor, total = index.search_page("100%", 2, cursor=cursor, **filters)
+    assert following == expected[2:4] and total is None and cursor is not None
+    last, cursor, total = index.search_page("100%", 2, cursor=cursor, **filters)
+    assert last == expected[4:] and cursor is None and total is None
+
+
 def test_judgment_rows_newest_first_and_limited(db):
     import sqlite3
     import time

@@ -3680,6 +3680,85 @@ def test_history_load_more_pages_through_all_matches(studio_app, monkeypatch, tm
     root.update()
 
 
+@pytest.mark.parametrize("order", ["created", "size"])
+@pytest.mark.parametrize("change", ["insert", "delete-boundary"])
+def test_history_paging_survives_background_mutation(studio_app, monkeypatch, tmp_path, order, change):
+    from contextlib import closing
+    import sqlite3
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    history = studio_module.history
+    monkeypatch.setattr(studio_module, "HIST_PAGE", 2)
+    originals = []
+    for position in range(5):
+        source = tmp_path / f"match_{position}.png"
+        source.write_bytes(b"old")
+        assert history.add("shot", str(source))
+        originals.append(str(source))
+    with closing(sqlite3.connect(history.DB_PATH)) as connection, connection:
+        connection.execute("UPDATE items SET created=1000")
+    expected = originals[::-1]
+    studio.var_hist.set("match_")
+    if order == "size":
+        studio.cb_hist_order.set(studio_module.t("label_sort_size"))
+    studio._do_history_search()
+    assert studio._hist_paths == expected[:2]
+    assert studio.btn_hist_more.winfo_manager() == "pack"
+    studio.lb_hist.selection_set(0)
+
+    if change == "insert":
+        for name, contents in (("large", b"longer"), ("small", b"x")):
+            source = tmp_path / f"match_{name}.png"
+            source.write_bytes(contents)
+            assert history.add("shot", str(source))
+    else:
+        assert history.delete_by_path(expected[1], strict=True)
+        for path in expected[3:]:
+            assert history.delete_by_path(path, strict=True)
+        expected = expected[:3]
+
+    studio._load_more_hist()
+    if change == "insert":
+        assert studio._hist_paths == expected[:4]
+        assert studio.btn_hist_more.winfo_manager() == "pack"
+        studio._load_more_hist()
+    assert studio._hist_paths == expected
+    assert studio.lb_hist.curselection() == (0,)
+    assert studio.btn_hist_more.winfo_manager() == ""
+    assert studio.lb_hist_info.cget("text").startswith(
+        studio_module.t("hist_match_count") % len(expected))
+
+    studio._do_history_search()
+    actual = history.search("match_", limit=10, order=order)
+    assert studio._hist_paths == [row[1] for row in actual[:2]]
+
+
+def test_history_can_retry_a_page_read_failure(studio_app, monkeypatch, tmp_path):
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    history = studio_module.history
+    monkeypatch.setattr(studio_module, "HIST_PAGE", 1)
+    for name in ("older", "newer"):
+        assert history.add("shot", str(tmp_path / f"{name}.png"))
+    expected = [row[1] for row in history.search("")]
+    studio._do_history_search()
+    search_page = history.search_page
+    fail_once = Mock(side_effect=[None, search_page("", 1, cursor=studio._hist_cursor)])
+    monkeypatch.setattr(history, "search_page", fail_once)
+
+    studio._load_more_hist()
+    assert studio._hist_paths == expected[:1]
+    assert studio.btn_hist_more.winfo_manager() == "pack"
+    studio._load_more_hist()
+    assert studio._hist_paths == expected
+    assert studio.btn_hist_more.winfo_manager() == ""
+    first, second = fail_once.call_args_list
+    assert first == second
+
+
 def test_judgment_ledger_export_and_no_clobber(studio_app, monkeypatch, tmp_path):
     """统计台账不该覆盖刚搜出来的译文；台账要能导出 CSV。"""
     import csv
@@ -8441,9 +8520,9 @@ def test_history_search_only_queries_active_mode(studio_app, tmp_path, monkeypat
         studio_module.history.add("shot", str(path))
 
     search = Mock(wraps=studio_module.history.search)
-    count_matches = Mock(wraps=studio_module.history.count_matches)
+    search_page = Mock(wraps=studio_module.history.search_page)
     monkeypatch.setattr(studio_module.history, "search", search)
-    monkeypatch.setattr(studio_module.history, "count_matches", count_matches)
+    monkeypatch.setattr(studio_module.history, "search_page", search_page)
     studio.var_hist.set("synthetic")
     studio.sw_hist_missing.set(missing_only)
     studio._do_history_search()
@@ -8452,10 +8531,14 @@ def test_history_search_only_queries_active_mode(studio_app, tmp_path, monkeypat
         {str(absent)} if missing_only else {str(available), str(absent)}
     )
     assert studio._hist_total == (1 if missing_only else 2)
-    assert search.call_count == 1
-    expected_limit = studio_module.HIST_MISSING_SCAN + 1 if missing_only else studio_module.HIST_PAGE
-    assert search.call_args.args[:2] == ("synthetic", expected_limit)
-    assert count_matches.call_count == (0 if missing_only else 1)
+    if missing_only:
+        search.assert_called_once()
+        assert search.call_args.args[:2] == ("synthetic", studio_module.HIST_MISSING_SCAN + 1)
+        search_page.assert_not_called()
+    else:
+        search.assert_not_called()
+        search_page.assert_called_once()
+        assert search_page.call_args.args[:2] == ("synthetic", studio_module.HIST_PAGE)
     root.update()
 
 
