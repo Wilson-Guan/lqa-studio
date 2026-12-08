@@ -5167,6 +5167,59 @@ def test_lang_search_can_filter_hit_column(studio_app, tmp_path, monkeypatch):
     root.update()
 
 
+def test_lang_col_filter_survives_ui_language_switch(studio_app, tmp_path, monkeypatch):
+    """切界面语言后「命中列」必须保留，不能悄悄退回全列。
+
+    2026-12-08 语言包巡检报的 P1：转写途中把界面从简中切成英文，之前选的
+    「中文命中」是简中下的文案，切语言后对不上 `t("label_hit_zh")`，
+    `lang_col_value` 返回 None，搜索静默按全列跑——于是「只看中文列」的结果里
+    混进只在英文列命中的条目。
+    """
+    import sqlite3
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("1", "k1", "魔法技巧", "magic trick"),
+        ("2", "k2", "魔法城堡", "castle"),
+        ("3", "k3", "普通物品", "magic wand"),
+    ])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+    studio.select("lang")
+    root.update()
+
+    studio.var_lang.set("magic")
+    studio.cb_lang_col.set(L.t("label_hit_zh"))
+    studio._do_lang_search()
+    assert studio._lang_rows == [], "中文列里没有 magic"
+    assert studio._lang_col_sel == "zh"
+
+    try:
+        set_lang("en")
+        studio.st["ui_lang"] = "en"
+        studio._rebuild_ui()
+        studio.select("lang")
+        root.update()
+        assert L.lang_col_value(studio.cb_lang_col.get()) == "zh", \
+            "切到英文后列选择丢了：%r" % (studio.cb_lang_col.get(),)
+
+        studio.var_lang.set("magic")
+        studio._do_lang_search()
+        assert studio._lang_rows == [], \
+            "切语言后筛选退回全列，把英文列命中混进来了：%r" % (
+                [r[0] for r in studio._lang_rows],)
+    finally:
+        set_lang("zh")
+        studio.st["ui_lang"] = "zh"
+
+
 def test_lang_search_treats_wildcards_as_literal(studio_app, tmp_path, monkeypatch):
     """语言包搜索同样按字面匹配 % 和 _。
 

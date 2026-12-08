@@ -338,6 +338,14 @@ def lang_col_value(label, default=None):
     return default
 
 
+def lang_col_label(value):
+    """`lang_col_value` 的反向：值 → 当前界面语言下的显示文字。"""
+    for val, key in LANG_COLS:
+        if val == value:
+            return t(key)
+    return t("label_all")
+
+
 def scale_label(key):
     if key == "auto":
         return t("scale_auto")
@@ -1805,7 +1813,9 @@ class Studio:
         label_width = max(map(filter_font.measure, columns))
         digit_width = max(1, filter_font.measure("0"))
         self.cb_lang_col.configure(width=max(9, math.ceil(label_width / digit_width) + 1))
-        self.cb_lang_col.set(t("label_all"))
+        # 列选择要跨「切界面语言 / 重建界面」保留：只存显示文字的话，切到英文后
+        # 旧的「中文命中」对不上新文案，`lang_col_value` 返回 None，搜索静默退回全列。
+        self.cb_lang_col.set(lang_col_label(getattr(self, "_lang_col_sel", "all")))
         self.cb_lang_col.pack(side="left", padx=(0, 8))
         self.cb_lang_col.bind("<<ComboboxSelected>>", lambda e: self._do_lang_search())
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88, height=34,
@@ -1987,7 +1997,8 @@ class Studio:
         words = [w for w in q.split() if w]
         if not words:
             words = [q]
-        col = lang_col_value(self.cb_lang_col.get())
+        col = lang_col_value(self.cb_lang_col.get(), getattr(self, "_lang_col_sel", "all"))
+        self._lang_col_sel = col
         try:
             rows = langpack_page(db, words, col)
         except Exception as e:
