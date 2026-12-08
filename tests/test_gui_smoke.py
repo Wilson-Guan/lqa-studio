@@ -1023,7 +1023,6 @@ def test_bug_report_includes_window_title(monkeypatch, tmp_path, make_tk_root):
     app.out_shot = str(tmp_path)
 
     app._save_shot(Image.new("RGB", (40, 30), (1, 2, 3)))
-    assert app._last_shot_win == "Silver City - Battle"
 
     app._gal_cur = str(next(tmp_path.glob("*.png")))
     app.txt_ocr.configure(state="normal")
@@ -5552,6 +5551,48 @@ def test_instant_save_failure_is_visible(studio_app, monkeypatch):
     root.update()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+def test_shot_report_only_uses_its_own_window_title(studio_root, monkeypatch, tmp_path, mode):
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "captures"),
+                    ui_lang="en", shot_watermark=False, auto_ocr=False)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (mode == "lite")
+    studio.sw_after.set(False)
+    titles = Mock(side_effect=["Synthetic Editor A", "Synthetic Editor B", OSError("unavailable")])
+    monkeypatch.setattr(studio_module, "foreground_window_title", titles)
+    copy_report = Mock(return_value=True)
+    monkeypatch.setattr(studio_module, "copy_text", copy_report)
+    image = Image.new("RGB", (32, 18), "white")
+    earlier = studio._save_shot(image, "_a")
+    later = studio._save_shot(image, "_b")
+    unknown = tmp_path / "imported.png"
+    image.save(unknown)
+
+    for path, expected in ((later, "Synthetic Editor B"), (earlier, "Synthetic Editor A"),
+                           (str(unknown), None)):
+        studio._show_gal(path)
+        studio._copy_shot_report()
+        report = copy_report.call_args.args[0]
+        assert studio_module.t("rep_shot") % path in report
+        for title in ("Synthetic Editor A", "Synthetic Editor B"):
+            assert ((studio_module.t("rep_window") % title) in report) == (title == expected)
+
+    failed = studio._save_shot(image, "_unavailable")
+    studio._copy_shot_report()
+    report = copy_report.call_args.args[0]
+    assert studio_module.t("rep_shot") % failed in report
+    assert (studio_module.t("rep_window") % "").rstrip() not in report
+    studio._show_gal(later)
+    studio._copy_shot_report()
+    assert studio_module.t("rep_window") % "Synthetic Editor B" in copy_report.call_args.args[0]
+    assert titles.call_count == 3
+
+
 def test_shot_report_labels_judgment_not_ocr(studio_app, monkeypatch, tmp_path):
     """结果框里是判读行时，复制报告的标题应写「判读结果」而不是「OCR 文本」。"""
     import lqa_studio as L
@@ -5666,7 +5707,7 @@ def test_shot_report_button_copies_basic_info_in_lite(studio_root, monkeypatch, 
     assert studio.is_lite == (initial_mode == "lite")
     source = tmp_path / "sample.png"
     Image.new("RGB", (40, 30)).save(source)
-    studio._last_shot_win = "Synthetic window"
+    studio._shot_window_titles[str(source)] = "Synthetic window"
     translate = studio_module.t
     basic_report = [
         translate("rep_shot") % str(source),

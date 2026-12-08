@@ -358,6 +358,7 @@ def scale_value(label, default="auto"):
     return default
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
+SHOT_REPORT_WINDOW_LIMIT = 512
 
 # 判读四档：utils.grade_translation() 保持纯函数（测试断言中文），界面再翻
 GRADE_KEYS = {"致命": "grade_fatal", "需修": "grade_fix",
@@ -475,6 +476,7 @@ class Studio:
         self._watch_stop = None
         self._watch_dir_current = ""
         self._shot_delay_job = None
+        self._shot_window_titles = {}
         self.cap = None
         self.cap_path = None
         self._audio_error_capture = None
@@ -5133,9 +5135,14 @@ class Studio:
             img = img.convert("RGB")
         img.save(path)
         try:
-            self._last_shot_win = foreground_window_title()
+            title = foreground_window_title()
         except Exception:
-            self._last_shot_win = ""
+            title = ""
+        self._shot_window_titles.pop(path, None)
+        if title:
+            self._shot_window_titles[path] = title
+            if len(self._shot_window_titles) > SHOT_REPORT_WINDOW_LIMIT:
+                self._shot_window_titles.pop(next(iter(self._shot_window_titles)))
         self._hist_add("shot", path)
         # 画廊刷新要重建缩略图（约 0.2s）、写剪贴板约 0.13s，都别压在截图动作上；
         # 但先指好当前截图，否则「存完自动 OCR」会去读上一张
@@ -5350,6 +5357,7 @@ class Studio:
     def _del_gal(self, path):
         try:
             os.remove(path)
+            self._shot_window_titles.pop(path, None)
             history.delete_by_path(path)
             self._load_gallery()
             self.toast.show(t("msg_deleted"), "ok")
@@ -5686,7 +5694,7 @@ class Studio:
         except Exception:
             pass
         lines = [t("rep_shot") % path, t("rep_time") % when, t("rep_size") % size]
-        win = getattr(self, "_last_shot_win", "")
+        win = self._shot_window_titles.get(path)
         if win:
             lines.append(t("rep_window") % win)
         if not self.is_lite:
