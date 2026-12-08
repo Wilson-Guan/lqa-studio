@@ -2799,6 +2799,54 @@ def test_transcribe_window_setting_is_used(studio_app, monkeypatch, tmp_path):
     assert media.with_suffix(".txt").is_file()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+@pytest.mark.parametrize("segment_count", [0, 1])
+def test_transcribe_cancelled_as_final_window_finishes(
+        studio_root, tmp_path, monkeypatch, mode, segment_count):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, ui_lang="en")
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    studio = studio_module.Studio(studio_root)
+    media = tmp_path / "source.wav"
+    previous = media.with_suffix(".txt")
+    previous.write_bytes(b"previous transcript\n")
+    history_update = Mock()
+    monkeypatch.setattr(studio, "_hist_update_text", history_update)
+    length = studio_module.SR16
+    monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(length))
+    monkeypatch.setattr(studio_module, "plan_windows", lambda audio, **kwargs: [(0, length)])
+
+    def segments():
+        if segment_count:
+            yield SimpleNamespace(start=0.0, end=0.5, text="final window")
+        studio.stop_transcribe()
+
+    model = Mock()
+    model.transcribe.side_effect = lambda chunk, **kwargs: (segments(), None)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    assert studio.is_lite == (mode == "lite")
+    assert studio._claim_transcribe()
+
+    studio._transcribe_job(str(media))
+
+    model.transcribe.assert_called_once()
+    assert not studio._trans_busy
+    assert studio._trans_cancel.is_set()
+    assert list(tmp_path.glob("source*.txt")) == [previous]
+    assert previous.read_bytes() == b"previous transcript\n"
+    history_update.assert_not_called()
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    assert ("log_t", studio_module.t("msg_cancel_partial") % segment_count) in messages
+    assert [message for message in messages if message[0] == "progress"][-1] == (
+        "progress", "log_t", 0)
+    assert not any(message[0] in {"txt_path", "edit_t"} for message in messages)
+
+
 def _mode_app(monkeypatch, mode, make_tk_root):
     """按指定模式建 Studio：Lite 必须没有判读相关控件，Pro 必须有。"""
     import lqa_studio as L

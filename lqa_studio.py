@@ -6276,7 +6276,7 @@ class Studio:
                                     min(99, int((off + s.end) / total * 100))))
                 if stopped:
                     break
-            if stopped:
+            if stopped or cancel.is_set():
                 self.q.put((sink, t("msg_cancel_partial") % len(lines)))
                 self.q.put(("progress", sink, 0))
                 return None
