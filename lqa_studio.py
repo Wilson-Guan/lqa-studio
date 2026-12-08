@@ -7902,16 +7902,17 @@ class Studio:
             self.toast.show(t("msg_cfg_import_fail") % e, "err")
 
     def save_st(self):
-        self.st["model"] = self.cb_model.get()
-        self.st["lang"] = self.cb_lang.get()
+        settings = dict(self.st)
+        settings["model"] = self.cb_model.get()
+        settings["lang"] = self.cb_lang.get()
         try:
-            self.st["video_w"], self.st["video_h"], _ox, _oy = self._cur_res()
-            self.st["video_res"] = self.cb_res.get()
-            self.st["fps"] = int(self.cb_fps.get())
+            settings["video_w"], settings["video_h"], _ox, _oy = self._cur_res()
+            settings["video_res"] = self.cb_res.get()
+            settings["fps"] = int(self.cb_fps.get())
         except Exception:
             pass
-        self.st["keep_raw_video"] = self.sw_keep_raw.get()
-        self.st["video_audio"] = self.sw_va_default.get()
+        settings["keep_raw_video"] = self.sw_keep_raw.get()
+        settings["video_audio"] = self.sw_va_default.get()
         # 录屏页的点击高亮/输出选项平时靠控件回调即时写 st；这里再按当前
         # 控件状态兜一次，导入设置或程序化改值后也不会存到旧值
         for attr, key in (("sw_hl", "click_highlight"),
@@ -7920,57 +7921,57 @@ class Studio:
             sw = getattr(self, attr, None)
             if sw is not None:
                 try:
-                    self.st[key] = bool(sw.get())
+                    settings[key] = bool(sw.get())
                 except Exception:
                     pass
         try:
-            self.st["click_hl_duration"] = self.cb_hl_dur.get()
-            self.st["click_hl_color"] = color_value(self.cb_hl_color.get())
+            settings["click_hl_duration"] = self.cb_hl_dur.get()
+            settings["click_hl_color"] = color_value(self.cb_hl_color.get())
         except Exception:
             pass
-        self.st["feishu_token"] = self.var_feishu_token.get().strip()
-        self.st["feishu_sheet"] = self.var_feishu_sheet.get().strip()
-        self.st["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
-        self.st["beam_size"] = int(self.cb_beam.get())
+        settings["feishu_token"] = self.var_feishu_token.get().strip()
+        settings["feishu_sheet"] = self.var_feishu_sheet.get().strip()
+        settings["feishu_col"] = self.var_feishu_col.get().strip().upper() or "I"
+        settings["beam_size"] = int(self.cb_beam.get())
         try:
-            self.st["trans_window"] = int(self.cb_trans_window.get())
+            settings["trans_window"] = int(self.cb_trans_window.get())
         except Exception:
-            self.st["trans_window"] = int(self.st.get("trans_window", 20))
-        self.st["vad_filter"] = self.sw_vad.get()
-        self.st["seg_sens"] = self.cb_seg.get()
+            settings["trans_window"] = int(settings.get("trans_window", 20))
+        settings["vad_filter"] = self.sw_vad.get()
+        settings["seg_sens"] = self.cb_seg.get()
         if not self.is_lite:
-            self.st["auto_ocr"] = bool(self.sw_ocr_after.get())
-            self.st["diarize"] = self.sw_diarize.get()
-            self.st["hf_token"] = self.var_hf_token.get().strip()
-            self.st["llm_judge"] = self.sw_llm.get()
-            self.st["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
+            settings["auto_ocr"] = bool(self.sw_ocr_after.get())
+            settings["diarize"] = self.sw_diarize.get()
+            settings["hf_token"] = self.var_hf_token.get().strip()
+            settings["llm_judge"] = self.sw_llm.get()
+            settings["llm_model"] = self.var_llm_model.get().strip() or "qwen3.5:4b"
             # 这三项原来根本没写回设置：选了后端、改了端点、填了 key 都会被丢掉
-            self.st["llm_backend"] = self.cb_llm_backend.get() or "ollama"
-            self.st["llm_endpoint"] = self.var_llm_ep.get().strip() or "http://localhost:11434"
-            self.st["llm_api_key"] = self.var_llm_key.get().strip()
-        self.st["watch_enabled"] = self.sw_watch.get()
-        self.st["video_quality"] = quality_value(self.cb_quality.get())
+            settings["llm_backend"] = self.cb_llm_backend.get() or "ollama"
+            settings["llm_endpoint"] = self.var_llm_ep.get().strip() or "http://localhost:11434"
+            settings["llm_api_key"] = self.var_llm_key.get().strip()
+        settings["watch_enabled"] = self.sw_watch.get()
+        settings["video_quality"] = quality_value(self.cb_quality.get())
         old_lang = self.st.get("ui_lang", "zh")
         old_theme = self.st.get("theme", "dark")
         old_scale = self.st.get("ui_scale", "auto")
         old_mode = self.st.get("mode", "pro")
-        self.st["ui_lang"] = self.cb_ui_lang.get()
-        self.st["theme"] = self.cb_theme.get()
-        self.st["ui_scale"] = scale_value(self.cb_scale.get())
-        self.st["mode"] = "lite" if self.cb_mode.get() == t("mode_lite") else "pro"
-        changed = (self.st["ui_lang"] != old_lang or self.st["theme"] != old_theme
-                   or self.st["ui_scale"] != old_scale or self.st["mode"] != old_mode)
-        busy = self._task_busy()
-        # 正在录屏/录音/转写时不重建界面；这时也不能把运行语言切过去，
-        # 否则页头按新语言重画、页面里的控件还是旧语言（英文标题配中文按钮）。
-        set_lang(old_lang if (changed and busy) else self.st["ui_lang"])
-        ok_saved = save_settings(self.st)
-        self._dirs()
-        if ok_saved is False:          # 只有明确失败才拦；测试里桩化返回 None 不算
+        settings["ui_lang"] = self.cb_ui_lang.get()
+        settings["theme"] = self.cb_theme.get()
+        settings["ui_scale"] = scale_value(self.cb_scale.get())
+        settings["mode"] = "lite" if self.cb_mode.get() == t("mode_lite") else "pro"
+        changed = (settings["ui_lang"] != old_lang or settings["theme"] != old_theme
+                   or settings["ui_scale"] != old_scale or settings["mode"] != old_mode)
+        if save_settings(settings) is False:
             msg = t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40)
             self.toast.show(msg, "err")
             self.status(msg)
             return
+        self.st = settings
+        busy = self._task_busy()
+        # 正在录屏/录音/转写时不重建界面；这时也不能把运行语言切过去，
+        # 否则页头按新语言重画、页面里的控件还是旧语言（英文标题配中文按钮）。
+        set_lang(old_lang if (changed and busy) else self.st["ui_lang"])
+        self._dirs()
         try:
             self._apply_watch_setting()
         except Exception:

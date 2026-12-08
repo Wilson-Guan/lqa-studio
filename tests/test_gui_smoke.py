@@ -1466,6 +1466,78 @@ def test_save_st_surfaces_write_failure(monkeypatch, make_tk_root):
     root.destroy()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+def test_save_settings_preserves_running_state_until_written(studio_root, monkeypatch, tmp_path, mode):
+    import json
+    from pathlib import Path
+
+    from i18n import get_lang, set_lang
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "captures"))
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    monkeypatch.setattr(studio_module, "save_settings", utils.save_settings)
+    target = Path(utils.SETTINGS_PATH)
+    monkeypatch.setattr(studio_module, "SETTINGS_PATH", str(target))
+    assert utils.save_settings(settings)
+    original = target.read_bytes()
+    previous_lang = get_lang()
+    try:
+        studio = studio_module.Studio(studio_root)
+        assert studio.is_lite is (mode == "lite")
+        studio.select("settings")
+        studio_root.update()
+        model_control = studio.cb_model
+        model_control.set("small")
+        studio.cb_ui_lang.set("en")
+        studio.cb_theme.set("light")
+        studio.sw_watch.set(True)
+        previous = studio.st.copy()
+        shown, rebuild, watch, dirs = Mock(), Mock(), Mock(), Mock()
+        monkeypatch.setattr(studio.toast, "show", shown)
+        monkeypatch.setattr(studio, "_rebuild_ui", rebuild)
+        monkeypatch.setattr(studio, "_apply_watch_setting", watch)
+        monkeypatch.setattr(studio, "_dirs", dirs)
+        requested = dict(model="small", ui_lang="en", theme="light", watch_enabled=True)
+        saved = []
+        replace = studio_module.os.replace
+
+        def reject_write(source, destination):
+            if destination == str(target):
+                saved.append(json.loads(Path(source).read_text(encoding="utf-8")))
+                raise PermissionError("synthetic locked settings file")
+            return replace(source, destination)
+
+        expected = studio_module.t("msg_settings_save_fail") % studio_module.shorten(str(target), 40)
+        with monkeypatch.context() as fault:
+            fault.setattr(studio_module.os, "replace", reject_write)
+            studio.save_st()
+        attempted, = saved
+        assert {key: attempted[key] for key in requested} == requested
+        assert target.read_bytes() == original
+        assert studio.st == previous and get_lang() == previous["ui_lang"]
+        assert studio.cb_model is model_control and model_control.get() == "small"
+        assert studio.cb_ui_lang.get() == "en" and studio.sw_watch.get()
+        rebuild.assert_not_called()
+        watch.assert_not_called()
+        dirs.assert_not_called()
+        shown.assert_called_once_with(expected, "err")
+
+        shown.reset_mock()
+        studio.save_st()
+        persisted = json.loads(target.read_text(encoding="utf-8"))
+        assert {key: persisted[key] for key in requested} == requested
+        assert {key: studio.st[key] for key in requested} == requested
+        assert get_lang() == "en"
+        rebuild.assert_called_once_with()
+        watch.assert_called_once_with()
+        dirs.assert_called_once_with()
+        shown.assert_called_once_with(studio_module.t("msg_visual_applied"), "ok")
+    finally:
+        set_lang(previous_lang)
+
+
 def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path, make_tk_root):
     """关于页要有「打开日志目录」，且优先定位到 error.log。"""
     import lqa_studio as L
