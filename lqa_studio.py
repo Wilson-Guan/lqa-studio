@@ -7654,14 +7654,19 @@ class Studio:
             return
         try:
             with self._ocr_guard():
-                r = run_hidden(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
-                               capture_output=True, text=True, encoding="utf-8",
-                               timeout=180)
-            text = (r.stdout or "").strip()
+                result = run_hidden(["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+                                    capture_output=True, text=True, encoding="utf-8",
+                                    timeout=180)
+            if result.returncode != 0:
+                detail = " ".join((result.stderr or "").split())[:200]
+                raise RuntimeError(detail or "tesseract (%d)" % result.returncode)
+            text = (result.stdout or "").strip()
             self._hist_add("shot", path, text)
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
-        except Exception as e:
-            self.q.put(("log_lang", tr("OCR 失败 %s：%s") % (os.path.basename(path), e)))
+        except Exception as error:
+            detail = str(error)
+            append_failure_log(os.path.join(HERE, "logs"), "ocr", detail)
+            self.q.put(("log_lang", tr("OCR 失败 %s：%s") % (os.path.basename(path), detail)))
         finally:
             self._ocr_release(path)
 

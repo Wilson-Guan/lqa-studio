@@ -9,6 +9,8 @@ import queue
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -64,6 +66,51 @@ def test_finished_file_is_picked_up_once(watcher, tmp_path):
     assert calls[0][1] == 500
     time.sleep(0.3)
     assert len(calls) == 1, "同一个文件被重复处理：%r" % (calls,)
+
+
+@pytest.mark.parametrize("has_history", [False, True], ids=["new", "existing"])
+@pytest.mark.parametrize("stderr", ["synthetic engine error", ""], ids=["stderr", "exit-code"])
+def test_watch_ocr_does_not_index_output_from_failed_process(
+        tmp_path, monkeypatch, has_history, stderr):
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    source = tmp_path / "synthetic.png"
+    Image.new("RGB", (24, 16), "white").save(source)
+    original = source.read_bytes()
+    path = str(source)
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.q = queue.Queue()
+    engine = Mock(return_value=SimpleNamespace(returncode=2, stdout="incomplete OCR", stderr=stderr))
+    failure_log = Mock()
+    monkeypatch.setattr(studio_module, "run_hidden", engine)
+    monkeypatch.setattr(studio_module, "append_failure_log", failure_log)
+
+    history = studio_module.history
+    if has_history:
+        assert history.add("shot", path, "previous valid OCR")
+    previous = history.search("", kind="shot")
+    studio._watch_ocr(path)
+
+    assert history.search("", kind="shot") == previous
+    assert not history.search("incomplete OCR", kind="shot")
+    assert source.read_bytes() == original
+    detail = stderr or "tesseract (2)"
+    failure_log.assert_called_once()
+    assert failure_log.call_args.args[1:] == ("ocr", detail)
+    assert studio.q.get_nowait() == (
+        "log_lang", studio_module.tr("OCR 失败 %s：%s") % (source.name, detail))
+    assert studio.q.empty()
+
+    engine.return_value = SimpleNamespace(returncode=0, stdout="  合成 OCR 正文\n", stderr="notice")
+    studio._watch_ocr(path)
+    engine.assert_called_with(
+        ["tesseract", path, "stdout", "-l", "eng+chi_sim"],
+        capture_output=True, text=True, encoding="utf-8", timeout=180)
+    row, = history.search("合成 OCR 正文", kind="shot")
+    assert row[1] == path and row[4] == "合成 OCR 正文"
+    assert source.read_bytes() == original
 
 
 @pytest.mark.parametrize("existing_at_start", [False, True])
