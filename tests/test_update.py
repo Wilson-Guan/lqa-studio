@@ -65,10 +65,39 @@ def test_pick_release_asset_matches_edition():
     # 顺序反过来也要挑对
     assert utils.pick_release_asset(list(reversed(assets)))["url"] == "u3"
     assert utils.pick_release_asset(list(reversed(assets)), lite=True)["url"] == "u1"
-    # 只有 Lite 的异常 release：Pro 也只能拿到它，但不能崩
-    only_lite = [a for a in assets if "lite" in a["name"].lower()]
-    assert utils.pick_release_asset(only_lite)["url"] == "u1"
     assert utils.pick_release_asset([]) is None
+
+
+@pytest.mark.parametrize(("lite", "own_zip", "other_zip"), [
+    (False, "LQA-Studio.zip", "LQA-Studio-Lite.zip"),
+    (True, "LQA-Studio-Lite.zip", "LQA-Studio.zip"),
+], ids=["pro", "lite"])
+def test_pick_release_asset_requires_same_edition(lite, own_zip, other_zip):
+    matching = {"name": own_zip, "url": "own"}
+    opposite = {"name": other_zip, "url": "other"}
+    assert utils.pick_release_asset([matching], lite=lite) is matching
+    assert utils.pick_release_asset([opposite], lite=lite) is None
+
+
+@pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
+def test_download_release_does_not_request_opposite_edition(tmp_path, monkeypatch, lite):
+    import io
+    import json
+    import urllib.request
+    from unittest.mock import Mock
+
+    name = "LQA-Studio.zip" if lite else "LQA-Studio-Lite.zip"
+    assets = [{"name": name, "url": "data:,unused"}]
+    fetch = Mock(return_value=io.BytesIO(json.dumps({"assets": assets}).encode("utf-8")))
+    monkeypatch.setattr(urllib.request, "urlopen", fetch)
+    monkeypatch.setattr(utils, "_gh_token", lambda: "")
+    target = tmp_path / "_update.zip"
+    target.write_bytes(b"existing package")
+
+    assert utils.download_release("v9.9.9", str(target), lite=lite) == (False, ("no_asset", ""))
+    fetch.assert_called_once()
+    assert target.read_bytes() == b"existing package"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 def test_download_release_rejects_truncated_zip(tmp_path, monkeypatch):

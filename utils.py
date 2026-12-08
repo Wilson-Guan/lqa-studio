@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.393"
+APP_VER = "1.8.394"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -367,7 +367,7 @@ def pick_release_asset(assets, lite=False):
     一个 release 同时挂着 Pro 与 Lite 两个 zip（还有两个 Setup.exe）：原来取
     「第一个 .zip」等于按上传顺序赌，Pro 用户可能被静默换成 Lite（少了语言包
     判读、术语、LLM），而且装完才知道。这里按版本明确挑：
-    Lite 找名字里带 lite 的，Pro 找不带 lite 的；都没有就退回任意 zip。
+    Lite 找名字里带 lite 的，Pro 找不带 lite 的；缺本版 ZIP 时不更新。
     """
     zips = [a for a in (assets or [])
             if str(a.get("name", "")).lower().endswith(".zip")]
@@ -381,7 +381,7 @@ def pick_release_asset(assets, lite=False):
     for a in zips:
         if is_lite(a) == want_lite:
             return a
-    return zips[0]
+    return None
 
 
 def download_release(tag, dest, repo=None, progress=None, lite=False):
