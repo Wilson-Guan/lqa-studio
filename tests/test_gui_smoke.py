@@ -6047,6 +6047,110 @@ def test_audio_pipeline_reads_long_recording_in_blocks(studio_app, tmp_path, mon
     assert reads and max(reads) <= 48000, "读盘要按秒分块，不能整段读：%r" % (max(reads),)
 
 
+@pytest.mark.parametrize("case", ["existing", "late", "directory", "uppercase"])
+def test_audio_segment_publishes_without_touching_original_or_existing_files(
+        studio_app, tmp_path, monkeypatch, case):
+    import wave
+    from pathlib import Path
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    directory = tmp_path / ("captures.wav" if case == "directory" else "recordings")
+    directory.mkdir()
+    source = directory / ("record.WAV" if case == "uppercase" else "record.wav")
+    _write_test_wav(source, [(2, 0.0), (3, 0.3), (2, 0.0)], rate=16000)
+    original = source.read_bytes()
+    preferred = directory / ("record_seg" + source.suffix)
+    collision = case in {"existing", "late"}
+    target = directory / ("record_seg-1" + source.suffix) if collision else preferred
+    if case == "existing":
+        preferred.write_bytes(b"prior segment")
+    transcribe = Mock()
+    monkeypatch.setattr(studio, "_transcribe", transcribe)
+    real_publish = studio_module.publish_new_file
+    published = []
+
+    def observe_publish(staged, destination):
+        temporary = Path(staged)
+        assert temporary.parent == directory and temporary.suffix != ".wav"
+        with wave.open(str(temporary), "rb") as stream:
+            assert (stream.getnchannels(), stream.getframerate(), stream.getnframes()) == (
+                1, 16000, 80000)
+        if case == "late" and Path(destination) == preferred:
+            assert not preferred.exists()
+            preferred.write_bytes(b"prior segment")
+        real_publish(staged, destination)
+        published.append(Path(destination))
+
+    monkeypatch.setattr(studio_module, "publish_new_file", observe_publish)
+    studio._audio_pipeline(str(source))
+
+    assert source.read_bytes() == original
+    if collision:
+        assert preferred.read_bytes() == b"prior segment"
+    assert transcribe.call_count == 1
+    assert transcribe.call_args.args == (str(target), "log_a")
+    assert published == [target]
+    expected = {source.name, preferred.name, target.name}
+    assert {item.name for item in directory.iterdir()} == expected
+    with wave.open(str(target), "rb") as stream:
+        assert (stream.getnchannels(), stream.getsampwidth(), stream.getframerate(),
+                stream.getnframes()) == (1, 2, 16000, 80000)
+        assert stream.readframes(64) == bytes(128)
+        stream.setpos(16000)
+        block = stream.readframes(64)
+        assert max(int.from_bytes(block[offset:offset + 2], "little", signed=True)
+                   for offset in range(0, len(block), 2)) > 5000
+    entry, = studio_module.history.search("", kind="audio")
+    assert entry[1] == str(source)
+
+
+@pytest.mark.parametrize("failure", ["write", "publish"])
+def test_audio_segment_failure_transcribes_original_without_a_partial_file(
+        studio_app, tmp_path, monkeypatch, failure):
+    import wave
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    source = tmp_path / "record.wav"
+    _write_test_wav(source, [(2, 0.0), (3, 0.3), (2, 0.0)], rate=16000)
+    original = source.read_bytes()
+    occupied = tmp_path / "record_seg.wav"
+    occupied.write_bytes(b"prior segment")
+    transcribe = Mock()
+    monkeypatch.setattr(studio, "_transcribe", transcribe)
+    writes = []
+
+    def refuse_publish(staged, destination):
+        assert os.path.isfile(staged)
+        assert os.path.basename(destination) == "record_seg-1.wav"
+        raise PermissionError("simulated publish failure")
+
+    ordinary_write = wave.Wave_write.writeframes
+
+    def write_then_fail(stream, frames):
+        writes.append(len(frames))
+        if len(writes) > 1:
+            raise OSError("simulated partial write")
+        ordinary_write(stream, frames)
+
+    if failure == "write":
+        monkeypatch.setattr(wave.Wave_write, "writeframes", write_then_fail)
+    else:
+        monkeypatch.setattr(studio_module, "publish_new_file", refuse_publish)
+    studio._audio_pipeline(str(source))
+
+    assert source.read_bytes() == original and occupied.read_bytes() == b"prior segment"
+    assert {item.name for item in tmp_path.iterdir() if item.suffix in (".wav", ".tmp")} == {
+        source.name, occupied.name}
+    assert transcribe.call_count == 1 and transcribe.call_args.args == (str(source), "log_a")
+    assert any(message[0] == "log_a" and
+               message[1].startswith(studio_module.t("msg_audio_cut_fallback").split("%s")[0])
+               for message in studio.q.queue)
+
+
 def test_audio_pipeline_reports_full_silence(studio_app, tmp_path, monkeypatch):
     """全程静音就别送去转写：白跑一遍模型还多一条空历史。"""
     import lqa_studio as L

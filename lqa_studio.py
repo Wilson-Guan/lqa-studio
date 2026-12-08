@@ -6761,24 +6761,41 @@ class Studio:
 
     def _cut_audio(self, src_path, dst_path, start_sec, end_sec, ch):
         """按秒区间把 src 的 [start, end) 写成单声道 wav，按块拷，不整段入内存。"""
-        with wave.open(src_path) as src, wave.open(dst_path, "wb") as o:
-            rate = src.getframerate() or SR
-            o.setnchannels(1)
-            o.setsampwidth(2)
-            o.setframerate(rate)
-            src.setpos(min(int(start_sec * rate), src.getnframes()))
-            remaining = max(0, int(end_sec * rate) - int(start_sec * rate))
-            step = max(int(rate), 1)
-            while remaining > 0:
-                raw = src.readframes(min(step, remaining))
-                if not raw:
-                    break
-                mono = self._mono_chunk(raw, ch)
-                if len(mono):
-                    pcm = (np.clip(mono, -1, 1) * 32767).astype("<i2")
-                    o.writeframes(pcm.tobytes())
-                remaining -= len(raw) // (2 * ch)
-        return dst_path
+        staged = tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(os.path.abspath(dst_path)), prefix=".lqa-seg-", suffix=".tmp",
+            delete=False)
+        try:
+            with staged, wave.open(src_path, "rb") as source, wave.open(staged, "wb") as output:
+                rate = source.getframerate() or SR
+                output.setnchannels(1)
+                output.setsampwidth(2)
+                output.setframerate(rate)
+                first_frame = min(int(start_sec * rate), source.getnframes())
+                last_frame = min(int(end_sec * rate), source.getnframes())
+                source.setpos(first_frame)
+                remaining = last_frame - first_frame
+                while remaining > 0:
+                    pcm = self._mono_chunk(source.readframes(min(rate, remaining)), ch)
+                    if not len(pcm):
+                        raise wave.Error(t("msg_audio_cut_incomplete"))
+                    output.writeframes((np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
+                    remaining -= len(pcm)
+                if not output.getnframes():
+                    raise wave.Error(t("msg_audio_cut_incomplete"))
+            for attempt in range(3):
+                target = unique_path(dst_path)
+                try:
+                    publish_new_file(staged.name, target)
+                except FileExistsError:
+                    if attempt == 2:
+                        raise
+                else:
+                    return target
+        finally:
+            try:
+                os.unlink(staged.name)
+            except OSError:
+                pass
 
     def _audio_pipeline(self, path, auto_copy=False, auto_open=False):
         try:
@@ -6818,9 +6835,12 @@ class Studio:
                     a = loud.index(True)
                     b = secs - 1 - loud[::-1].index(True)
                     a, b = max(0, a - 1), min(secs, b + 2)
-                    cut = path.replace(".wav", "_seg.wav")
-                    self._cut_audio(path, cut, a, b, ch)
-                    self.q.put(("log_a", tr("切出语音段 %d–%ds") % (a, b)))
+                    try:
+                        cut = self._cut_audio(path, sibling_with_suffix(path, "seg"), a, b, ch)
+                    except (OSError, wave.Error, EOFError) as error:
+                        self.q.put(("log_a", t("msg_audio_cut_fallback") % error))
+                    else:
+                        self.q.put(("log_a", tr("切出语音段 %d–%ds") % (a, b)))
                 elif frac <= 0.05 and peak < 0.05:
                     self.q.put(("log_a", tr("几乎全程静音：设备不对或当时没声音")))
                     self.q.put(("toast", (tr("没有检测到声音"), "warn")))
