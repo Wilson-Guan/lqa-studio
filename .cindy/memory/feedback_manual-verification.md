@@ -13,6 +13,7 @@ Observed 2026-12-04: `conftest.py` did not isolate `utils.SETTINGS_PATH`, so a t
 **How to apply:**
 - Before an ad-hoc script that calls `history.add*` or terminology loaders, point it at a temp path (`index.DB_PATH = tmp`) or use read-only calls.
 - Screenshots taken for layout checks go to a temp or `visual-evidence/` area, never `captures/`; delete them before finishing and leave `git status` clean.
+- **Do not leave windows or processes behind.** On 2026-12-04 the owner complained "你们测时候开了一堆，也从来不帮我关上": pytest's diagnostics cases exercised `_export_diagnostics()`, which calls `reveal_in_folder()`, and the tests only stubbed `open_path` — every full run opened two Explorer windows. Stub the reveal/open helpers in tests (not just one of them), close anything a test opens, and check for leftover windows and temp directories after a GUI or smoke run.
 - After the run, verify user data: `SELECT COUNT(*) FROM items` / `judgments` against the count you recorded before starting, and confirm `settings.json` (`ui_scale`, `theme`, `win_w/h`, `langpack_db`) is unchanged — `langpack_db` must point at a real language pack, not `%TEMP%/pytest-of-…`.
 - Anything in `utils` that names a path on disk (`SETTINGS_PATH`, `SECRETS_PATH`, `DB_PATH`, cache paths) must be redirected in `conftest.py`; otherwise one `save_settings()` call rewrites the owner's real config.
 

@@ -6,11 +6,11 @@ Patterns proven on this machine (Windows, Python 3.13, tkinter).
 
 ```bash
 cd <workspace>
-python -m py_compile lqa_studio.py osutil.py utils.py i18n.py theme.py widgets.py audio.py index.py terminology.py annotate.py
+python -m compileall -q .
 python -m pytest tests/ -q
 ```
 
-A new module means adding it to the compile list. The pytest suite covers the pure functions and CLI paths; if you changed one, extend the suite rather than relying on the smoke run. The full suite takes several minutes (150–400 s depending on load) — do not shorten it with `-x` when the change touches shared UI code.
+The codebase is 14 modules; `compileall` also covers `tests/`. The pytest suite has 867 tests (2026-12-09) and a full run can take tens of minutes under load — run the touched test files first, then the whole suite before committing. If you changed a pure function, extend the suite rather than relying on the smoke run.
 
 ## Lint for leftovers
 
@@ -58,13 +58,15 @@ CI is stricter: the GitHub Actions Windows runner decodes process output as cp12
 
 ## Visual checks
 
-Code assertions do not catch layout. Eight real defects (clipped switches, a missing bottom bar, an OCR toggle left in Lite, `--lite` persisting, system overlay windows in a dropdown, a one-pixel-wide button) were found only by running the app and looking at screenshots.
+Code assertions do not catch layout. Real defects (clipped switches, a missing bottom bar, an OCR toggle left in Lite, `--lite` persisting, system overlay windows in a dropdown, a one-pixel-wide button, a card 160 px too tall) were found only by running the app and looking at screenshots plus measuring request heights.
 
 - Capture at 1000×700 (minimum) and the default 1180×820.
-- Cover Pro and Lite, light and dark, and all four languages.
-- Look for clipped or overlapping controls, missing bottom bars, dropdowns containing system overlay/IME windows, wrong gallery counts, and any Pro control visible in Lite.
+- **Short screen:** also create 1024×768 and 1024×728 (taskbar deducted) windows, and sweep 700/660/620/580/560/500 px when touching a dense page. Scrolling starts only below roughly 600 px.
+- Set the window size **after** `Studio(root)` is constructed — `_build()` calls `root.geometry("1180x820")` (Pro) or `1000x700` (Lite) and overrides an earlier request. Update idletasks/update a few times before asserting.
+- A Canvas container requests 7 cm (~265 px) by default and inflates its parent; `ThinScroll` must use `height=1`. 
+- A screenshot cannot prove that nothing is clipped: content outside the window is never rendered. Compare requested height with available height, and check that each control's measured text width fits its widget width.
+- Cover Pro and Lite, light and dark, and all four languages; look for missing bottom bars, dropdowns containing system overlay/IME windows, wrong gallery counts, and Pro controls in Lite.
 - Keep evidence outside `captures/` (for example `visual-evidence/<topic>/`) and delete throwaway shots before finishing.
-- If a widget is measured before layout it returns width 1 — use a fallback instead of sizing from it.
 
 ## CI pipeline gotchas
 
@@ -81,6 +83,7 @@ Code assertions do not catch layout. Eight real defects (clipped switches, a mis
 
 ## Leave the workspace as found
 
-- No `settings.json` may be created by tests; stub `save_settings` and assert the file still does not exist when it did not before.
+- No `settings.json` may be created by tests; stub `save_settings` and assert the file still does not exist when it did not before. Path globals (`SETTINGS_PATH`, `SECRETS_PATH`, `index.DB_PATH`, caches) belong in `tests/conftest.py`.
 - Delete only artifacts the test created (temp wav/txt/mp4), and check `captures/` ends as it started.
+- **Close what you open.** Stub both `open_path` and `reveal_in_folder` in tests; a diagnostics test that only stubbed one opened two Explorer windows per full run and the owner noticed. After a GUI or smoke run, check for leftover app processes, Explorer windows and temp directories, and remove only those the run created.
 - `git status` should show nothing new except files that were already dirty when you began.
