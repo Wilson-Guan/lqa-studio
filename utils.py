@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.365"
+APP_VER = "1.8.366"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1651,7 +1651,8 @@ def watch_directory(dir_path, on_new_file, interval=2.0, settle=2.0):
     """轮询目录，按文件标识、大小和修改时间识别新文件或同名更新。
 
     跳过启动时已有的版本；新版本至少观察两次。同名更新必须稳定 settle 秒，
-    新路径若已有较老的修改时间可提前处理。目录暂时不可读时保留已见记录。
+    新路径若已有较老的修改时间可提前处理。目录暂时不可读时保留已见记录；
+    启动时不可读则用第一次成功的列表建立基线。
     返回用于停止后台轮询的事件。
     """
     import threading as _th
@@ -1670,17 +1671,23 @@ def watch_directory(dir_path, on_new_file, interval=2.0, settle=2.0):
 
     stop = _th.Event()
     try:
-        seen = {path: fingerprint(path) for path in paths()}
+        initial_seen = {path: fingerprint(path) for path in paths()}
     except OSError:
-        seen = {}
+        initial_seen = None
     pending = {}
 
     def run():
+        seen = initial_seen
         while not stop.is_set():
             try:
                 current = paths()
             except OSError:
                 pending.clear()
+                stop.wait(interval)
+                continue
+
+            if seen is None:
+                seen = {path: fingerprint(path) for path in current}
                 stop.wait(interval)
                 continue
 

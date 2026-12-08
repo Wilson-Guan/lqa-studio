@@ -5218,6 +5218,62 @@ def test_watch_enabled_without_dir_warns(studio_app, monkeypatch, tmp_path):
     root.update()
 
 
+def test_watch_started_offline_recovers_without_replaying_old_files(
+        studio_app, monkeypatch, tmp_path):
+    import queue
+    import threading
+    from pathlib import Path
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    directory = tmp_path / "watched"
+    parked = tmp_path / "parked"
+    parked.mkdir()
+    (parked / "old.wav").write_bytes(b"already present")
+    listed = threading.Event()
+    arrivals = queue.Queue()
+    listdir = os.listdir
+    watch_directory = studio_module.watch_directory
+
+    def observe(path):
+        names = listdir(path)
+        if path == str(directory):
+            listed.set()
+        return names
+
+    def fast_watch(path, handler):
+        return watch_directory(path, handler, interval=0.03, settle=0)
+
+    warning = Mock()
+    monkeypatch.setattr(os, "listdir", observe)
+    monkeypatch.setattr(studio_module, "watch_directory", fast_watch)
+    monkeypatch.setattr(studio, "_on_watch_file", lambda path: arrivals.put(Path(path).name))
+    monkeypatch.setattr(studio.toast, "show", warning)
+    studio.st.update(watch_enabled=True, watch_dir=str(directory))
+    studio._apply_watch_setting()
+    watcher = studio._watch_stop
+    try:
+        warning.assert_called_once_with(
+            studio_module.t("msg_watch_dir_missing") % studio_module.shorten(str(directory), 40),
+            "warn")
+        assert watcher is not None and not watcher.is_set()
+        studio._apply_watch_setting()
+        assert studio._watch_stop is watcher
+        assert warning.call_count == 1
+
+        parked.rename(directory)
+        assert listed.wait(5), "watching did not resume when the directory returned"
+        (directory / "new.wav").write_bytes(b"new clip")
+        assert arrivals.get(timeout=5) == "new.wav"
+        with pytest.raises(queue.Empty):
+            arrivals.get(timeout=0.15)
+    finally:
+        studio.st["watch_enabled"] = False
+        studio._apply_watch_setting()
+    assert watcher.is_set()
+
+
 def test_custom_resolution_validated(studio_app, monkeypatch):
     """自定义分辨率：奇数取偶、超范围/乱写给提示并回退原设置。"""
     import tkinter.simpledialog as sd

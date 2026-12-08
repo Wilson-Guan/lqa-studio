@@ -7468,10 +7468,9 @@ class Studio:
             self._watch_stop = None
             self._watch_dir_current = ""
             running = False
-        if want and d and os.path.isdir(d) and not running:
-            self._watch_stop = watch_directory(d, self._on_watch_file)
-            self._watch_dir_current = d
-        elif want and not running and not getattr(self, "_watch_warned", False):
+        if not want or running:
+            return
+        if (not d or not os.path.isdir(d)) and not getattr(self, "_watch_warned", False):
             # 开关是开的、目录却不在了（U 盘拔掉/目录改名）：以前静默不监听，
             # 用户以为文件会被自动处理。提示一次，开关保持原样方便改回正确目录。
             self._watch_warned = True
@@ -7481,6 +7480,9 @@ class Studio:
                 self.toast.show(msg, "warn")
             except Exception:
                 pass
+        if d:
+            self._watch_stop = watch_directory(d, self._on_watch_file)
+            self._watch_dir_current = d
 
     def _on_watch_file(self, path):
         ext = os.path.splitext(path)[1].lower()
