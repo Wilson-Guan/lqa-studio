@@ -6286,10 +6286,25 @@ def test_transcript_open_actions_use_actual_saved_file(studio_root, tmp_path, mo
             controls[widget._text] = widget
         widgets.extend(widget.winfo_children())
 
-    def click(key):
-        button = controls[studio_module.t(key)]
+    def click_button(button):
         button._on_press(None)
         button._on_release(None)
+
+    def click(key):
+        label = studio_module.t(key)
+        if key == "btn_save_as":
+            click_button(controls[label])
+            return
+        more = controls[studio_module.t("btn_more") + " ▾"]
+        posted = []
+        with monkeypatch.context() as patch:
+            patch.setattr(tk.Menu, "tk_popup", lambda menu, *_: posted.append(menu))
+            click_button(more)
+        menu, = posted
+        assert menu.master is more
+        index, = [i for i in range(menu.index("end") + 1)
+                  if menu.type(i) == "command" and menu.entrycget(i, "label") == label]
+        menu.invoke(index)
 
     def check_links(target):
         opened.reset_mock()

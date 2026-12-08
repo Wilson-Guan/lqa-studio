@@ -1720,7 +1720,7 @@ class Studio:
 
         c2 = Card(p, t("card_result"), padding=12, header_gap=8, prominent=True)
         c2.pack(fill="both", expand=True, pady=10)
-        # 进度贴着结果标题显示；底部两排留给正文操作。
+        # 进度贴着结果标题显示，保留与下方稿件的视觉分隔。
         prow = tk.Frame(c2.header, bg=T.surface)
         prow.pack(side="right", padx=(round(12 * T.scale), 0))
         gap = round(8 * T.scale)
@@ -1732,42 +1732,48 @@ class Studio:
         self.lb_prog_t.pack(side="right", padx=(gap, gap))
         tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption), bd=0, padx=0, pady=0).pack(side="right")
-        # 底部两行按钮先钉住，文本框最后吃剩余高度：反过来 Text 默认请求
-        # 24 行，最小窗口里整行操作按钮会被顶到卡片外（复制/导出/播放全都
-        # 点不到，实测 1000x700 下整行不可见）
-        foot2 = tk.Frame(c2.inner, bg=T.surface)
-        foot2.pack(side="bottom", fill="x", pady=(6, 0))
-        Button(foot2, t("btn_play"), "ghost", self._play_media, width=80, height=32).pack(side="right")
-        if not self.is_lite:
-            Button(foot2, t("btn_export_match"), "ghost", self._export_match_csv,
-                   width=104, height=32).pack(side="right", padx=(0, 8))
-            Button(foot2, t("btn_match_lang"), "ghost", self._match_transcript_to_lang,
-                   width=104, height=32).pack(side="right", padx=(0, 8))
-        Button(foot2, t("btn_export_update"), "ghost", self._export_lang_update_csv,
-               width=104, height=32).pack(side="right", padx=(0, 8))
-        Button(foot2, t("btn_export_csv"), "ghost", self._export_csv,
-               width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot2, t("btn_open_txt_dir"), "ghost", self._open_txt_dir, width=118,
-               height=32, icon=I_FOLDER).pack(side="right", padx=(0, 8))
-
+        # 先分配操作行和保存提示，正文占据结果卡的其余高度。
         foot = tk.Frame(c2.inner, bg=T.surface)
         foot.pack(side="bottom", fill="x", pady=(6, 0))
+        s = T.scale
+        action_gap = round(6 * s)
+        Button(foot, t("btn_play"), "secondary", self._play_media,
+               width=84, height=32, icon=I_PLAY).pack(side="left", padx=(0, action_gap))
         Button(foot, t("btn_copy_all"), "ghost", lambda: self._copy_widget(self.txt_t),
-               width=110, icon=I_COPY, height=32).pack(side="right")
-        Button(foot, t("btn_open_txt"), "ghost",
-               lambda: self._open_last_txt(use_transcript_target=True), width=96,
-               height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_export_srt"), "ghost", self._export_srt,
-               width=96, height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
-               width=96, height=32).pack(side="right", padx=(0, 8))
+               width=110, height=32, icon=I_COPY).pack(side="left")
+
+        delivery = tk.Frame(foot, bg=T.surface)
+        delivery.pack(side="right")
+        Button(delivery, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_t),
+               width=136, height=32).pack(side="left", padx=(0, action_gap))
+        Button(delivery, t("btn_export_srt"), "ghost", self._export_srt,
+               width=108, height=32).pack(side="left", padx=(0, action_gap))
+        Button(delivery, t("btn_export_csv"), "ghost", self._export_csv,
+               width=108, height=32).pack(side="left", padx=(0, action_gap))
+
+        def show_more():
+            try:
+                menu.tk_popup(more.winfo_rootx(), more.winfo_rooty() + more.winfo_height())
+            finally:
+                menu.grab_release()
+
+        more = Button(delivery, t("btn_more") + " ▾", "ghost", show_more, width=80, height=32)
+        more.pack(side="left")
+        menu = tk.Menu(more, tearoff=0)
+        menu.add_command(label=t("btn_open_txt"),
+                         command=lambda: self._open_last_txt(use_transcript_target=True))
+        menu.add_command(label=t("btn_open_txt_dir"), command=self._open_txt_dir)
+        menu.add_separator()
+        if not self.is_lite:
+            menu.add_command(label=t("btn_match_lang"), command=self._match_transcript_to_lang)
+            menu.add_command(label=t("btn_export_match"), command=self._export_match_csv)
+        menu.add_command(label=t("btn_export_update"), command=self._export_lang_update_csv)
 
         self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_txt_saved.pack(side="bottom", fill="x", pady=(6, 0))
 
         self._txt_edit_target = None
-        s = T.scale
         self.txt_t = tk.Text(
             c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
             font=(T.f_ui, T.fs_body), wrap="word", height=1,
@@ -1776,7 +1782,8 @@ class Studio:
             insertbackground=T.text, selectforeground=T.text, selectbackground=T.accent_soft,
             inactiveselectbackground=T.surface3,
         )
-        self.txt_t.pack(fill="both", expand=True)
+        ThinScroll(c2.inner, self.txt_t).pack(side="right", fill="y", padx=(round(4 * s), 0))
+        self.txt_t.pack(side="left", fill="both", expand=True)
         self.txt_t.configure(state="disabled")
         self._placeholder(self.txt_t, t("ph_text"))
         # 改完自动写回 txt：用户纠完专名忘了点「另存为」，文件里还是旧内容
