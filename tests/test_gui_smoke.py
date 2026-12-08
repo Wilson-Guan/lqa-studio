@@ -549,6 +549,73 @@ def test_reset_settings_resets_every_control(monkeypatch, make_tk_root):
     root.destroy()
 
 
+def test_reset_settings_keeps_running_configuration_if_save_fails(
+        studio_root, monkeypatch, tmp_path):
+    import json
+    import threading
+    from pathlib import Path
+
+    from i18n import get_lang, set_lang
+
+    import lqa_studio as studio_module
+
+    defaults = dict(utils.default_settings(), out_root=str(tmp_path / "default-captures"))
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    saved_settings = dict(defaults, ui_lang="en", theme="light", model="small",
+                          out_root=str(tmp_path / "current-captures"),
+                          watch_enabled=True, watch_dir=str(watched))
+    assert utils.save_settings(saved_settings)
+    target = Path(utils.SETTINGS_PATH)
+    previous = target.read_bytes()
+    watcher = threading.Event()
+    monkeypatch.setattr(studio_module, "load_settings", utils.load_settings)
+    monkeypatch.setattr(studio_module, "save_settings", utils.save_settings)
+    monkeypatch.setattr(studio_module, "SETTINGS_PATH", str(target))
+    monkeypatch.setattr(studio_module, "default_settings", lambda: defaults.copy())
+    monkeypatch.setattr(studio_module, "watch_directory", Mock(return_value=watcher))
+    monkeypatch.setattr(studio_module.messagebox, "askyesno", Mock(return_value=True))
+    stage = Mock()
+    replace = studio_module.os.replace
+
+    def reject_write(source, destination):
+        if destination == str(target):
+            stage(json.loads(Path(source).read_text(encoding="utf-8")))
+            raise PermissionError("synthetic locked settings file")
+        return replace(source, destination)
+
+    previous_lang = get_lang()
+    try:
+        studio = studio_module.Studio(studio_root)
+        studio.select("settings")
+        studio_root.update()
+        config, model_control, shown = studio.st, studio.cb_model, Mock()
+        monkeypatch.setattr(studio.toast, "show", shown)
+        expected = studio_module.t("msg_settings_save_fail") % studio_module.shorten(str(target), 40)
+        assert get_lang() == "en" and studio._watch_stop is watcher
+
+        with monkeypatch.context() as fault:
+            fault.setattr(studio_module.os, "replace", reject_write)
+            studio.reset_settings()
+
+        stage.assert_called_once_with(defaults)
+        assert target.read_bytes() == previous
+        assert studio.st is config and get_lang() == "en"
+        assert studio.cb_model is model_control and model_control.get() == "small"
+        assert studio.out_root == saved_settings["out_root"]
+        assert not Path(defaults["out_root"]).exists()
+        assert studio._watch_stop is watcher and not watcher.is_set()
+        shown.assert_called_once_with(expected, "err")
+
+        studio.reset_settings()
+        assert json.loads(target.read_text(encoding="utf-8")) == defaults
+        assert studio.st["model"] == studio.cb_model.get() == defaults["model"]
+        assert get_lang() == defaults["ui_lang"] and studio.out_root == defaults["out_root"]
+        assert watcher.is_set() and studio._watch_stop is None
+    finally:
+        set_lang(previous_lang)
+
+
 def test_audio_flow_hint_when_no_frames(monkeypatch, make_tk_root):
     """录音 3 秒还没采到任何帧时要提醒（端点没出声时 WASAPI 会一直阻塞）。"""
     import lqa_studio as L

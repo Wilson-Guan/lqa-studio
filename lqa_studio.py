@@ -7987,9 +7987,12 @@ class Studio:
     def reset_settings(self):
         if not messagebox.askyesno(APP_NAME, t("msg_reset_confirm")):
             return
-        self.st = default_settings()
+        defaults = default_settings()
+        if save_settings(defaults) is False:
+            self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
+            return
+        self.st = defaults
         set_lang(self.st.get("ui_lang", "zh"))
-        save_settings(self.st)
         self._dirs()
         # 旧实现只手工回填了几项控件，主题/语言/缩放/飞书/自动 OCR 等都还是旧值，
         # 界面与刚写回的 settings.json 会对不上。直接重建界面最稳。
