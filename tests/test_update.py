@@ -273,6 +273,57 @@ def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatc
         log.assert_not_called()
 
 
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+@pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
+def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, monkeypatch, language, lite):
+    import queue
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st, studio.q, studio.is_lite = {}, queue.Queue(), lite
+    package = tmp_path / "_update.zip"
+    package.write_bytes(b"synthetic package")
+    script = str(tmp_path / "helper")
+    error = "synthetic updater launch error"
+    launch = Mock(side_effect=[OSError(error), None])
+    monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
+    monkeypatch.setattr(studio_module, "check_update",
+                        lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
+    monkeypatch.setattr(studio_module, "download_release", lambda *args, **kwargs: (True, str(package)))
+    monkeypatch.setattr(studio_module, "apply_update", lambda *args: (True, script))
+    monkeypatch.setattr(studio_module, "subprocess", SimpleNamespace(Popen=launch))
+    previous = i18n.get_lang()
+    try:
+        i18n.set_lang(language)
+        studio._update_busy = True
+        studio._update_worker()
+        assert not studio._update_busy
+        events = list(studio.q.queue)
+        assert events[-1] == ("status", i18n.t("msg_ready"))
+        reason = i18n.STRINGS[language]["msg_apply_launch_fail"]
+        assert events == [("status", i18n.t("msg_downloading") % "v9.9.9"),
+                          ("status", i18n.t("msg_applying")),
+                          ("toast", (i18n.t("msg_apply_fail") % reason, "err")),
+                          ("status", i18n.t("msg_ready"))]
+        assert utils.read_failure_log(tmp_path / "logs")[0][1:] == ("update", error)
+        assert package.read_bytes() == b"synthetic package"
+        launch.assert_called_once()
+
+        studio.q = queue.Queue()
+        studio._update_busy = True
+        studio._update_worker()
+        assert not studio._update_busy
+        assert list(studio.q.queue)[-1] == ("quit_app", None)
+        assert launch.call_count == 2
+    finally:
+        i18n.set_lang(previous)
+
+
 @pytest.mark.parametrize("configured_repo", [None, "", "tester/alternate-releases"])
 @pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
 def test_update_download_uses_checked_repository(tmp_path, monkeypatch, configured_repo, lite):

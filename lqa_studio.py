@@ -4686,9 +4686,12 @@ class Studio:
                 subprocess.Popen(["bash", script])
             else:
                 subprocess.Popen(["cmd", "/c", script])
-            self.q.put(("quit_app", None))
-        except Exception as e:
-            self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
+        except Exception as error:
+            append_failure_log(os.path.join(HERE, "logs"), "update", str(error))
+            self.q.put(("toast", (t("msg_apply_fail") % t("msg_apply_launch_fail"), "err")))
+            self.q.put(("status", t("msg_ready")))
+            return
+        self.q.put(("quit_app", None))
 
     # ---------- 通用 ----------
     def _set_title_state(self, text):
