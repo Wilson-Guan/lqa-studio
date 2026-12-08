@@ -242,6 +242,13 @@
 - 每次保存设置使用同目录的独立临时文件，写完整后再原子替换。交错保存不会覆盖或清理对方的临时稿；最后一次成功替换的完整设置生效。
 - Windows 对照复现第二次替换成功或失败都使第一次保存丢失的情况。修复后编译 33 个 Python 文件，专项 25 项、全量 687 项通过，零跳过。证据：`tmp/verification/settings-overlap-b6b0010/README.md`。
 
+## 最近一次升级（2026-12-08 · 术语表刷新错误本地化 + 语言包库无效清旧结果，v1.8.374）
+
+- 主题（巡检前两条）：没配飞书 token 时刷新术语表，英/日/韩界面弹的是简中原文；换到无效语言包库后，结果区还留着上一轮文字，和新弹窗「数据库不存在」互相矛盾。
+- 改法：`terminology` 新增 `LAST_FETCH_ERROR_CODE`（need_token / glossary_empty / fetch_failed）与 `TermsError`，中文原文只留给日志；界面按 code 取四语文案（新增 `msg_term_need_token` / `msg_term_glossary_empty` / `msg_term_fetch_failed`，fetch_failed 同时写 `logs/failures.log`）。语言包库无效时清空 `_lang_rows` 与结果区并切到空状态。
+- 验证：两条新用例在旧代码上分别失败、现在通过；全量 **780 passed（1250s）**。合并后 `9740362` 已推 `main`，版本 1.8.374。
+- 顺带修掉一个自己挖的坑：新 key 原名 `msg_term_empty` 与既有「先粘贴译文」撞名，四处字典会被后者覆盖；改成 `msg_term_glossary_empty`。
+
 ## 最近一次升级（2026-12-08 · 合入美学分线 19：语言包结果页小窗可读性，v1.8.373 基线）
 
 - 主题：语言包结果页在 1000×700 小窗里正文只露 7 行，复制/导出和正文抢高度，小窗读长句要来回拖。
