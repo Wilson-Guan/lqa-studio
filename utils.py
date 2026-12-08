@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.395"
+APP_VER = "1.8.396"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -931,13 +931,13 @@ def srt_timestamp(seconds):
 def to_srt(text):
     """带 `[起-止]` 标记的转写文本 → SRT 字幕。
 
-    转写结果每行形如 `[12.35-15.10] 台词`。没有时间标记的行（手打的备注）
-    不生成字幕：SRT 里凭空多一条没有时间的字幕，导入播放器就是一条乱序。
+    支持转写生成的秒数和手动校正的时码，例如 `[00:00:12,350-00:00:15,100]`。
+    没有时间标记的行（手打的备注）不生成字幕。
     结束时间不大于开始时间、或正文为空的行同样跳过。
     """
     cues = []
     for raw in str(text or "").splitlines():
-        m = re.match(r"\s*\[\s*([\d:.]+)\s*[-–]\s*([\d:.]+)\s*\]\s*(.*)", raw)
+        m = re.match(r"\s*\[\s*([\d:.,]+)\s*[-–]\s*([\d:.,]+)\s*\]\s*(.*)", raw)
         if not m:
             continue
         start, end = _ts_seconds(m.group(1)), _ts_seconds(m.group(2))

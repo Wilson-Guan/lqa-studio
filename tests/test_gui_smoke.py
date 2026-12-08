@@ -7609,7 +7609,7 @@ class _NoCap:
 
 @pytest.mark.parametrize("mode", ["pro", "lite"])
 def test_export_srt_writes_subtitle_file(studio_root, tmp_path, monkeypatch, mode):
-    """原样导出识别生成的时间轴；只有备注时不生成空字幕。"""
+    """保留识别和手动校正的时间轴；只有备注时不生成空字幕。"""
     from types import SimpleNamespace
 
     import lqa_studio as L
@@ -7635,11 +7635,14 @@ def test_export_srt_writes_subtitle_file(studio_root, tmp_path, monkeypatch, mod
     assert studio._transcribe(str(media), "log_t") == str(media.with_suffix(".txt"))
     studio._pump()
     assert "[  1.00-  2.50] hello" in studio.txt_t.get("1.0", "end")
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.insert("end-1c", "\n[00:01:02,500 – 00:01:03,750] 手动校时")
     studio._export_srt()
-    assert shown[-1] == (L.t("msg_exported") % 2, "ok"), shown
+    assert shown[-1] == (L.t("msg_exported") % 3, "ok"), shown
     assert out.read_text(encoding="utf-8") == (
         "1\n00:00:01,000 --> 00:00:02,500\nhello\n\n"
-        "2\n00:00:03,000 --> 00:00:04,000\n第二句\n"
+        "2\n00:00:03,000 --> 00:00:04,000\n第二句\n\n"
+        "3\n00:01:02,500 --> 00:01:03,750\n手动校时\n"
     )
 
     # 只有普通文本（没有时间轴）：不写空文件，给一句人话

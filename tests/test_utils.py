@@ -835,6 +835,17 @@ def test_srt_export_accepts_padding_inside_timestamp_brackets():
     )
 
 
+@pytest.mark.parametrize("span", [
+    "12,35-15,10",
+    "00:12,350-00:15,100",
+    "00:00:12,350 – 00:00:15.10",
+])
+def test_srt_export_accepts_comma_fractions(span):
+    assert utils.to_srt(f"[{span}] 校正后的字幕") == (
+        "1\n00:00:12,350 --> 00:00:15,100\n校正后的字幕\n"
+    )
+
+
 def test_self_check_items_and_report_are_the_same_source():
     """结构化自检与可复制清单必须同源：行数、顺序、内容一致，级别只在结构化版里。"""
     st = dict(utils.default_settings())
