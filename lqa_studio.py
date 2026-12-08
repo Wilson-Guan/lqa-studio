@@ -6116,9 +6116,7 @@ class Studio:
             self.q.put(("ocr", (path, text)))
             self._hist_update_text(path, text)
             txt_path, save_error = _save_generated_text(path, "", text)
-            if save_error is None:
-                self.q.put(("txt_path", txt_path))
-            else:
+            if save_error is not None:
                 message = t("msg_txt_save_fail") % (os.path.basename(txt_path), save_error)
                 self.q.put(("toast", (message, "err")))
             if match_after:

@@ -8898,19 +8898,69 @@ def test_ocr_text_preserves_existing_files_and_reports_the_actual_result(
     row, = studio_module.history.search(text, kind="shot")
     assert row[1] == str(photo) and row[4] == text
     assert not list(tmp_path.glob(".lqa-*.tmp"))
+    assert not getattr(studio, "_last_txt", None)
     if scenario in {"existing", "same", "late"}:
         assert preferred.read_bytes() == old_bytes
     if scenario in {"write", "publish"}:
         assert not list(tmp_path.glob("*.txt"))
-        assert not getattr(studio, "_last_txt", None)
         assert shown.call_count == 1
         notice, kind = shown.call_args.args
         assert preferred.name in notice and kind == "err"
     else:
         saved = numbered if scenario in {"existing", "late"} else preferred
         assert saved.read_text(encoding="utf-8").strip() == text
-        assert studio._last_txt == str(saved)
         shown.assert_not_called()
+
+
+@pytest.mark.parametrize("has_transcript", [False, True], ids=["empty", "batch-summary"])
+@pytest.mark.parametrize("still_selected", [True, False], ids=["active-shot", "background-shot"])
+def test_screenshot_ocr_save_does_not_change_transcript_links(
+        studio_app, tmp_path, monkeypatch, has_transcript, still_selected):
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    studio.var_path.set("")
+    transcript = tmp_path / "batch.txt"
+    if has_transcript:
+        transcript.write_text("Synthetic batch transcript\n", encoding="utf-8")
+        studio._handle(("txt_path", str(transcript)))
+    saved_label = studio.lb_txt_saved.cget("text")
+    photo = tmp_path / "synthetic.png"
+    selected = photo if still_selected else tmp_path / "another.png"
+    for path in {photo, selected}:
+        Image.new("RGB", (32, 18), "white").save(path)
+    studio._show_gal(str(selected))
+    original = photo.read_bytes()
+    body = "合成 OCR · 合成識別"
+    engine = Mock(return_value=SimpleNamespace(returncode=0, stdout=body + "\n"))
+    opened, shown = Mock(return_value=True), Mock()
+    monkeypatch.setattr(studio_module, "run_hidden", engine)
+    monkeypatch.setattr(studio, "_open_any", opened)
+    monkeypatch.setattr(studio.toast, "show", shown)
+    studio_module.history.add("shot", str(photo))
+
+    studio._ocr_worker(str(photo))
+    studio._pump()
+    assert photo.with_suffix(".txt").read_text(encoding="utf-8") == body + "\n"
+    assert photo.read_bytes() == original
+    row, = studio_module.history.search(body, kind="shot")
+    assert row[1] == str(photo) and row[4] == body
+
+    studio._open_last_txt(use_transcript_target=True)
+    studio._open_txt_dir()
+    if has_transcript:
+        assert [call.args for call in opened.call_args_list] == [(str(transcript),)] * 2
+        assert [call.kwargs for call in opened.call_args_list] == [{}, {"reveal": True}]
+        shown.assert_not_called()
+    else:
+        opened.assert_not_called()
+        assert [call.args for call in shown.call_args_list] == [
+            (studio_module.tr("还没有转写结果 txt"), "warn")] * 2
+    assert studio.lb_txt_saved.cget("text") == saved_label
 
 
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
