@@ -2977,6 +2977,69 @@ def test_import_settings_validates_and_applies(monkeypatch, tmp_path, make_tk_ro
     root.destroy()
 
 
+def test_import_settings_does_not_apply_until_saved(studio_app, tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from i18n import get_lang, set_lang
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    source = tmp_path / "incoming.json"
+    output = tmp_path / "imported-output"
+    watch_dir = tmp_path / "watched"
+    watch_dir.mkdir()
+    incoming = dict(theme="light", ui_lang="en", ui_scale="1.25",
+                    out_root=str(output), watch_enabled=True, watch_dir=str(watch_dir))
+    source.write_text(json.dumps(incoming), encoding="utf-8")
+    before = studio.st
+    old_output = studio.out_root
+    target = Path(utils.SETTINGS_PATH)
+    assert utils.save_settings(before)
+    original = target.read_bytes()
+    monkeypatch.setattr(studio_module, "SETTINGS_PATH", str(target))
+    monkeypatch.setattr(studio_module, "save_settings", utils.save_settings)
+    monkeypatch.setattr(studio_module.filedialog, "askopenfilename", Mock(return_value=str(source)))
+    rebuilt, watch, shown = Mock(), Mock(), Mock()
+    monkeypatch.setattr(studio, "_rebuild_ui", rebuilt)
+    monkeypatch.setattr(studio, "_task_busy", Mock(return_value=False))
+    monkeypatch.setattr(studio, "_apply_watch_setting", watch)
+    monkeypatch.setattr(studio.toast, "show", shown)
+    original_lang = get_lang()
+    replace = studio_module.os.replace
+
+    def reject_write(staged, destination):
+        if destination == str(target):
+            assert json.loads(Path(staged).read_text(encoding="utf-8"))["ui_lang"] == "en"
+            raise PermissionError("synthetic locked settings file")
+        return replace(staged, destination)
+
+    try:
+        message = studio_module.t("msg_settings_save_fail") % studio_module.shorten(str(target), 40)
+        with monkeypatch.context() as fault:
+            fault.setattr(studio_module.os, "replace", reject_write)
+            studio.import_settings()
+        assert target.read_bytes() == original
+        assert studio.st is before and get_lang() == original_lang
+        assert studio.out_root == old_output and not output.exists()
+        watch.assert_not_called()
+        rebuilt.assert_not_called()
+        shown.assert_called_once_with(message, "err")
+
+        shown.reset_mock()
+        studio.import_settings()
+        persisted = json.loads(target.read_text(encoding="utf-8"))
+        for key, value in incoming.items():
+            assert studio.st[key] == persisted[key] == value
+        assert get_lang() == "en" and studio.out_root == str(output)
+        assert all((output / name).is_dir() for name in ("screenshots", "audio", "videos"))
+        watch.assert_called_once_with()
+        rebuilt.assert_called_once_with()
+        shown.assert_called_once_with(studio_module.t("msg_cfg_imported"), "ok")
+    finally:
+        set_lang(original_lang)
+
+
 def test_transcribe_window_setting_is_used(studio_app, monkeypatch, tmp_path):
     """「分块秒数」要真的传给 plan_windows：块越小，停止响应越快。"""
     import lqa_studio as L

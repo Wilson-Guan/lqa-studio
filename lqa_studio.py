@@ -7873,8 +7873,10 @@ class Studio:
             # 别人的 settings.json 可能来自旧版本、手改过、或有拼错的键：
             # 先过一遍校验，坏值回落默认，而不是原样写进设置再让界面读不动
             clean, fixed = utils_mod.sanitize_settings(merged)
+            if save_settings(clean) is False:
+                self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
+                return
             self.st = clean
-            ok_saved = save_settings(self.st)
             visual_changed = (self.st.get("theme") != old_theme
                               or self.st.get("ui_lang") != old_lang
                               or self.st.get("ui_scale") != old_scale)
@@ -7885,9 +7887,6 @@ class Studio:
                 self._apply_watch_setting()
             except Exception:
                 pass
-            if ok_saved is False:
-                self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
-                return
             if visual_changed:
                 if self._task_busy():
                     msg = t("msg_cfg_imported_restart")
