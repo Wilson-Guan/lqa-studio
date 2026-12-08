@@ -5383,6 +5383,45 @@ def test_language_change_while_busy_keeps_one_language(studio_app, monkeypatch):
         root.update()
 
 
+@pytest.mark.parametrize(("language", "short_eta", "long_eta"), [
+    ("zh", "剩约 18s", "剩约 160:25"),
+    ("en", "ETA 18s", "ETA 160:25"),
+    ("ja", "残り約 18s", "残り約 160:25"),
+    ("ko", "18s 남음", "160:25 남음"),
+])
+@pytest.mark.parametrize(("sink", "widget_suffix"), [
+    ("log_t", "t"), ("log_watch_t", "t"), ("log_a", "a"),
+])
+def test_progress_eta_uses_current_language(
+        monkeypatch, language, short_eta, long_eta, sink, widget_suffix):
+    from types import SimpleNamespace
+
+    import i18n
+    import lqa_studio as studio_module
+
+    now = 20_000
+    monkeypatch.setattr(studio_module, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(i18n, "_LANG", language)
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio._preserve_manual_transcript = lambda: False
+    bar, label = Mock(), Mock()
+    setattr(studio, "prog_" + widget_suffix, bar)
+    setattr(studio, "lb_prog_" + widget_suffix, label)
+    clock = "_watch_trans_t0" if sink == "log_watch_t" else "_trans_t0"
+    for elapsed, percent, readout in [
+        (2, 50, "50%"),
+        (18, 50, "50% · " + short_eta),
+        (160 * 60 + 25, 50, "50% · " + long_eta),
+        (18, 0, "0%"),
+        (18, 99, "99%"),
+        (18, 100, "100%"),
+    ]:
+        setattr(studio, clock, now - elapsed)
+        studio._set_progress(sink, percent)
+        bar.set.assert_called_with(percent)
+        label.configure.assert_called_with(text=readout)
+
+
 def test_term_refresh_clears_loading_line(studio_app, monkeypatch):
     """刷新术语表结束后，状态行不能一直挂着「加载术语表中…」。"""
     import lqa_studio as L

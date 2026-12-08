@@ -4530,7 +4530,7 @@ class Studio:
             elapsed = time.time() - t0
             if elapsed > 2 and pct > 0:
                 remaining = elapsed * (100 - pct) / pct
-                text += " · 剩约 %s" % self._fmt_secs(remaining)
+                text += " · " + (t("label_progress_eta") % self._fmt_secs(remaining))
         if sink in ("log_t", "log_watch_t"):
             self.prog_t.set(pct)
             self.lb_prog_t.configure(text=text)
