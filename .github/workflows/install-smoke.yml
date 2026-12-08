@@ -1,0 +1,43 @@
+name: Daily Windows Installer Smoke
+
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/install-smoke.yml'
+      - '.github/scripts/smoke_release_install.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Check latest release on a clean Windows runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/smoke_release_install.py
+
+      - name: Upload installer and uninstaller logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-smoke-logs
+          path: ${{ runner.temp }}/lqa-install-smoke/logs/
+          if-no-files-found: ignore
+          retention-days: 7
