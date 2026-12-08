@@ -5123,7 +5123,7 @@ class Studio:
             self.toast.show(self._export_err(e), "err")
 
     # ---------- 截图 ----------
-    def _save_shot(self, img, tag=""):
+    def _save_shot(self, img, tag="", *, window_title=None):
         if self.st.get("shot_watermark", True):
             import annotate
             img = annotate.watermark(img, self.st.get("shot_module", ""))
@@ -5134,13 +5134,14 @@ class Studio:
         if fmt == "jpg":
             img = img.convert("RGB")
         img.save(path)
-        try:
-            title = foreground_window_title()
-        except Exception:
-            title = ""
+        if window_title is None:
+            try:
+                window_title = foreground_window_title()
+            except Exception:
+                window_title = ""
         self._shot_window_titles.pop(path, None)
-        if title:
-            self._shot_window_titles[path] = title
+        if window_title:
+            self._shot_window_titles[path] = window_title
             if len(self._shot_window_titles) > SHOT_REPORT_WINDOW_LIMIT:
                 self._shot_window_titles.pop(next(iter(self._shot_window_titles)))
         self._hist_add("shot", path)
@@ -6100,15 +6101,15 @@ class Studio:
         title, (x, y, w, h) = self._windows[sel]
         try:
             self.root.withdraw()
-            self.root.after(200, lambda: self._do_window_shot(x, y, w, h))
+            self.root.after(200, self._do_window_shot, x, y, w, h, title)
         except Exception as e:
             self.toast.show(t("msg_shot_fail") % e, "err")
 
-    def _do_window_shot(self, x, y, w, h):
+    def _do_window_shot(self, x, y, w, h, window_title):
         try:
             from PIL import ImageGrab
             img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
-            self._save_shot(img, "_win")
+            self._save_shot(img, "_win", window_title=window_title)
         except Exception as e:
             self.toast.show(t("msg_shot_fail") % e, "err")
         finally:
@@ -8288,7 +8289,7 @@ def main():
                 title, (x, y, w, h) = wins[0]
                 from PIL import ImageGrab
                 img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
-                app._save_shot(img, "_win")
+                app._save_shot(img, "_win", window_title=title)
                 print("SMOKE_WIN_OK:", title, img.size)
             except Exception as e:
                 print("SMOKE_WIN_FAIL:", e)

@@ -5593,6 +5593,54 @@ def test_shot_report_only_uses_its_own_window_title(studio_root, monkeypatch, tm
     assert titles.call_count == 3
 
 
+def test_window_capture_report_uses_window_selected_before_delay(
+        studio_app, tmp_path, monkeypatch):
+    from PIL import Image, ImageGrab
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    studio.out_shot = str(tmp_path)
+    studio.st["shot_watermark"] = False
+    studio.sw_after.set(False)
+    studio.sw_ocr_after.set(False)
+    windows = [("Selected document", (10, 20, 32, 18)),
+               ("Different document", (60, 80, 40, 24))]
+    monkeypatch.setattr(studio_module, "enum_windows", lambda: windows)
+    grab = Mock(return_value=Image.new("RGB", (32, 18), "white"))
+    monkeypatch.setattr(ImageGrab, "grab", grab)
+    foreground = Mock(return_value="Unrelated foreground")
+    monkeypatch.setattr(studio_module, "foreground_window_title", foreground)
+    copied = Mock(return_value=True)
+    monkeypatch.setattr(studio_module, "copy_text", copied)
+    pending = []
+    real_after = root.after
+
+    def queue_capture(delay, callback, *args):
+        if delay == 200:
+            pending.append((callback, args))
+        else:
+            return real_after(delay, callback, *args)
+
+    monkeypatch.setattr(root, "after", queue_capture)
+    studio._refresh_windows()
+    studio.shot_window()
+    studio.cb_win.current(1)
+    (capture, arguments), = pending
+    capture(*arguments)
+
+    grab.assert_called_once_with(bbox=(10, 20, 42, 38), all_screens=True)
+    saved, = tmp_path.glob("*_win.png")
+    with Image.open(saved) as captured:
+        assert captured.size == (32, 18)
+    studio._copy_shot_report()
+    report = copied.call_args.args[0]
+    assert studio_module.t("rep_shot") % str(saved) in report
+    assert studio_module.t("rep_window") % windows[0][0] in report
+    assert windows[1][0] not in report and "Unrelated foreground" not in report
+    foreground.assert_not_called()
+
+
 def test_shot_report_labels_judgment_not_ocr(studio_app, monkeypatch, tmp_path):
     """结果框里是判读行时，复制报告的标题应写「判读结果」而不是「OCR 文本」。"""
     import lqa_studio as L
