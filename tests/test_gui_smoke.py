@@ -641,6 +641,60 @@ def test_watch_serialises_transcription_and_toggles(monkeypatch, tmp_path, make_
     root.destroy()
 
 
+@pytest.mark.parametrize("cancel_when", ["before", "during"])
+def test_watch_transcription_is_not_cancelled_by_manual_stop(
+        studio_app, tmp_path, monkeypatch, cancel_when):
+    import threading
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    first = tmp_path / "first.wav"
+    second = tmp_path / "second.wav"
+    manual = tmp_path / "manual.wav"
+    entered = threading.Event()
+    release = threading.Event()
+    sample_count = studio_module.SR16
+
+    def decode(path, cancel):
+        if path == str(first):
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError("synthetic watcher did not resume")
+        return bytes(sample_count)
+
+    segment = SimpleNamespace(start=0.0, end=0.5, text="watched clip")
+    model = Mock()
+    model.transcribe.return_value = ([segment], None)
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    assert studio._claim_transcribe()
+    if cancel_when == "before":
+        studio.stop_transcribe()
+
+    studio._watch_transcribe(str(first))
+    worker = studio._watch_worker
+    try:
+        assert entered.wait(10)
+        studio._watch_transcribe(str(second))
+        if cancel_when == "during":
+            studio.stop_transcribe()
+    finally:
+        release.set()
+        worker.join(10)
+
+    assert not worker.is_alive()
+    assert studio._trans_cancel.is_set()
+    studio._transcribe_job(str(manual))
+    assert not manual.with_suffix(".txt").exists()
+    assert not studio._trans_busy
+    for path in (first, second):
+        assert path.with_suffix(".txt").read_text(encoding="utf-8") == (
+            "[  0.00-  0.50] watched clip\n")
+    assert model.transcribe.call_count == 2
+
+
 def test_watch_transcribes_new_file_while_drained_thread_is_exiting(tmp_path):
     import queue
     import threading
@@ -659,7 +713,8 @@ def test_watch_transcribes_new_file_while_drained_thread_is_exiting(tmp_path):
     workers = []
     real_loop = app._watch_worker_loop
 
-    def transcribe(path, sink):
+    def transcribe(path, sink, *, cancel):
+        assert not cancel.is_set()
         workers.append(threading.current_thread())
         results.append((path, sink))
         if path == paths[-1]:
@@ -707,7 +762,8 @@ def test_watch_transcription_queue_survives_ui_rebuild(studio_app, monkeypatch, 
     app.st.update(watch_enabled=True, watch_dir=str(tmp_path))
     app._apply_watch_setting()
 
-    def transcribe(path, sink):
+    def transcribe(path, sink, *, cancel):
+        assert not cancel.is_set()
         workers.append(threading.current_thread())
         if path == paths[0]:
             entered.set()

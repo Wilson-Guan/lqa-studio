@@ -7506,7 +7506,7 @@ class Studio:
                     self._watch_worker = None
                     return
             try:
-                self._transcribe(path, "log_t")
+                self._transcribe(path, "log_t", cancel=threading.Event())
             except Exception as e:
                 self.q.put(("log_t", tr("监听转写失败 %s：%s") % (os.path.basename(path), e)))
 
