@@ -4734,12 +4734,10 @@ class Studio:
         elif kind == "update":
             self._show_update(*val)
         elif kind == "ocr":
-            self.txt_ocr.configure(state="normal")
-            self.txt_ocr.delete("1.0", "end")
-            self.txt_ocr._ph = False
-            self.txt_ocr.insert("end", val)
-            self.txt_ocr.configure(state="disabled", fg=T.text)
-            self.btn_ocr_read.configure_state("normal" if val.strip() else "disabled")
+            path, result = val
+            if self.is_lite or path != getattr(self, "_gal_cur", None):
+                return
+            self._show_shot_ocr(result)
             self.status(t("msg_ocr_done"))
         elif kind in ("txt_path", "watch_txt_path"):
             if kind == "watch_txt_path" and self._preserve_manual_transcript():
@@ -4781,6 +4779,17 @@ class Studio:
             self.txt_t.edit_modified(False)
         elif kind == "toast":
             self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
+
+    def _show_shot_ocr(self, text=None):
+        self.txt_ocr.configure(state="normal")
+        self.txt_ocr.delete("1.0", "end")
+        if text is None:
+            self._placeholder(self.txt_ocr, t("ph_ocr"))
+        else:
+            self.txt_ocr._ph = False
+            self.txt_ocr.insert("end", text)
+            self.txt_ocr.configure(state="disabled", fg=T.text)
+        self.btn_ocr_read.configure_state("normal" if text and text.strip() else "disabled")
 
     def _placeholder(self, w, text):
         w.configure(state="normal")
@@ -5130,7 +5139,7 @@ class Studio:
         self._hist_add("shot", path)
         # 画廊刷新要重建缩略图（约 0.2s）、写剪贴板约 0.13s，都别压在截图动作上；
         # 但先指好当前截图，否则「存完自动 OCR」会去读上一张
-        self._gal_cur = path
+        self._set_current_shot(path)
         self.root.after(150, self._load_gallery)
         base_text = ("%s" % shorten(os.path.basename(path), 30)) if self.is_lite else             ("%s · %dx%d" % (shorten(os.path.basename(path), 26), img.size[0], img.size[1]))
         self.lb_shot.configure(text=base_text)
@@ -5370,10 +5379,16 @@ class Studio:
             self._show_gal(paths[idx])
         return "break"
 
+    def _set_current_shot(self, path):
+        if getattr(self, "_gal_cur", None) != path:
+            self._gal_cur = path
+            if not self.is_lite:
+                self._show_shot_ocr()
+
     def _show_gal(self, path):
         if getattr(self, "_gal_cur", None) != path:
             self._gal_zoom = 1.0  # 换图重置缩放
-        self._gal_cur = path
+        self._set_current_shot(path)
         for candidate, tile in self._gal_tiles.items():
             tile.itemconfigure("selected", state="normal" if candidate == path else "hidden")
         self._layout_gallery_strip()
@@ -5941,9 +5956,9 @@ class Studio:
                                timeout=180)
             text = (r.stdout or "").strip()
             if r.returncode != 0 or not text:
-                self.q.put(("ocr", t("msg_ocr_fail") % (r.stderr or "")[:200]))
+                self.q.put(("ocr", (path, t("msg_ocr_fail") % (r.stderr or "")[:200])))
             else:
-                self.q.put(("ocr", text))
+                self.q.put(("ocr", (path, text)))
                 self._hist_update_text(path, text)
                 txt_path, save_error = _save_generated_text(path, "", text)
                 if save_error is None:
@@ -5955,15 +5970,15 @@ class Studio:
                     db = self.st.get("langpack_db", "")
                     if db and os.path.exists(db):
                         self.q.put(("status", tr("匹配语言包中…")))
-                        self._ocr_match_worker(text, db)
+                        self._ocr_match_worker(text, db, shot_path=path)
         except FileNotFoundError:
             # 只报「[WinError 2] 系统找不到指定的文件」等于没说：点名缺的是 tesseract
             append_failure_log(os.path.join(HERE, "logs"), "ocr", "tesseract 未找到")
-            self.q.put(("ocr", t("msg_ocr_no_tool")))
+            self.q.put(("ocr", (path, t("msg_ocr_no_tool"))))
             self.q.put(("toast", (t("msg_ocr_no_tool"), "err")))
         except Exception as e:
             append_failure_log(os.path.join(HERE, "logs"), "ocr", e)
-            self.q.put(("ocr", t("msg_ocr_fail") % e))
+            self.q.put(("ocr", (path, t("msg_ocr_fail") % e)))
         finally:
             self._ocr_release(path)
 
@@ -5977,9 +5992,13 @@ class Studio:
             self.toast.show(t("msg_no_langdb"), "err")
             return
         self.status(tr("匹配语言包中…"))
-        threading.Thread(target=self._ocr_match_worker, args=(text, db), daemon=True).start()
+        threading.Thread(target=self._ocr_match_worker, args=(text, db),
+                         kwargs={"shot_path": self._gal_cur}, daemon=True).start()
 
-    def _ocr_match_worker(self, text, db, sink="ocr"):
+    def _ocr_match_worker(self, text, db, sink="ocr", *, shot_path=None):
+        def publish_result(result):
+            self.q.put((sink, (shot_path, result) if sink == "ocr" else result))
+
         try:
             with closing(open_langpack_readonly(db)) as con:
                 en_rows = con.execute("select idx, en from lp where en is not null and en != ''").fetchall()
@@ -6045,12 +6064,12 @@ class Studio:
                 else:
                     out.append("%s  =>  %s" % (line, t("out_no_match")))
                     results.append((line, "", "", 0.0, []))
-            self.q.put((sink, "\n".join(out)))
+            publish_result("\n".join(out))
             self.q.put(("match_done", results))
             self.q.put(("status", t("msg_match_done")))
             self.q.put(("toast", (t("msg_match_done"), "ok")))
         except Exception as e:
-            self.q.put((sink, t("msg_match_fail") % e))
+            publish_result(t("msg_match_fail") % e)
             self.q.put(("toast", (t("msg_match_fail") % e, "err")))
 
     def shot_full(self):

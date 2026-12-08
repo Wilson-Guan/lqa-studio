@@ -720,7 +720,8 @@ def test_langpack_workers_do_not_create_database(tmp_path, monkeypatch, worker, 
 
     getattr(app, worker)(*arguments[worker])
     headline = studio_module.t(error_key).split("%s", 1)[0]
-    assert any(kind == log_kind and text.startswith(headline) for kind, text in app.q.queue)
+    assert any(kind == log_kind and (value[1] if kind == "ocr" else value).startswith(headline)
+               for kind, value in app.q.queue)
     assert not db.exists()
 
 

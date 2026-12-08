@@ -2238,7 +2238,7 @@ def test_full_check_matches_only_its_accepted_ocr_request(studio_app, tmp_path, 
         studio._do_full_check()
         run_next()
 
-    match.assert_called_once_with("selected OCR", str(library))
+    match.assert_called_once_with("selected OCR", str(library), shot_path=str(selected))
     assert selected.with_suffix(".txt").read_text(encoding="utf-8").strip() == "selected OCR"
     assert other.with_suffix(".txt").read_text(encoding="utf-8").strip() == "other OCR"
 
@@ -4749,13 +4749,13 @@ def test_judgment_output_is_localized(studio_app, tmp_path, monkeypatch):
 
     set_lang("en")
     got = run_once()
-    body = "\n".join(str(x[1]) for x in got if x[0] == "ocr")
+    body = "\n".join(payload[1] for kind, payload in got if kind == "ocr")
     assert "pts" in body and "分" not in body, body
     assert any(g in body for g in ("Fatal", "Must fix", "Acceptable", "Shippable")), body
 
     set_lang("zh")
     got = run_once()
-    body_zh = "\n".join(str(x[1]) for x in got if x[0] == "ocr")
+    body_zh = "\n".join(payload[1] for kind, payload in got if kind == "ocr")
     assert "分·" in body_zh, body_zh
     set_lang("zh")
     root.update()
@@ -5581,6 +5581,72 @@ def test_shot_report_labels_judgment_not_ocr(studio_app, monkeypatch, tmp_path):
     root.update()
 
 
+@pytest.mark.parametrize("timing", ["shown", "queued-ocr", "queued-match"])
+def test_shot_review_never_copies_another_images_result(
+        studio_app, monkeypatch, tmp_path, timing):
+    import sqlite3
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    import lqa_studio as studio_module
+    import terminology
+
+    studio, _root = studio_app
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    first_text = "previous alpha phrase"
+    second_text = "current beta phrase"
+    Image.new("RGB", (40, 30), "red").save(first)
+    Image.new("RGB", (40, 30), "blue").save(second)
+    for image in (first, second):
+        studio_module.history.add("shot", str(image))
+    library = tmp_path / "synthetic.db"
+    with sqlite3.connect(library) as connection:
+        connection.execute("CREATE TABLE lp (idx TEXT, en TEXT)")
+        connection.execute("INSERT INTO lp VALUES (?, ?)", ("old_quote", first_text))
+    studio.st.update(langpack_db=str(library), llm_judge=False)
+    monkeypatch.setattr(terminology, "load_terms", lambda: {})
+    copied = Mock(return_value=True)
+    read = Mock()
+    monkeypatch.setattr(studio_module, "copy_text", copied)
+    monkeypatch.setattr(studio, "_text_window", read)
+
+    def recognize(command, **kwargs):
+        text = first_text if command[1] == str(first) else second_text
+        return SimpleNamespace(returncode=0, stdout=text, stderr="")
+
+    monkeypatch.setattr(studio_module, "run_hidden", recognize)
+    studio._show_gal(str(first))
+    studio._ocr_worker(str(first), match_after=timing == "queued-match")
+    if timing == "shown":
+        studio._pump()
+        assert first_text in studio.txt_ocr.get("1.0", "end")
+
+    studio._show_gal(str(second))
+    studio._pump()
+    studio._copy_shot_report()
+    report = copied.call_args.args[0]
+    assert str(second) in report and first_text not in report and "old_quote" not in report
+    assert studio_module.t("rep_no_ocr") in report
+    assert studio.txt_ocr._ph is True
+    copied.reset_mock()
+    studio._copy_ocr_text()
+    studio._enlarge_ocr()
+    copied.assert_not_called()
+    read.assert_not_called()
+    assert first.with_suffix(".txt").read_text(encoding="utf-8") == first_text + "\n"
+    assert studio_module.history.search(first_text, kind="shot")[0][1] == str(first)
+
+    studio._ocr_worker(str(second))
+    studio._pump()
+    studio._show_gal(str(second))
+    studio._copy_ocr_text()
+    copied.assert_called_once_with(second_text)
+    studio._copy_shot_report()
+    assert second_text in copied.call_args.args[0]
+
+
 @pytest.mark.parametrize("initial_mode", ["lite", "pro"])
 def test_shot_report_button_copies_basic_info_in_lite(studio_root, monkeypatch, tmp_path, initial_mode):
     from PIL import Image
@@ -5633,7 +5699,8 @@ def test_shot_report_button_copies_basic_info_in_lite(studio_root, monkeypatch, 
 
     if initial_mode == "pro":
         old_result = studio.txt_ocr
-        studio._handle(("ocr", "OCR from the previous Pro view"))
+        studio._show_gal(str(source))
+        studio._handle(("ocr", (str(source), "OCR from the previous Pro view")))
         assert copy_report() == pro_report("OCR from the previous Pro view")
         switch_to("lite")
         assert not old_result.winfo_exists()
@@ -5646,9 +5713,9 @@ def test_shot_report_button_copies_basic_info_in_lite(studio_root, monkeypatch, 
     assert studio.txt_ocr.winfo_exists()
     assert copy_report() == pro_report(translate("rep_no_ocr"))
     for empty_result in ("", " \n\t "):
-        studio._handle(("ocr", empty_result))
+        studio._handle(("ocr", (str(source), empty_result)))
         assert copy_report() == pro_report(translate("rep_no_ocr"))
-    studio._handle(("ocr", "Current Pro OCR"))
+    studio._handle(("ocr", (str(source), "Current Pro OCR")))
     assert copy_report() == pro_report("Current Pro OCR")
 
 
@@ -8149,6 +8216,7 @@ def test_ocr_text_preserves_existing_files_and_reports_the_actual_result(
     monkeypatch.setattr(studio_module.tempfile, "NamedTemporaryFile", open_staged)
     monkeypatch.setattr(studio_module, "publish_new_file", publish_staged)
 
+    studio._show_gal(str(photo))
     studio._ocr_worker(str(photo))
     studio._pump()
 
