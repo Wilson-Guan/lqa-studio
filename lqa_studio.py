@@ -4633,7 +4633,8 @@ class Studio:
             self._update_busy = False
 
     def _update_worker_inner(self):
-        r = check_update(APP_VER, self.st.get("update_repo") or None)
+        repo = self.st.get("update_repo") or None
+        r = check_update(APP_VER, repo)
         if not r.get("ok"):
             # 查不到 ≠ 已是最新：把原因说出来，否则用户会以为检查过了
             why = r.get("error") or "?"
@@ -4657,7 +4658,7 @@ class Studio:
             pct = done * 100.0 / max(1, total)
             self.q.put(("status", t("msg_downloading") % ("%.0f%% · %.0fMB" % (pct, done / 1048576.0))))
         # 传 lite：release 里同时有 Pro/Lite 两个 zip，别把 Pro 用户换成 Lite
-        ok, res = download_release(latest, zip_path, progress=prog,
+        ok, res = download_release(latest, zip_path, repo=repo, progress=prog,
                                    lite=bool(getattr(self, "is_lite", False)))
         if not ok:
             code, detail = res

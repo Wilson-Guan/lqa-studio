@@ -244,6 +244,36 @@ def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatc
         log.assert_not_called()
 
 
+@pytest.mark.parametrize("configured_repo", [None, "", "tester/alternate-releases"])
+@pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
+def test_update_download_uses_checked_repository(tmp_path, monkeypatch, configured_repo, lite):
+    import queue
+    from unittest.mock import Mock
+
+    import lqa_studio as studio_module
+
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st = {} if configured_repo is None else {"update_repo": configured_repo}
+    studio.q, studio.is_lite = queue.Queue(), lite
+    check = Mock(return_value={"ok": True, "newer": True, "latest": "v9.9.9"})
+    observed = []
+
+    def download(tag, dest, repo=None, progress=None, lite=False):
+        observed.append((tag, dest, repo, lite))
+        return False, ("no_asset", "")
+
+    monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
+    monkeypatch.setattr(studio_module, "check_update", check)
+    monkeypatch.setattr(studio_module, "download_release", download)
+
+    studio._update_worker_inner()
+
+    repo = configured_repo or None
+    check.assert_called_once_with(studio_module.APP_VER, repo)
+    assert observed == [("v9.9.9", str(tmp_path / "_update.zip"), repo, lite)]
+
+
 def test_clean_update_leftovers_removes_zip_and_old_tmp(tmp_path):
     """更新残留（100MB 级整包 + 解压目录）要在启动时清掉，但不碰刚解压的目录。"""
     app = tmp_path / "app"
