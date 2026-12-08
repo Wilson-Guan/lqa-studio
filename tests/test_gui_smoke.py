@@ -5266,6 +5266,53 @@ def test_term_refresh_without_token_speaks_ui_language(studio_app, monkeypatch):
         studio.st["ui_lang"] = "zh"
 
 
+def test_lang_export_buttons_are_distinct_and_fit_korean(studio_app):
+    """三个导出按钮不能都叫「导出 CSV」，韩文长标签也不能被缩成 8px 字。
+
+    巡检第 3 条：术语扫描结果、全量扫描结果共用同一个「导出 CSV」，
+    「导出本地术语」还错叫「导出更新建议」；韩文标签放进 96px 的按钮会被缩字。
+    """
+    from i18n import set_lang, t
+    from widgets import Button
+
+    studio, root = studio_app
+    keys = ("btn_export_term_check", "btn_export_scan_csv",
+            "btn_export_local", "btn_export_result")
+    try:
+        set_lang("ko")
+        studio.st["ui_lang"] = "ko"
+        studio._rebuild_ui()
+        studio.select("lang")
+        root.update()
+        labels = [t(k) for k in keys]
+        assert len(set(labels)) == len(labels), labels
+
+        seen = {}
+
+        def walk(w):
+            for child in w.winfo_children():
+                if isinstance(child, Button):
+                    seen[child._text] = child
+                walk(child)
+
+        walk(studio.pages["lang"])
+        for label in labels:
+            assert label in seen, (label, sorted(seen)[:8])
+            button = seen[label]
+            assert button._fs == button._base_fs, (label, button._fs, button._base_fs)
+    finally:
+        set_lang("zh")
+        studio.st["ui_lang"] = "zh"
+
+
+def test_lite_mode_hint_mentions_transcription():
+    """巡检第 5 条：英文/日文/韩文的 Lite 说明漏了「转写」这项核心能力。"""
+    from i18n import STRINGS
+    for lang, word in (("en", "transcription"), ("ja", "文字起こし"), ("ko", "전사")):
+        text = STRINGS[lang]["hint_mode"]
+        assert word in text, (lang, text)
+
+
 def test_lang_search_clears_results_when_db_missing(studio_app, tmp_path, monkeypatch):
     """换到无效语言包库后，结果区不能留着上一次的「数据库不存在」或旧命中。
 

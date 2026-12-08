@@ -1785,6 +1785,19 @@ class Studio:
         self.txt_t.bind("<FocusOut>", self._flush_txt_autosave, add="+")
 
     # ---------- 语言包页 ----------
+    def _btn_width(self, label, minimum=96, pad=30):
+        """按当前语言的实际文案算按钮宽度。
+
+        中文「导出本地术语」96px 够，韩文「로컬 용어집 내보내기」放不下，
+        Button 的自适应会把字号一路缩到 8px 才勉强塞进去——看起来就是糊。
+        """
+        try:
+            f = tkfont.Font(root=self.root, font=(T.f_ui, T.fs_label))
+            return max(int(minimum),
+                       int(math.ceil(f.measure(label) / max(T.scale, 0.01) + pad)))
+        except Exception:
+            return int(minimum)
+
     def _page_lang(self):
         p = tk.Frame(self.host, bg=T.bg)
         self.pages["lang"] = p
@@ -1882,8 +1895,8 @@ class Studio:
                width=92, height=28).pack(side="right")
         Button(term_head, t("btn_ph_check"), "ghost", self._do_ph_check,
                width=92, height=28).pack(side="right", padx=(8, 0))
-        Button(term_head, t("btn_export_scan"), "ghost", self._export_term_csv,
-               width=70, height=28).pack(side="right", padx=(8, 0))
+        Button(term_head, t("btn_export_term_check"), "ghost", self._export_term_csv,
+               width=self._btn_width(t("btn_export_term_check")), height=28).pack(side="right", padx=(8, 0))
         tk.Label(term_head, text=t("hint_term_check"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption), anchor="e", width=1,
                  padx=0, pady=0).pack(side="right", fill="x", expand=True, padx=(8, 4))
@@ -1916,7 +1929,8 @@ class Studio:
                      side="left", fill="x", expand=True, padx=(0, 4), ipady=3)
         Button(r3, t("btn_add_term"), "ghost", self._add_local_term, width=70, height=28).pack(side="left", padx=6)
         Button(r3, t("btn_clear_terms"), "ghost", self._clear_local_terms, width=70, height=28).pack(side="left", padx=6)
-        Button(r3, t("btn_export_update"), "ghost", self._export_local_terms, width=96, height=28).pack(side="left", padx=6)
+        Button(r3, t("btn_export_local"), "ghost", self._export_local_terms,
+               width=self._btn_width(t("btn_export_local")), height=28).pack(side="left", padx=6)
         self._refresh_local_terms()
 
     def _build_lang_results(self, parent):
@@ -1946,8 +1960,10 @@ class Studio:
         foot.pack(side="bottom", fill="x", pady=(6, 0))
         Button(foot, t("btn_copy_idx"), "ghost", self._copy_lang_idx, width=96, height=28).pack(side="right")
         Button(foot, t("btn_stats"), "ghost", self._show_judgment_stats, width=76, height=28).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_export_scan"), "ghost", self._export_scan_csv, width=96, height=28).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_export_result"), "ghost", self._export_lang_csv, width=96, height=28).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_scan_csv"), "ghost", self._export_scan_csv,
+               width=self._btn_width(t("btn_export_scan_csv")), height=28).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_export_result"), "ghost", self._export_lang_csv,
+               width=self._btn_width(t("btn_export_result")), height=28).pack(side="right", padx=(0, 8))
         self.prog_lang = Progress(foot, width=140)
         self.prog_lang.pack(side="left", padx=8)
         self.lb_prog_lang = tk.Label(foot, text="", bg=T.surface, fg=T.dim,
@@ -6117,7 +6133,7 @@ class Studio:
                     diff_suffix = ""
                     d = word_diff(normalize_quotes(line), normalize_quotes(best[2]))
                     if d:
-                        diff_suffix = "\n        diff: %s" % d
+                        diff_suffix = "\n        " + t("out_diff") % d
                     out.append("%s  =>  [%s] %s | %s%s%s%s%s" % (
                         line, t("out_pts") % (gs, grade_label(gg)),
                         best[1], best[2], suffix, llm_suffix, alt, diff_suffix))
