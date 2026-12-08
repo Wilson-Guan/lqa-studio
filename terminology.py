@@ -31,7 +31,16 @@ def feishu_token():
         return ""
 # 整列拉取：原来写死 D2:E2700，表长过 2700 行之后新术语会被悄悄漏掉
 TERMS_RANGE = "D:E"
-LAST_FETCH_ERROR = ""     # 上次拉取术语表失败的原因
+LAST_FETCH_ERROR = ""     # 上次拉取术语表失败的原因（中文，给日志和命令行看）
+LAST_FETCH_ERROR_CODE = ""  # 同一失败的机器可读代码：need_token / fetch_failed / empty
+
+
+class TermsError(RuntimeError):
+    """带错误码的术语表错误：界面按 code 翻成当前语言，不再把中文原文塞给英日韩界面。"""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 def feishu_sheet():
@@ -52,7 +61,8 @@ def fetch_terms():
     import csv as _csv
     token = feishu_token()
     if not token:
-        raise RuntimeError("未配置飞书表格 token（设置页填写，或设置环境变量 LQA_TERMS_TOKEN）")
+        raise TermsError("need_token",
+                         "未配置飞书表格 token（设置页填写，或设置环境变量 LQA_TERMS_TOKEN）")
     cmd = ('lark-cli sheets +csv-get --as user --spreadsheet-token %s '
            '--sheet-id %s --range %s' % (token, feishu_sheet(), TERMS_RANGE))
     r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
@@ -181,12 +191,14 @@ def load_terms(force_refresh=False):
         except Exception:
             terms = {}
     if force_refresh or not terms:
-        global LAST_FETCH_ERROR
+        global LAST_FETCH_ERROR, LAST_FETCH_ERROR_CODE
         LAST_FETCH_ERROR = ""
+        LAST_FETCH_ERROR_CODE = ""
         try:
             fresh = fetch_terms()
         except Exception as e:
             LAST_FETCH_ERROR = "拉取术语表失败：%s" % str(e)[:160]
+            LAST_FETCH_ERROR_CODE = getattr(e, "code", "") or "fetch_failed"
             fresh = {}
         if fresh:
             terms = fresh
@@ -200,6 +212,7 @@ def load_terms(force_refresh=False):
     if not terms:
         LAST_FETCH_ERROR = LAST_FETCH_ERROR or (
             "术语表为空（缓存与飞书都没读到），术语检查不会发现问题")
+        LAST_FETCH_ERROR_CODE = LAST_FETCH_ERROR_CODE or "empty"
     return terms
 
 

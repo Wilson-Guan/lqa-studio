@@ -2017,6 +2017,12 @@ class Studio:
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
             self.lb_lang_info.configure(text=tr("数据库不存在：%s") % db)
+            # 旧结果留着会和「数据库不存在」互相矛盾：换到无效库时连同旧结果一起清掉
+            self._lang_rows, self._lang_words, self._lang_off = [], [], 0
+            self.txt_lang.configure(state="normal")
+            self.txt_lang.delete("1.0", "end")
+            self.txt_lang.configure(state="disabled")
+            self._set_lang_empty_state(t("msg_no_langdb"))
             return
         # 多关键词：空格分隔，AND 语义（每一列都要各自命中全部词才算匹配）
         words = [w for w in q.split() if w]
@@ -2358,9 +2364,19 @@ class Studio:
             import terminology
             n = len(terminology.load_terms(force_refresh=True))
             warn = getattr(terminology, "LAST_FETCH_ERROR", "")
+            code = getattr(terminology, "LAST_FETCH_ERROR_CODE", "")
             if warn:
-                # 「0 条」不是刷新成功：术语检查会一条都查不出来
-                self.q.put(("toast", (warn, "err")))
+                # 「0 条」不是刷新成功：术语检查会一条都查不出来。
+                # 中文原文只进日志/命令行；界面按 code 翻，别让英日韩界面弹简中。
+                msg = {"need_token": t("msg_term_need_token"),
+                       "empty": t("msg_term_glossary_empty"),
+                       "fetch_failed": t("msg_term_fetch_failed")}.get(code)
+                if msg is None:
+                    append_failure_log(os.path.join(HERE, "logs"), "terms", warn)
+                    msg = tr("刷新失败：%s") % warn
+                elif code == "fetch_failed":
+                    append_failure_log(os.path.join(HERE, "logs"), "terms", warn)
+                self.q.put(("toast", (msg, "err")))
             else:
                 self.q.put(("toast", (tr("术语表已刷新：%d 条") % n, "ok")))
         except Exception as e:

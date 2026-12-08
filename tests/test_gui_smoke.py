@@ -5220,6 +5220,82 @@ def test_lang_col_filter_survives_ui_language_switch(studio_app, tmp_path, monke
         studio.st["ui_lang"] = "zh"
 
 
+def test_term_refresh_without_token_speaks_ui_language(studio_app, monkeypatch):
+    """没配飞书 token 时刷新术语表，英/日/韩界面不能弹简中原文。
+
+    巡检报的第 1 条：术语层把中文原因原样交给界面，于是英文界面弹
+    「未配置飞书表格 token…」。现在术语层给错误码，界面按 code 翻。
+    """
+    import lqa_studio as L
+    from i18n import set_lang
+    import terminology
+
+    studio, root = studio_app
+
+    def no_token(force_refresh=False):
+        # 术语层真实行为：不抛，只把原因和错误码记在模块上，返回空表
+        terminology.LAST_FETCH_ERROR = (
+            "拉取术语表失败：未配置飞书表格 token（设置页填写，或设置环境变量 LQA_TERMS_TOKEN）")
+        terminology.LAST_FETCH_ERROR_CODE = "need_token"
+        return {}
+
+    monkeypatch.setattr(terminology, "load_terms", no_token)
+
+    def drain():
+        msgs = []
+        while not studio.q.empty():
+            item = studio.q.get()
+            if isinstance(item, tuple) and item[0] == "toast":
+                msgs.append(item[1])
+        return msgs
+
+    try:
+        for lang, expect in (("en", "Feishu sheet token"), ("ja", "Feishu"), ("ko", "Feishu")):
+            set_lang(lang)
+            studio.st["ui_lang"] = lang
+            drain()
+            studio._term_refresh_worker()
+            msgs = drain()
+            assert msgs, lang
+            text, kind = msgs[-1]
+            assert expect in text, (lang, text)
+            assert "未配置" not in text, (lang, text)
+            assert kind == "err"
+    finally:
+        set_lang("zh")
+        studio.st["ui_lang"] = "zh"
+
+
+def test_lang_search_clears_results_when_db_missing(studio_app, tmp_path, monkeypatch):
+    """换到无效语言包库后，结果区不能留着上一次的「数据库不存在」或旧命中。
+
+    巡检报的第 2 条：弹窗说库不存在，结果栏还是上一轮的文字，两个状态互相矛盾。
+    """
+    import sqlite3
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.execute("insert into lp values ('1','k1','魔法技巧','magic trick')")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+    studio.select("lang")
+    root.update()
+    studio.var_lang.set("魔法")
+    studio._do_lang_search()
+    assert studio._lang_rows, "先有一次真实结果"
+
+    studio.st["langpack_db"] = str(tmp_path / "gone.db")
+    studio._do_lang_search()
+    assert studio._lang_rows == []
+    assert studio.txt_lang.get("1.0", "end").strip() == "", "旧结果必须清掉"
+    root.update()
+
+
 def test_lang_search_treats_wildcards_as_literal(studio_app, tmp_path, monkeypatch):
     """语言包搜索同样按字面匹配 % 和 _。
 
