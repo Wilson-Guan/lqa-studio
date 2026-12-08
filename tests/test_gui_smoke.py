@@ -8016,6 +8016,98 @@ def test_ocr_without_tesseract_names_the_missing_tool(studio_app, monkeypatch, t
     assert "tesseract" in text and "[WinError 2]" not in text
 
 
+@pytest.mark.parametrize("scenario", ["new", "existing", "same", "late", "write", "publish"])
+def test_ocr_text_preserves_existing_files_and_reports_the_actual_result(
+        studio_app, monkeypatch, tmp_path, scenario):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    photo = tmp_path / "synthetic.png"
+    Image.new("RGB", (32, 18), "white").save(photo)
+    photo_bytes = photo.read_bytes()
+    preferred = photo.with_suffix(".txt")
+    numbered = tmp_path / "synthetic-1.txt"
+    text = "合成識別 · 합성 OCR"
+    old_bytes = b"an existing hand-edited result\r\n"
+    if scenario == "same":
+        old_bytes = (text + "\r\n\r\n").encode("utf-8")
+    if scenario in {"existing", "same"}:
+        preferred.write_bytes(old_bytes)
+
+    recognize = Mock(return_value=SimpleNamespace(returncode=0, stdout=text + "\n", stderr=""))
+    monkeypatch.setattr(studio_module, "run_hidden", recognize)
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    studio_module.history.add("shot", str(photo))
+
+    make_temp = studio_module.tempfile.NamedTemporaryFile
+    publish = studio_module.publish_new_file
+
+    def interrupted(stream):
+        write = stream.write
+
+        def write_part(value):
+            write(value[:4])
+            raise OSError("synthetic text write interruption")
+
+        monkeypatch.setattr(stream, "write", write_part)
+        return stream
+
+    def open_direct(path, mode="r", **kwargs):
+        if path == str(preferred) and mode == "w":
+            if scenario == "late":
+                preferred.write_bytes(old_bytes)
+            elif scenario == "publish":
+                raise PermissionError("synthetic permission failure")
+            elif scenario == "write":
+                return interrupted(open(path, mode, **kwargs))
+        return open(path, mode, **kwargs)
+
+    def open_staged(**kwargs):
+        stream = make_temp(**kwargs)
+        return interrupted(stream) if scenario == "write" else stream
+
+    def publish_staged(staged, destination):
+        if scenario == "publish":
+            raise PermissionError("synthetic permission failure")
+        if scenario == "late" and Path(destination) == preferred:
+            with preferred.open("xb") as foreign:
+                foreign.write(old_bytes)
+        publish(staged, destination)
+
+    monkeypatch.setattr(studio_module, "open", open_direct, raising=False)
+    monkeypatch.setattr(studio_module.tempfile, "NamedTemporaryFile", open_staged)
+    monkeypatch.setattr(studio_module, "publish_new_file", publish_staged)
+
+    studio._ocr_worker(str(photo))
+    studio._pump()
+
+    recognize.assert_called_once()
+    assert photo.read_bytes() == photo_bytes
+    assert studio.txt_ocr.get("1.0", "end-1c") == text
+    row, = studio_module.history.search(text, kind="shot")
+    assert row[1] == str(photo) and row[4] == text
+    assert not list(tmp_path.glob(".lqa-*.tmp"))
+    if scenario in {"existing", "same", "late"}:
+        assert preferred.read_bytes() == old_bytes
+    if scenario in {"write", "publish"}:
+        assert not list(tmp_path.glob("*.txt"))
+        assert not getattr(studio, "_last_txt", None)
+        assert shown.call_count == 1
+        notice, kind = shown.call_args.args
+        assert preferred.name in notice and kind == "err"
+    else:
+        saved = numbered if scenario in {"existing", "late"} else preferred
+        assert saved.read_text(encoding="utf-8").strip() == text
+        assert studio._last_txt == str(saved)
+        shown.assert_not_called()
+
+
 @pytest.mark.parametrize("problem", ["write", "publish", "collision"])
 @pytest.mark.parametrize("scope", [
     "history", "language", "term-compare", "term-scan", "ledger", "quotes", "local-terms",

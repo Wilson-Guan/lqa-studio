@@ -127,6 +127,27 @@ def _csv_writer(path, *, replace_existing=False):
         yield csv.writer(stream)
 
 
+def _save_generated_text(media_path, out_dir, body):
+    """保存或复用自动生成的 TXT，返回实际路径和写入错误。"""
+    target, reuse_existing = text_out_target(media_path, out_dir, body)
+    try:
+        for attempt in range(3):
+            if reuse_existing:
+                break
+            try:
+                with _staged_export(target, prefix=".lqa-text-") as stream:
+                    stream.write(body + "\n")
+            except FileExistsError:
+                if attempt == 2:
+                    raise
+                target, reuse_existing = text_out_target(media_path, out_dir, body)
+            else:
+                break
+    except Exception as error:
+        return target, error
+    return target, None
+
+
 def build_diagnostics(st, path, lite=False):
     """完整写好诊断包后再替换 path；打包失败时保留旧文件。
 
@@ -5928,13 +5949,12 @@ class Studio:
             else:
                 self.q.put(("ocr", text))
                 self._hist_update_text(path, text)
-                try:
-                    txt_path = os.path.splitext(path)[0] + ".txt"
-                    with open(txt_path, "w", encoding="utf-8") as fh:
-                        fh.write(text + "\n")
+                txt_path, save_error = _save_generated_text(path, "", text)
+                if save_error is None:
                     self.q.put(("txt_path", txt_path))
-                except Exception:
-                    pass
+                else:
+                    message = t("msg_txt_save_fail") % (os.path.basename(txt_path), save_error)
+                    self.q.put(("toast", (message, "err")))
                 if getattr(self, "_auto_match_after_ocr", False):
                     self._auto_match_after_ocr = False
                     db = self.st.get("langpack_db", "")
@@ -6304,28 +6324,14 @@ class Studio:
             body = "\n".join(lines) or "(没识别出语音)"
             out_dir = self.st.get("txt_out_dir", "")
             default_name = os.path.splitext(os.path.basename(path))[0] + ".txt"
-            out_txt, reuse_existing = text_out_target(path, out_dir, body)
-            try:
-                for attempt in range(3):
-                    if reuse_existing:
-                        break
-                    try:
-                        with _staged_export(out_txt, prefix=".lqa-text-") as stream:
-                            stream.write(body + "\n")
-                    except FileExistsError:
-                        if attempt == 2:
-                            raise
-                        out_txt, reuse_existing = text_out_target(path, out_dir, body)
-                    else:
-                        break
-            except Exception as error:
-                saved = False
-                message = t("msg_txt_save_fail") % (os.path.basename(out_txt), error)
+            out_txt, save_error = _save_generated_text(path, out_dir, body)
+            saved = save_error is None
+            if not saved:
+                message = t("msg_txt_save_fail") % (os.path.basename(out_txt), save_error)
                 self.q.put((sink, message))
                 if not quiet:
                     self.q.put(("toast", (message, "err")))
             else:
-                saved = True
                 saved_name = os.path.basename(out_txt)
                 if saved_name != default_name:
                     self.q.put((sink, tr("同名结果已存在，另存为 %s") % saved_name))
