@@ -4985,11 +4985,14 @@ class Studio:
             self._style_lang_result_rows(start_line)
 
     def _copy_widget(self, w):
-        text = w.get("1.0", "end").strip()
+        text = "" if getattr(w, "_ph", False) else w.get("1.0", "end").strip()
         if not text:
             self.toast.show(tr("没有可复制的内容"), "warn")
             return
-        self.toast.show(t("msg_copied") % len(text), "ok" if copy_text(text) else "err")
+        if copy_text(text):
+            self.toast.show(t("msg_copied") % len(text), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
 
     def copy_transcript(self):
         self._copy_widget(self.txt_a)

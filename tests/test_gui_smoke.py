@@ -9831,6 +9831,60 @@ def test_hist_export_keeps_missing_view_scope(studio_app, tmp_path, monkeypatch,
     root.update()
 
 
+@pytest.mark.parametrize(("mode", "page", "content_widget", "action"), [
+    ("pro", "text", "txt_t", "btn_copy_all"),
+    ("lite", "text", "txt_t", "btn_copy_all"),
+    ("pro", "audio", "txt_a", "btn_copy_all"),
+    ("lite", "audio", "txt_a", "btn_copy_all"),
+    ("pro", "lang", "txt_lang", "btn_copy_result"),
+    ("pro", "about", "txt_check", "btn_copy_report"),
+    ("lite", "about", "txt_check", "btn_copy_report"),
+])
+def test_result_copy_skips_placeholder_and_reports_outcome(
+        studio_root, monkeypatch, tmp_path, mode, page, content_widget, action):
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "captures"))
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    monkeypatch.setattr(studio_module, "save_settings", Mock(return_value=True))
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite is (mode == "lite")
+    studio.select(page)
+    studio_root.update()
+    widget = getattr(studio, content_widget)
+    assert widget._ph and widget.get("1.0", "end-1c").strip()
+    copy = Mock(side_effect=[False, True])
+    show = Mock()
+    monkeypatch.setattr(studio_module, "copy_text", copy)
+    monkeypatch.setattr(studio.toast, "show", show)
+    widgets = [studio.pages[page]]
+    buttons = []
+    while widgets:
+        child = widgets.pop()
+        if isinstance(child, studio_module.Button) and child._text == studio_module.t(action):
+            buttons.append(child)
+        widgets.extend(child.winfo_children())
+    button, = buttons
+
+    def click():
+        button._on_press(None)
+        button._on_release(None)
+
+    click()
+    copy.assert_not_called()
+    show.assert_called_once_with(studio_module.tr("没有可复制的内容"), "warn")
+
+    body = "首行 · English\n次行 · 한국어"
+    studio._append(widget, body)
+    show.reset_mock()
+    click()
+    click()
+    assert [attempt.args for attempt in copy.call_args_list] == [(body,), (body,)]
+    assert [receipt.args for receipt in show.call_args_list] == [
+        (studio_module.t("msg_copy_failed"), "err"),
+        (studio_module.t("msg_copied") % len(body), "ok")]
+
+
 @pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
 @pytest.mark.parametrize("action", ["btn_copy_path", "btn_copy_content"])
 def test_history_copy_reports_failure_then_success(studio_app, monkeypatch, tmp_path, language, action):
