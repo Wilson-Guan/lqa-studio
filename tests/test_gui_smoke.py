@@ -8400,6 +8400,148 @@ def test_transcript_start_preserves_pending_edits(
         toast.assert_not_called()
 
 
+@pytest.mark.parametrize("edition,language,moment", [
+    ("pro", "zh", "before-save"),
+    ("lite", "en", "before-rebuild"),
+    ("pro", "ja", "while-staging"),
+    ("lite", "ko", "removed-while-staging"),
+])
+def test_transcript_autosave_preserves_external_edits(
+        studio_root, tmp_path, monkeypatch, edition, language, moment):
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = _open_settings(studio_root, tmp_path, mode=edition, ui_lang=language)
+    studio.select("text")
+    target = tmp_path / "transcript.txt"
+    original = b"original line\r\n"
+    external = b"external line\r\n"
+    draft = "corrected in Studio"
+    target.write_bytes(original)
+    initial = target.stat()
+    studio._handle(("log_t", "original line"))
+    studio._handle(("edit_t", str(target)))
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", draft)
+
+    if moment in ("before-save", "before-rebuild"):
+        target.write_bytes(external)
+        os.utime(target, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+    if moment == "before-rebuild":
+        studio._on_txt_edited()
+        studio._rebuild_ui()
+
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    named_temporary_file = studio_module.tempfile.NamedTemporaryFile
+
+    def stage_with_external_change(**kwargs):
+        if moment == "removed-while-staging":
+            target.unlink()
+        else:
+            target.write_bytes(external)
+        return named_temporary_file(**kwargs)
+
+    with monkeypatch.context() as staging:
+        if moment in ("while-staging", "removed-while-staging"):
+            staging.setattr(studio_module.tempfile, "NamedTemporaryFile", stage_with_external_change)
+        assert not studio._flush_txt_autosave()
+
+    removed = moment == "removed-while-staging"
+    if removed:
+        assert not target.exists()
+    else:
+        assert target.read_bytes() == external
+    shown.assert_called_once_with(i18n.STRINGS[language]["msg_txt_autosave_conflict"], "warn")
+    assert studio.txt_t.get("1.0", "end-1c") == draft and studio.txt_t.edit_modified()
+    assert not studio._reset_transcript_output()
+    assert studio.txt_t.get("1.0", "end-1c") == draft and studio.txt_t.edit_modified()
+    assert not list(tmp_path.glob(".lqa-text-*.tmp"))
+
+    copy = tmp_path / "separate.txt"
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **_: str(copy))
+    studio._save_as(studio.txt_t)
+    assert copy.read_text(encoding="utf-8") == draft + "\n"
+    assert not studio.txt_t.edit_modified()
+    for extra in (" first", " second"):
+        studio.txt_t.insert("end-1c", extra)
+        assert studio._flush_txt_autosave()
+    assert copy.read_text(encoding="utf-8") == draft + " first second\n"
+    if removed:
+        assert not target.exists()
+    else:
+        assert target.read_bytes() == external
+
+
+def test_transcript_autosave_keeps_window_open_on_conflict(studio_app, tmp_path, monkeypatch):
+    import sys
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    target = tmp_path / "transcript.txt"
+    copy = tmp_path / "copy.txt"
+    external = b"external revision\r\n"
+    target.write_bytes(b"original\r\n")
+    studio._handle(("edit_t", str(target)))
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "draft in the editor")
+    target.write_bytes(external)
+    shown = Mock()
+    closed = Mock()
+    saved_settings = Mock(return_value=True)
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py"])
+    monkeypatch.setattr(studio_module.tk, "Tk", lambda: root)
+    monkeypatch.setattr(studio_module, "Studio", lambda _root: studio)
+    monkeypatch.setattr(studio_module, "claim_single_instance", lambda _name: True)
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(studio_module, "_install_crash_log", lambda _root: None)
+    monkeypatch.setattr(studio_module, "save_settings", saved_settings)
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **_: str(copy))
+    monkeypatch.setattr(studio.toast, "show", shown)
+
+    def run_close_sequence():
+        close_command = root.protocol("WM_DELETE_WINDOW")
+        with monkeypatch.context() as closing:
+            closing.setattr(root, "destroy", closed)
+            root.tk.call(close_command)
+            closed.assert_not_called()
+            saved_settings.assert_not_called()
+            shown.assert_called_once_with(studio_module.t("msg_txt_autosave_conflict"), "warn")
+            assert target.read_bytes() == external
+            assert studio.txt_t.edit_modified()
+
+            studio._save_as(studio.txt_t)
+            root.tk.call(close_command)
+            closed.assert_called_once_with()
+            saved_settings.assert_called_once()
+        assert target.read_bytes() == external
+        assert copy.read_text(encoding="utf-8") == "draft in the editor\n"
+
+    monkeypatch.setattr(root, "mainloop", run_close_sequence)
+    studio_module.main()
+
+
+def test_transcript_autosave_accepts_edits_already_on_disk(studio_app, tmp_path, monkeypatch):
+    studio, _root = studio_app
+    target = tmp_path / "transcript.txt"
+    target.write_bytes(b"original\r\n")
+    studio._handle(("edit_t", str(target)))
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "synced")
+    target.write_bytes(b"synced\n")
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+
+    assert not studio._flush_txt_autosave()
+    assert not studio.txt_t.edit_modified()
+    assert target.read_bytes() == b"synced\n"
+    shown.assert_not_called()
+    studio.txt_t.insert("end-1c", " next")
+    assert studio._flush_txt_autosave()
+    assert target.read_text(encoding="utf-8") == "synced next\n"
+
+
 @pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
 def test_transcript_autosave_can_retry_after_failed_replace(
         studio_app, tmp_path, monkeypatch, language):

@@ -97,8 +97,13 @@ def _mask_secret(value):
     return s[:4] + "***" if len(s) > 6 else "***"
 
 
+class _TranscriptSourceChanged(Exception):
+    pass
+
+
 @contextmanager
-def _staged_export(path, *, prefix, encoding="utf-8", newline=None, replace_existing=False):
+def _staged_export(path, *, prefix, encoding="utf-8", newline=None, replace_existing=False,
+                   before_publish=None):
     """在目标目录写完整文件，关闭后才发布。"""
     folder = os.path.dirname(os.path.abspath(path))
     staged = tempfile.NamedTemporaryFile(
@@ -109,6 +114,8 @@ def _staged_export(path, *, prefix, encoding="utf-8", newline=None, replace_exis
         with staged:
             yield staged
         publish = os.replace if replace_existing else publish_new_file
+        if before_publish is not None:
+            before_publish()
         publish(staged.name, path)
     finally:
         try:
@@ -1782,7 +1789,7 @@ class Studio:
                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
         self.lb_txt_saved.pack(side="bottom", fill="x", pady=(6, 0))
 
-        self._txt_edit_target = None
+        self._set_txt_edit_target(None)
         self.txt_t = tk.Text(
             c2.inner, bg=T.surface2, fg=T.text, bd=0, relief="flat",
             font=(T.f_ui, T.fs_body), wrap="word", height=1,
@@ -4806,7 +4813,7 @@ class Studio:
         elif kind in ("log_t", "log_watch_t"):
             if kind == "log_watch_t" and self._preserve_manual_transcript():
                 return
-            self._txt_edit_target = None
+            self._set_txt_edit_target(None)
             self._append(self.txt_t, val)
         elif kind == "log_lang":
             self._append(self.txt_lang, val)
@@ -4920,7 +4927,7 @@ class Studio:
         elif kind in ("edit_t", "watch_edit_t"):
             if kind == "watch_edit_t" and self._preserve_manual_transcript():
                 return
-            self._txt_edit_target = val
+            self._set_txt_edit_target(val)
             self.txt_t.configure(state="normal")
             self.txt_t._ph = False
             self._tag_timestamps()
@@ -5055,6 +5062,22 @@ class Studio:
         self.st["autosave_transcript"] = bool(value)
         self._save_now()
 
+    @staticmethod
+    def _read_txt_edit_source(path):
+        with open(path, encoding="utf-8", newline="") as stream:
+            return stream.read()
+
+    def _set_txt_edit_target(self, path, *, published=None):
+        self._txt_edit_target = path
+        self._txt_edit_source = None
+        if published is not None:
+            self._txt_edit_source = published.replace("\n", os.linesep)
+        elif path:
+            try:
+                self._txt_edit_source = self._read_txt_edit_source(path)
+            except (OSError, UnicodeError):
+                pass
+
     def _on_txt_edited(self, _event=None):
         """转写结果改了就排队写回 txt：1.5 秒防抖，别每敲一个字写一次盘。"""
         if not self.st.get("autosave_transcript", True):
@@ -5093,17 +5116,37 @@ class Studio:
         return self._write_transcript_edit(*edit)
 
     def _write_transcript_edit(self, txt, target):
+        source = self._txt_edit_source
+
+        def read_source():
+            try:
+                return self._read_txt_edit_source(target)
+            except (FileNotFoundError, UnicodeError) as error:
+                raise _TranscriptSourceChanged from error
+
+        def check_source():
+            if read_source() != source:
+                raise _TranscriptSourceChanged
+
         try:
             text = txt.get("1.0", "end-1c").rstrip() + "\n"
-            with open(target, encoding="utf-8") as fh:
-                if fh.read() == text:
-                    txt.edit_modified(False)
-                    return False
-            with _staged_export(target, prefix=".lqa-text-", replace_existing=True) as stream:
+            current = read_source()
+            if current.replace("\r\n", "\n").replace("\r", "\n") == text:
+                self._txt_edit_source = current
+                txt.edit_modified(False)
+                return False
+            if current != source:
+                raise _TranscriptSourceChanged
+            with _staged_export(target, prefix=".lqa-text-", replace_existing=True,
+                                before_publish=check_source) as stream:
                 stream.write(text)
+        except _TranscriptSourceChanged:
+            self.toast.show(t("msg_txt_autosave_conflict"), "warn")
+            return False
         except Exception as error:
             self.toast.show(t("msg_txt_autosave_fail") % error, "err")
             return False
+        self._set_txt_edit_target(target, published=text)
         txt.edit_modified(False)
         try:
             self.lb_txt_saved.configure(text=t("msg_saved_at") % shorten(target, 70))
@@ -5131,7 +5174,7 @@ class Studio:
                 stream.write(text + "\n")
             if widget is self.txt_t:
                 self._last_txt = path
-                self._txt_edit_target = path
+                self._set_txt_edit_target(path, published=text + "\n")
                 widget.edit_modified(False)
             elif widget is self.txt_a:
                 self._audio_txt_path = path
@@ -6591,8 +6634,7 @@ class Studio:
         finally:
             self._trans_busy = False
 
-    def _reset_transcript_output(self):
-        """开启下一份转写前先保存旧稿，失败时保持当前正文。"""
+    def _save_transcript_before_discard(self):
         edit = self._pending_transcript_edit()
         if edit:
             txt, target = edit
@@ -6603,8 +6645,14 @@ class Studio:
             self._write_transcript_edit(txt, target)
             if txt.edit_modified():
                 return False
+        return True
+
+    def _reset_transcript_output(self):
+        """开启下一份转写前先保存旧稿，失败时保持当前正文。"""
+        if not self._save_transcript_before_discard():
+            return False
         self._cancel_txt_autosave()
-        self._txt_edit_target = None
+        self._set_txt_edit_target(None)
         self._manual_transcript_started = True
         self.txt_t.configure(state="normal")
         self.txt_t.delete("1.0", "end")
@@ -7781,7 +7829,7 @@ class Studio:
         if not transcript._ph:
             keep_transcript = (
                 transcript.get("1.0", "end-1c"), transcript.cget("state"),
-                transcript.edit_modified(), self._txt_edit_target,
+                transcript.edit_modified(), self._txt_edit_target, self._txt_edit_source,
                 bool(self.lb_txt_saved.cget("text")),
             )
         resume_autosave = bool(getattr(self, "_txt_autosave_job", None))
@@ -7804,8 +7852,9 @@ class Studio:
         apply_ttk_style(self.root)
         self._build()
         if keep_transcript is not None:
-            body, state, modified, target, had_saved_hint = keep_transcript
+            body, state, modified, target, source, had_saved_hint = keep_transcript
             self._txt_edit_target = target
+            self._txt_edit_source = source
             transcript = self.txt_t
             transcript.configure(state="normal", fg=T.text)
             transcript.delete("1.0", "end")
@@ -8419,8 +8468,9 @@ def main():
 
     def on_close():
         try:
-            # 编辑过的转写结果可能还在 1.5 秒防抖里，关窗口前先写回
-            app._flush_txt_autosave()
+            app._cancel_txt_autosave()
+            if not app._save_transcript_before_discard():
+                return
         except Exception:
             pass
         try:
