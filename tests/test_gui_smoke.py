@@ -9751,6 +9751,46 @@ def test_hist_export_keeps_missing_view_scope(studio_app, tmp_path, monkeypatch,
     root.update()
 
 
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+@pytest.mark.parametrize("action", ["btn_copy_path", "btn_copy_content"])
+def test_history_copy_reports_failure_then_success(studio_app, monkeypatch, tmp_path, language, action):
+    from i18n import get_lang, set_lang, t, tr
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    source = tmp_path / "合成录音.wav"
+    source.write_bytes(b"synthetic recording")
+    path = str(source)
+    body = "OCR 正文\n転写 결과"
+    assert studio_module.history.add("audio", path, body)
+    studio.select("history")
+    studio._do_history_search()
+    assert studio._hist_paths == [path]
+    studio.lb_hist.selection_set(0)
+
+    copy = Mock(side_effect=[False, True])
+    show = Mock()
+    monkeypatch.setattr(studio_module, "copy_text", copy)
+    monkeypatch.setattr(studio.toast, "show", show)
+    previous = get_lang()
+    try:
+        set_lang(language)
+        menu = dict(studio._hist_menu_items(path, has_text=True))
+        run_copy = menu[t(action)]
+        expected = path if action == "btn_copy_path" else body
+        success = t("msg_path_copied") if action == "btn_copy_path" else tr("已复制内容")
+
+        run_copy()
+        run_copy()
+
+        assert [attempt.args for attempt in copy.call_args_list] == [(expected,), (expected,)]
+        assert [receipt.args for receipt in show.call_args_list] == [
+            (t("msg_copy_failed"), "err"), (success, "ok")]
+    finally:
+        set_lang(previous)
+
+
 def test_hist_menu_can_copy_file_name(studio_app, monkeypatch, tmp_path):
     """右键菜单要有「复制文件名」：报 bug 时常常只要名字，不用整条路径。"""
     import lqa_studio as L

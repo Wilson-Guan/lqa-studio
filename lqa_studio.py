@@ -3606,8 +3606,9 @@ class Studio:
         path = self._hist_selected_path()
         if not path:
             return
-        self.toast.show(t("msg_path_copied"),
-                        "ok" if copy_text(path) else "err")
+        ok = copy_text(path)
+        self.toast.show(t("msg_path_copied") if ok else t("msg_copy_failed"),
+                        "ok" if ok else "err")
 
     def _copy_hist_text(self):
         sel = self.lb_hist.curselection()
@@ -3619,7 +3620,9 @@ class Studio:
         if idx >= len(texts) or not texts[idx]:
             self.toast.show(tr("这条没有 OCR/转写文本"), "warn")
             return
-        self.toast.show(tr("已复制内容"), "ok" if copy_text(texts[idx]) else "err")
+        ok = copy_text(texts[idx])
+        self.toast.show(tr("已复制内容") if ok else t("msg_copy_failed"),
+                        "ok" if ok else "err")
 
     def _export_hist_csv(self):
         flt = self._hist_filters()
