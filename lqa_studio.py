@@ -4613,12 +4613,10 @@ class Studio:
         elif kind == "log_a":
             self._append(self.txt_a, val)
         elif kind == "auto_copy_a":
-            text = self.txt_a.get("1.0", "end").strip()
-            if text and not getattr(self.txt_a, "_ph", False):
-                if copy_text(text):
-                    self.toast.show(tr("已自动复制转写结果"), "ok")
+            if copy_text(val):
+                self.toast.show(tr("已自动复制转写结果"), "ok")
         elif kind == "auto_open_txt":
-            self._open_last_txt()
+            self._open_any(val)
         elif kind == "log_v":
             self._append(self.txt_v, val)
         elif kind == "video_ready":
@@ -6845,12 +6843,19 @@ class Studio:
                     self.q.put(("log_a", tr("几乎全程静音：设备不对或当时没声音")))
                     self.q.put(("toast", (tr("没有检测到声音"), "warn")))
                     return
-            self._transcribe(cut, "log_a", cancel=threading.Event())
+            saved = self._transcribe(cut, "log_a", cancel=threading.Event())
             self._hist_add("audio", path)
-            if auto_copy:
-                self.q.put(("auto_copy_a", None))
-            if auto_open:
-                self.q.put(("auto_open_txt", None))
+            if saved:
+                if auto_copy:
+                    try:
+                        body = read_text(saved).removesuffix("\n")
+                    except OSError as error:
+                        self.q.put(("log_a", t("msg_process_fail") % error))
+                    else:
+                        if body.strip():
+                            self.q.put(("auto_copy_a", body))
+                if auto_open:
+                    self.q.put(("auto_open_txt", saved))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))

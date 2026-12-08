@@ -6164,6 +6164,95 @@ def test_audio_pipeline_reports_full_silence(studio_app, tmp_path, monkeypatch):
     assert not calls, "全程静音不该转写、也不该登记历史"
 
 
+@pytest.mark.parametrize(("mode", "outcome"), [
+    ("pro", "saved"), ("lite", "reused"), ("pro", "decode_failed"),
+    ("lite", "save_failed"), ("pro", "cancelled"), ("lite", "unreadable"),
+])
+def test_audio_delivery_uses_only_this_recordings_saved_transcript(
+        studio_root, monkeypatch, tmp_path, mode, outcome):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import lqa_studio as studio_module
+
+    output = tmp_path / "out"
+    output.mkdir()
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "captures"),
+                    txt_out_dir=str(output), onboarded=True)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(studio_module, "save_settings", Mock(return_value=True))
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (mode == "lite")
+    source = output / "record.wav"
+    original = _write_test_wav(source, [(1, 0.3)], rate=16000)
+    visible_sidecar = output / "other.txt"
+    visible_sidecar.write_text("other job result\n", encoding="utf-8")
+    studio._cur_media = str(visible_sidecar.with_suffix(".mp4"))
+    studio._last_txt = str(visible_sidecar)
+    studio._append(studio.txt_a, "earlier recording log")
+    spoken = "这次录音 · 今回の録音 · 이번 녹음"
+    body = "[  0.00-  0.70] " + spoken
+    occupied = output / "record.txt"
+    old_body = body + "\n" if outcome == "reused" else "existing result\n"
+    occupied.write_text(old_body, encoding="utf-8")
+    saved = occupied if outcome == "reused" else output / "record-1.txt"
+    copied, opened = Mock(return_value=True), Mock(return_value=True)
+    monkeypatch.setattr(studio_module, "copy_text", copied)
+    monkeypatch.setattr(studio, "_open_any", opened)
+    monkeypatch.setattr(studio.toast, "show", Mock())
+    segment = SimpleNamespace(start=0.0, end=0.7, text=spoken)
+    fake_model = Mock()
+    fake_model.transcribe.return_value = ([segment], None)
+    monkeypatch.setattr(studio, "_get_model", lambda _name: fake_model)
+
+    def decode(path, cancel):
+        assert path == original
+        if outcome == "cancelled":
+            cancel.set()
+        length = 0 if outcome == "decode_failed" else 16000
+        return np.zeros(length, dtype=np.float32)
+
+    monkeypatch.setattr(studio_module, "decode_16k", decode)
+    if outcome == "save_failed":
+        refuse = Mock(side_effect=PermissionError("simulated save failure"))
+        monkeypatch.setattr(studio_module, "publish_new_file", refuse)
+    if outcome == "unreadable":
+        real_read = studio_module.read_text
+
+        def refuse_copy_read(path):
+            if Path(path) == saved:
+                raise PermissionError("simulated read failure")
+            return real_read(path)
+
+        monkeypatch.setattr(studio_module, "read_text", refuse_copy_read)
+
+    studio._audio_pipeline(original, auto_copy=True, auto_open=True)
+    studio._pump()
+
+    assert visible_sidecar.read_text(encoding="utf-8") == "other job result\n"
+    assert occupied.read_text(encoding="utf-8") == old_body
+    entry, = studio_module.history.search("", kind="audio")
+    assert entry[1] == original
+    assert not list(output.glob(".lqa-text-*.tmp"))
+    if outcome in {"saved", "reused", "unreadable"}:
+        assert saved.read_text(encoding="utf-8") == body + "\n"
+        opened.assert_called_once_with(str(saved))
+        if outcome == "unreadable":
+            copied.assert_not_called()
+            assert "simulated read failure" in studio.txt_a.get("1.0", "end")
+        else:
+            copied.assert_called_once_with(body)
+    else:
+        assert not saved.exists()
+        opened.assert_not_called()
+        copied.assert_not_called()
+        if outcome == "save_failed":
+            assert refuse.call_count == 1
+            assert refuse.call_args.args[1] == str(saved)
+
+
 def test_start_audio_refuses_when_disk_is_nearly_full(studio_app, monkeypatch):
     """磁盘放不下就别开始录：录到一半写满，1 小时的会也回不来。"""
     import lqa_studio as L
