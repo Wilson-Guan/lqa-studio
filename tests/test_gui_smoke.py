@@ -5383,6 +5383,57 @@ def test_language_change_while_busy_keeps_one_language(studio_app, monkeypatch):
         root.update()
 
 
+def test_term_refresh_clears_loading_line(studio_app, monkeypatch):
+    """刷新术语表结束后，状态行不能一直挂着「加载术语表中…」。"""
+    import lqa_studio as L
+    import terminology
+
+    studio, root = studio_app
+
+    def no_token(*a, **k):
+        raise terminology.TermsError("need_token", "未配置飞书表格 token")
+
+    monkeypatch.setattr(terminology, "fetch_terms", no_token)
+
+    def drain():
+        while not studio.q.empty():
+            studio._handle(studio.q.get())
+
+    studio.lb_lang_info.configure(text=L.t("msg_term_loading"))
+    studio._term_refresh_worker()
+    drain()
+    assert studio.lb_lang_info.cget("text") != L.t("msg_term_loading")
+
+
+def test_lang_search_clears_results_when_db_file_is_not_a_langpack(studio_app, tmp_path, monkeypatch):
+    """库文件存在但不是有效语言包库时，也要清掉旧命中与旧提示。"""
+    import sqlite3
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.execute("insert into lp values ('1','k1','魔法技巧','magic trick')")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.st["langpack_db"] = str(db)
+    studio.select("lang")
+    root.update()
+    studio.var_lang.set("魔法")
+    studio._do_lang_search()
+    assert studio._lang_rows
+
+    junk = tmp_path / "junk.db"
+    junk.write_bytes(b"not a database")
+    studio.st["langpack_db"] = str(junk)
+    studio._do_lang_search()
+    assert studio._lang_rows == [], "旧命中必须清掉"
+    assert studio.txt_lang.get("1.0", "end").strip() == ""
+    assert "命中" not in studio.lb_lang_info.cget("text")
+
+
 def test_lang_search_clears_results_when_db_missing(studio_app, tmp_path, monkeypatch):
     """换到无效语言包库后，结果区不能留着上一次的「数据库不存在」或旧命中。
 
@@ -9279,7 +9330,13 @@ def test_lang_export_does_not_write_partial_results_on_query_failure(
     root.update()
 
 
-def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_path, monkeypatch):
+def test_lang_search_failure_keeps_results_only_for_the_same_query(studio_app, tmp_path, monkeypatch):
+    """同一个库同一查询重试失败保旧结果；换库后失败必须清掉。
+
+    旧用例要求「任何失败都保留上一次命中」，但巡检指出：换成无效库再搜，
+    屏幕上是上一个库的结果、导出也指向它，用户会以为那是新库的命中。
+    现在按「失败的是不是同一库同一查询」区分。
+    """
     import csv
     import sqlite3
     from contextlib import closing
@@ -9288,11 +9345,11 @@ def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_pat
 
     studio, root = studio_app
     good_db = tmp_path / "working.db"
-    expected_ids = [f"k{index:03d}" for index in range(205)]
+    expected_ids = ["k%03d" % i for i in range(205)]
     with closing(sqlite3.connect(good_db)) as connection, connection:
         connection.execute("create table lp (idx text, key text, zh text, en text)")
         connection.executemany("insert into lp values (?,?,?,?)",
-                               ((idx, "key", "中", f"Needle {idx}") for idx in expected_ids))
+                               ((idx, "key", "中", "Needle %s" % idx) for idx in expected_ids))
     broken_db = tmp_path / "missing-table.db"
     broken_db.touch()
 
@@ -9301,18 +9358,8 @@ def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_pat
     studio._do_lang_search()
     assert [entry[0] for entry in studio._lang_rows] == expected_ids[:200]
 
-    shown = []
-    monkeypatch.setattr(studio.toast, "show", lambda message, kind: shown.append((message, kind)))
-    studio.st["langpack_db"] = str(broken_db)
-    studio.var_lang.set("Other")
-    studio._do_lang_search()
-    assert shown and shown[-1][1] == "err"
-    assert [entry[0] for entry in studio._lang_rows] == expected_ids[:200]
-
     studio._load_more_lang()
     assert [entry[0] for entry in studio._lang_rows] == expected_ids
-    assert len(shown) == 1
-
     output = tmp_path / "out"
     output.mkdir()
     studio.out_root = str(output)
@@ -9320,13 +9367,28 @@ def test_lang_search_failure_preserves_last_successful_query(studio_app, tmp_pat
     exported, = output.glob("lang_search_*.csv")
     with exported.open(encoding="utf-8-sig", newline="") as handle:
         assert [row["idx"] for row in csv.DictReader(handle)] == expected_ids
-    assert shown[-1] == (studio_module.t("msg_exported_path") % str(exported), "ok")
 
-    studio.st["langpack_db"] = str(good_db)
-    studio.var_lang.set("Needle k204")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda message, kind: shown.append((message, kind)))
+
+    def boom(*a, **k):
+        raise RuntimeError("disk hiccup")
+
+    real_page = studio_module.langpack_page
+    monkeypatch.setattr(studio_module, "langpack_page", boom)
     studio._do_lang_search()
-    assert [entry[0] for entry in studio._lang_rows] == ["k204"]
-    root.update()
+    assert shown and shown[-1][1] == "err"
+    assert [entry[0] for entry in studio._lang_rows] == expected_ids, "同一查询重试失败要保留结果"
+
+    # 换到无效库再搜：旧命中必须清掉，不能把上一个库的结果当成新库的。
+    # 只还原这一个桩：monkeypatch.undo() 会把设置/历史隔离一起撤掉，会写真实 settings.json。
+    monkeypatch.setattr(studio_module, "langpack_page", real_page)
+    studio.st["langpack_db"] = str(broken_db)
+    studio.var_lang.set("Other")
+    studio._do_lang_search()
+    assert studio._lang_rows == [], "换库失败后旧命中必须清掉"
+    assert studio.txt_lang.get("1.0", "end").strip() == ""
+    assert shown[-1][1] == "err"
 
 
 @pytest.mark.parametrize("failure_stage", ["prepare", "publish"])

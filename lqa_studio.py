@@ -2038,13 +2038,7 @@ class Studio:
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
             self.toast.show(t("msg_no_langdb"), "err")
-            self.lb_lang_info.configure(text=tr("数据库不存在：%s") % db)
-            # 旧结果留着会和「数据库不存在」互相矛盾：换到无效库时连同旧结果一起清掉
-            self._lang_rows, self._lang_words, self._lang_off = [], [], 0
-            self.txt_lang.configure(state="normal")
-            self.txt_lang.delete("1.0", "end")
-            self.txt_lang.configure(state="disabled")
-            self._set_lang_empty_state(t("msg_no_langdb"))
+            self._lang_reset_results(tr("数据库不存在：%s") % db)
             return
         # 多关键词：空格分隔，AND 语义（每一列都要各自命中全部词才算匹配）
         words = [w for w in q.split() if w]
@@ -2052,11 +2046,19 @@ class Studio:
             words = [q]
         col = lang_col_value(self.cb_lang_col.get(), getattr(self, "_lang_col_sel", "all"))
         self._lang_col_sel = col
+        key = (db, tuple(words), col)
         try:
             rows = langpack_page(db, words, col)
         except Exception as e:
-            self.toast.show(t("msg_query_fail") % e, "err")
+            # 同一个库、同一个查询重试失败：旧结果留着（用户刚看到的还是那份数据，
+            # 「加载更多 / 导出搜索结果」也还指向它）。换了库或换了词再失败就不一样了：
+            # 屏幕上留着上一个库的命中会被当成新库的结果，必须清掉。
+            msg = t("msg_query_fail") % e
+            if getattr(self, "_lang_ok_key", None) != key:
+                self._lang_reset_results(msg)
+            self.toast.show(msg, "err")
             return
+        self._lang_ok_key = key
         self._lang_db, self._lang_words, self._lang_col = db, words, col
         self._lang_rows = rows
         self._lang_off = len(rows)
@@ -2115,6 +2117,19 @@ class Studio:
                 hint_label.pack_forget()
         overlay.bind("<Configure>", _fit, add="+")
         return overlay, label, hint_label
+
+    def _lang_reset_results(self, message=None):
+        """结果区归零：清掉 rows/正文，空状态和状态行一起改写，避免旧结果与新提示互相矛盾。"""
+        self._lang_rows, self._lang_words, self._lang_off = [], [], 0
+        self.txt_lang.configure(state="normal")
+        self.txt_lang.delete("1.0", "end")
+        self.txt_lang.configure(state="disabled")
+        if message:
+            self._set_lang_empty_state(message)
+            self.lb_lang_info.configure(text=message)
+        more = getattr(self, "btn_lang_more", None)
+        if more is not None:
+            more.pack_forget()
 
     def _set_lang_empty_state(self, message=None, hint=None):
         if not hasattr(self, "lang_empty_overlay"):
@@ -2313,7 +2328,9 @@ class Studio:
             self.q.put(("log_lang", "\n".join(out_lines) or tr("(无匹配)")))
             self.q.put(("term_done", collect))
             self.q.put(("status", t("msg_ready")))
+            self.q.put(("info", t("msg_ready")))
         except Exception as e:
+            self.q.put(("info", t("msg_ready")))
             self.q.put(("log_lang", tr("术语比对失败：%s") % e))
 
     def _open_any(self, path, reveal=False):
@@ -2400,8 +2417,12 @@ class Studio:
                     append_failure_log(os.path.join(HERE, "logs"), "terms", warn)
                 self.q.put(("toast", (msg, "err")))
             else:
+                self.q.put(("info", tr("术语表已刷新：%d 条") % n))
                 self.q.put(("toast", (tr("术语表已刷新：%d 条") % n, "ok")))
+            if warn:
+                self.q.put(("info", ""))     # 失败原因在弹窗里，别让状态行一直显示「加载中」
         except Exception as e:
+            self.q.put(("info", ""))
             self.q.put(("toast", (tr("刷新失败：%s") % e, "err")))
         finally:
             self._finish_job("terms")
@@ -2901,8 +2922,10 @@ class Studio:
             self.q.put(("lang_report", (head, shown, tr("(无可疑条目)"))))
             self.q.put(("scan_done", results))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
+            self.q.put(("info", t("msg_scan_done") % len(results)))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
+            self.q.put(("info", t("msg_ready")))
             self.q.put(("log_lang", tr("全量扫描失败：%s") % e))
             self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
         finally:
@@ -4860,6 +4883,11 @@ class Studio:
             self.txt_t.edit_modified(False)
         elif kind == "toast":
             self.toast.show(val[0], val[1] if len(val) > 1 else "ok")
+        elif kind == "info":
+            try:
+                self.lb_lang_info.configure(text=val or "")
+            except Exception:
+                pass
 
     def _show_shot_ocr(self, text=None):
         self.txt_ocr.configure(state="normal")
