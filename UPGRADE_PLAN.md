@@ -132,6 +132,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 每日安装冒烟核对「应用和功能」里的版本号）
+
+- 前两轮把安装包版本接到 `APP_VER`，但拦住的只是 `.iss` 里的硬编码；**真装完显示什么版本**没人验：`smoke_release_install.py` 检查文件、开始菜单、卸载登记与 `--version`，却没读 `DisplayVersion`。哪天 `/DAppVer` 传参坏掉或又有人写死版本，冒烟照样全绿。
+- 新增 `installed_versions()`（HKCU/HKLM × 32/64 视图，按 AppId / DisplayName / InstallLocation 认领）与 `smoke_install(..., expected_version=)`：装完版本对不上就报 `does not match release <tag>`；`main()` 把 tag 去掉 v 传入。
+- `.github/scripts` 编译通过；`test_release_install_smoke` **19 项**通过（含匹配 / 旧版本 / 读不到三种情形）。应用代码未改，不升版本；`install-smoke.yml` 推送即跑，对最新 release 实际核对。证据 `tmp/verification/install-smoke-version-1bda6ab/README.md`。
+
 ## 最新一次升级（2026-12-10 · 本地打包也能出「版本号正确」的安装包，v1.8.427）
 
 - 上一轮让两份 `.iss` 用 `{#AppVer}`，但只有 CI 会传 `/DAppVer=`：本机直接 `iscc` 或本地装箱会显示 `0.0.0`；`build.py` 又完全不管安装包，本地发版只能手敲命令、靠记性带版本号。
