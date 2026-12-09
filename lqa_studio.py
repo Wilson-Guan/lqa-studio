@@ -6144,7 +6144,7 @@ class Studio:
                 self.q.put(("toast", (t("msg_annotate_none"), "warn")))
                 self.q.put(("status", t("msg_ready")))
                 return
-            out_path = sibling_with_suffix(path, "annotated")
+            out_path = self._suspect_output_path(path)
             out.save(out_path)
             self._hist_add("shot", out_path)
             # 线程里不能直接刷新画廊/切图：会抛 main thread is not in main loop，
@@ -6164,6 +6164,13 @@ class Studio:
 
     def _toggle_annotate_mode(self):
         self._annotate_mode = not getattr(self, "_annotate_mode", False)
+        if self._annotate_mode:
+            path = getattr(self, "_gal_cur", "") or ""
+            if not path or not os.path.exists(path):
+                # 没有任何图时进标注模式，只是兜一个十字光标：拖半天什么也不会发生
+                self._annotate_mode = False
+                self.toast.show(t("msg_pick_shot"), "warn")
+                return
         self.shot_prev.configure(cursor="crosshair" if self._annotate_mode else "arrow")
         if self._annotate_mode:
             # 每进一次标注模式就是一个会话：从当前这张图重新开始画
@@ -6327,6 +6334,17 @@ class Studio:
         boxes.pop()
         self._ann_boxes = boxes
         self._render_annotations()
+
+    def _suspect_output_path(self, path):
+        """判读圈注的落点：跟手动画框（`_annotated`）分开，谁后跑都不该改对方的图。
+
+        两个功能以前都写 `x_annotated.png`：先手动画了框，再点一次「判读圈注」，
+        手工的框就被机器结果整张覆盖（反之亦然），而界面上只看到「圈注完成」。
+        """
+        stem = os.path.splitext(path)[0]
+        if stem.endswith("_suspect"):
+            return path          # 已经在圈注图上再跑一次：就改这一份，不再加后缀
+        return sibling_with_suffix(path, "suspect")
 
     def _ann_output_path(self):
         """标注图的落点：同一张图整个会话只用一个文件名。

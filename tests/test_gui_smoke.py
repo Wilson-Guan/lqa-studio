@@ -11253,3 +11253,71 @@ def test_manual_annotation_accumulates_into_one_file_and_undoes(studio_app, monk
     assert (tmp_path / "shot_annotated.png").exists(), "不是本次写的标注图不能删"
     assert studio._gal_cur == str(tmp_path / "shot_annotated.png")
     root.update()
+
+
+def test_suspect_pass_does_not_overwrite_manual_annotation(monkeypatch, tmp_path, make_tk_root):
+    """「判读圈注」与「手动画框」各写各的文件：谁后跑都不许改对方那张图。
+
+    两者以前都写 x_annotated.png：手动画好框再点一次圈注，手工框被机器结果
+    整张覆盖（反之亦然），界面上却只看到「圈注完成」。
+    """
+    from PIL import Image, ImageDraw
+    from types import SimpleNamespace
+
+    import annotate
+    import lqa_studio as L
+    import terminology as term_mod
+
+    app, root = _batch_app(monkeypatch, make_tk_root)
+    app.out_shot = str(tmp_path)
+    app._thumb_cache = {}
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (400, 300), (30, 30, 30)).save(shot)
+
+    # 1) 手动画一个框
+    app._gal_cur = str(shot)
+    app._gal_scale = (1, 1)
+    app._gal_origin = (0, 0)
+    app._annotate_mode = False
+    app._toggle_annotate_mode()
+    app._annotate_press(SimpleNamespace(x=20, y=20))
+    app._annotate_release(SimpleNamespace(x=120, y=80))
+    manual = tmp_path / "shot_annotated.png"
+    assert manual.exists()
+    before = manual.read_bytes()
+
+    # 2) 再跑判读圈注（OCR/术语 stub 掉）
+    def fake_suspect(img, path, terms):
+        out = img.convert("RGB").copy()
+        ImageDraw.Draw(out).rectangle([260, 200, 320, 224], outline=(0, 200, 255), width=3)
+        return out, 1, [("Play", [("Start", "开始")])]
+
+    monkeypatch.setattr(annotate, "annotate_suspicious", fake_suspect)
+    monkeypatch.setattr(term_mod, "load_terms", lambda: {})
+    monkeypatch.setattr(app, "_load_gallery", lambda: None)
+    monkeypatch.setattr(app, "_show_gal", lambda p: None)
+    app._annotate_worker(str(shot))
+
+    assert manual.read_bytes() == before, "手工画的框被圈注覆盖了"
+    suspect = tmp_path / "shot_suspect.png"
+    assert suspect.exists(), sorted(p.name for p in tmp_path.iterdir())
+
+    # 3) 在圈注图上再圈一次：就改这一份，不再派生 _suspect_suspect
+    app._annotate_worker(str(suspect))
+    pngs = sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".png")
+    assert pngs == ["shot.png", "shot_annotated.png", "shot_suspect.png"], pngs
+    root.update()
+
+
+def test_annotate_mode_requires_a_shot(monkeypatch, tmp_path, make_tk_root):
+    """没有图时进标注模式只会给个十字光标、拖半天没反应——直接说清楚。"""
+    app, root = _batch_app(monkeypatch, make_tk_root)
+    app._gal_cur = ""
+    shown = []
+    monkeypatch.setattr(app.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    app._toggle_annotate_mode()
+
+    assert app._annotate_mode is False
+    assert shown and shown[-1][1] == "warn"
+    root.update()
