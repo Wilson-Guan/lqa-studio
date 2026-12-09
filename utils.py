@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.402"
+APP_VER = "1.8.403"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -935,15 +935,29 @@ def srt_timestamp(seconds):
     return "%02d:%02d:%02d,%03d" % (hours, minutes, secs, ms)
 
 
+_TRANSCRIPT_TIMING = re.compile(
+    r"\s*(?P<marker>\[\s*(?P<start>[\d:.,]+)\s*[-–]\s*(?P<end>[\d:.,]+)\s*\])"
+)
+
+
+def match_transcript_timing(line):
+    """读取行首时码，返回 (匹配、起始秒、结束秒)，无法解析则返回 None。"""
+    match = _TRANSCRIPT_TIMING.match(line)
+    if match is None:
+        return None
+    start, end = _ts_seconds(match.group("start")), _ts_seconds(match.group("end"))
+    if start is None or end is None:
+        return None
+    return match, start, end
+
+
 def iter_transcript_rows(text):
     """解析转写的 `[起-止]` 行，产出 (起始秒, 结束秒, 正文)。"""
     for raw in str(text or "").splitlines():
-        match = re.match(r"\s*\[\s*([\d:.,]+)\s*[-–]\s*([\d:.,]+)\s*\]\s*(.*)", raw)
-        if not match:
-            continue
-        start, end = _ts_seconds(match.group(1)), _ts_seconds(match.group(2))
-        if start is not None and end is not None:
-            yield start, end, match.group(3).strip()
+        timing = match_transcript_timing(raw)
+        if timing is not None:
+            match, start, end = timing
+            yield start, end, raw[match.end():].strip()
 
 
 def to_srt(text):

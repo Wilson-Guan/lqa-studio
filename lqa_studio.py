@@ -38,7 +38,8 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16, OCR
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
                    crash_log_summary, rotate_log, append_failure_log, read_failure_log,
-                   sibling_with_suffix, text_out_target, iter_transcript_rows, to_srt, make_icon, check_update,
+                   sibling_with_suffix, text_out_target, match_transcript_timing, iter_transcript_rows,
+                   to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, self_check_items,
@@ -86,8 +87,6 @@ AUDIO_DISK_WARN = 3 * 1024 * 1024 * 1024  # 低于它提示但不拦
 # 界面缩放档位（设置里存 "auto" / "1.0" / "1.25" / "1.5"）
 # 标签要跟界面语言走：以前英文界面里这一项仍显示中文「自动（跟随系统）」
 SCALE_CHOICES = ("auto", "1.0", "1.25", "1.5", "1.75", "2.0", "2.5")
-
-_TRANSCRIPT_TIMESTAMP = re.compile(r"\[[ \t]*(\d+\.\d+)[ \t]*-[ \t]*(\d+\.\d+)[ \t]*\]")
 
 
 def _mask_secret(value):
@@ -5249,12 +5248,16 @@ class Studio:
         self.txt_t.tag_config("cjk_wrap", wrap="char")
         text = self.txt_t.get("1.0", "end")
         cjk = re.compile(r"[^\S\n]*[\u3000-\u30ff\u3400-\u9fff]")
-        for m in _TRANSCRIPT_TIMESTAMP.finditer(text):
-            start = "1.0+%dc" % m.start()
-            end = "1.0+%dc" % m.end()
+        for line_number, line in enumerate(text.split("\n"), 1):
+            timing = match_transcript_timing(line)
+            if timing is None:
+                continue
+            start_column, end_column = timing[0].span("marker")
+            start = f"{line_number}.{start_column}"
+            end = f"{line_number}.{end_column}"
             self.txt_t.tag_add("ts", start, end)
             # 连续汉字和假名允许在字间换行，避免时间戳落在单独一行。
-            if cjk.match(text, m.end()):
+            if cjk.match(line, end_column):
                 self.txt_t.tag_add("cjk_wrap", start + " linestart", end + " lineend")
         # Text 标签不支持 cursor 配置；用进出标签事件切换光标。
         # 指针停在时间戳上时关窗口，<Leave> 会在控件销毁后触发：
@@ -5287,15 +5290,21 @@ class Studio:
 
     def _jump_ts(self, e=None):
         try:
-            idx = self.txt_t.index("@%d,%d" % (e.x, e.y))
-            linestart = self.txt_t.index(idx + " linestart")
-            line = self.txt_t.get(linestart, linestart + " lineend").strip()
-            m = _TRANSCRIPT_TIMESTAMP.match(line)
-            if not m:
-                return
-        except Exception:
+            position = self.txt_t.index("@%d,%d" % (e.x, e.y))
+            line_start = self.txt_t.index(position + " linestart")
+            line = self.txt_t.get(line_start, line_start + " lineend")
+        except (AttributeError, tk.TclError):
             return
-        self._play_from(m.group(1))
+        timing = match_transcript_timing(line)
+        if timing is None:
+            return
+        match, start_seconds, _end_seconds = timing
+        start_column, end_column = match.span("marker")
+        if not start_column <= int(position.split(".")[1]) < end_column:
+            return
+        start_text = match.group("start")
+        seconds = str(start_seconds) if ":" in start_text else start_text.replace(",", ".")
+        self._play_from(seconds)
 
     def _export_csv(self):
         self._export_csv_from(self.txt_t)

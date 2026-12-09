@@ -7994,6 +7994,56 @@ def test_jump_timestamp_reports_playback_failure(studio_app, tmp_path, monkeypat
     import types
     studio._jump_ts(types.SimpleNamespace(x=8, y=8))
     assert shown and shown[-1][1] == "err", shown
+
+
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+@pytest.mark.parametrize("timecode,seek", [
+    ("  [ 120.00 - 125.00 ]", "120.00"),
+    ("  [00:00:03,250 - 00:00:04,125]", "3.25"),
+    ("\t[01:02.50–01:03.25]", "62.5"),
+], ids=["decimal-seconds", "comma-clock", "minute-clock"])
+def test_transcript_seek_uses_displayed_timecode(studio_root, tmp_path, monkeypatch, mode, timecode, seek):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    studio = _open_settings(studio_root, tmp_path, mode=mode)
+    assert studio.is_lite == (mode == "lite")
+    studio.select("text")
+    studio_root.deiconify()
+    media = tmp_path / "synthetic.wav"
+    media.write_bytes(b"synthetic media")
+    studio._cur_media = str(media)
+    started = Mock()
+    monkeypatch.setattr(studio_module, "popen_hidden", started)
+    text = studio.txt_t
+    text.configure(state="normal")
+    text.delete("1.0", "end")
+    text.insert("1.0", f"前一行的备注 😀\n{timecode} 校对后的台词\n")
+    studio._tag_timestamps()
+
+    ranges = text.tag_ranges("ts")
+    assert len(ranges) == 2
+    marker_start, marker_end = ranges
+    assert text.get(marker_start, marker_end) == timecode.lstrip()
+    assert text.tag_bind("ts", "<Button-1>", None)
+    text.see(marker_start)
+    studio_root.update()
+    left, top, width, height = text.bbox(marker_start)
+    studio._jump_ts(SimpleNamespace(x=left + width // 2, y=top + height // 2))
+    started.assert_called_once_with(["ffplay", "-nodisp", "-autoexit", "-ss", seek, str(media)])
+
+
+def test_transcript_seek_does_not_tag_notes_or_invalid_timecodes(studio_app):
+    studio, _root = studio_app
+    text = studio.txt_t
+    text.configure(state="normal")
+    text.delete("1.0", "end")
+    text.insert("1.0", "备注内的 [1.00-2.00] 不是跳转入口\n[00::03-00:00:04] 无效时码\n")
+    studio._tag_timestamps()
+    assert not text.tag_ranges("ts")
+
+
 def test_list_empty_states_have_hierarchy_and_fit_short_results(studio_app):
     """历史与语言包空状态有主次层级，矮结果区优先保留完整标题。"""
     import i18n
