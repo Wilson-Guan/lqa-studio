@@ -651,6 +651,8 @@ def test_read_text_handles_notepad_encodings(tmp_path):
         "u8bom.txt": body.encode("utf-8-sig"),
         "gbk.txt": body.encode("gbk"),
         "u16.txt": body.encode("utf-16"),
+        "u16le-nobom.txt": body.encode("utf-16-le"),
+        "u16be-nobom.txt": body.encode("utf-16-be"),
     }
     for name, raw in cases.items():
         p = tmp_path / name

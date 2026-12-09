@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.404"
+APP_VER = "1.8.405"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -707,7 +707,17 @@ def read_text(path):
     if raw.startswith(codecs.BOM_UTF16_LE) or raw.startswith(codecs.BOM_UTF16_BE):
         encs = ("utf-16", "utf-8-sig", "gbk")
     else:
-        encs = ("utf-8-sig", "gbk", "utf-16")
+        utf16_guess = ()
+        if len(raw) >= 4 and len(raw) % 2 == 0:
+            units = len(raw) // 2
+            even_nuls = raw[::2].count(b"\x00")
+            odd_nuls = raw[1::2].count(b"\x00")
+            threshold = max(2, units // 5)
+            if odd_nuls >= threshold and odd_nuls > even_nuls:
+                utf16_guess = ("utf-16-le",)
+            elif even_nuls >= threshold and even_nuls > odd_nuls:
+                utf16_guess = ("utf-16-be",)
+        encs = utf16_guess + ("utf-8-sig", "gbk", "utf-16")
     text = None
     for enc in encs:
         try:
