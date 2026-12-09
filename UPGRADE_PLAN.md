@@ -131,6 +131,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 文件对话框的标题与筛选名跟界面语言走，v1.8.435）
+
+- 英文/日韩界面下点「选择音频或视频」「批量转写」「导出转写结果」，弹出来的仍是中文窗口：`title="选择音频或视频"`、`title="选择多个音频或视频"`、`title="导出转写结果"` 与筛选名 `媒体文件` / `全部文件` / `全部` 都是硬编码。这些是操作系统级窗口，不在控件树里，原来的 toast/status/Button 检查一个都覆盖不到。
+- 新增四语 `filetype_all` / `filetype_media` / `dlg_pick_media` / `dlg_pick_media_multi` / `dlg_export_transcript`，单选、批量、转写导出 CSV、另存 txt、选语言包库 5 处全部改走 `t()`；同时加源码级门禁 `test_no_raw_chinese_in_file_dialogs`（`title=`/`filename=`/`initialfile=` 与 `filetypes` 标签里出现中文即失败）。
+- 基线 `22eb9a5`（en 界面）弹出的是 `title='选择音频或视频' filetypes=['媒体文件','全部文件']`；修后为 `Pick an audio or video file` / `['Media files','All files']`。新增 GUI 用例验 en/ja 两种语言传下去的参数；独立 Windows 桌面全量 **1,103 项全部通过，零失败/错误/跳过**（11m31s）。证据 `tmp/verification/dialog-i18n-22eb9a5/README.md`。
+
 ## 最新一次升级（2026-12-10 · 截图差异对比：路径、标签、同图比较，v1.8.434）
 
 - 输出路径是整串替换：`path.replace(ext, "_diff.png")`。目录名带 `.png`（`…/v1.png/a.png`）时连目录一起换掉，写进不存在的 `v1_diff.png\a_diff.png`；截图没有扩展名时 `replace("")` 在每个字符之间塞后缀。两种都只报一句「对比失败」。
