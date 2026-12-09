@@ -1333,6 +1333,160 @@ def test_save_shot_defers_gallery_but_points_at_new_shot(monkeypatch, tmp_path, 
     root.destroy()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+@pytest.mark.parametrize(("fmt", "suffix", "image_format", "image_mode"), [
+    ("png", ".png", "PNG", "RGBA"), ("jpg", ".jpg", "JPEG", "RGB"),
+])
+def test_save_shot_keeps_late_names(studio_root, monkeypatch, tmp_path, mode,
+                                    fmt, suffix, image_format, image_mode):
+    from pathlib import Path
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    settings = dict(utils.default_settings(), mode=mode, out_root=str(tmp_path / "captures"),
+                    shot_watermark=False, shot_format=fmt)
+    monkeypatch.setattr(studio_module, "load_settings", lambda: settings.copy())
+    studio = studio_module.Studio(studio_root)
+    assert studio.is_lite == (mode == "lite")
+    directory = Path(studio.out_shot)
+    studio.sw_after.set(True)
+    ocr_switch = getattr(studio, "sw_ocr_after", None)
+    if ocr_switch is not None:
+        ocr_switch.set(True)
+    scheduled, history_add, recognize, toast = Mock(), Mock(), Mock(), Mock()
+    copied = Mock(return_value=True)
+    monkeypatch.setattr(studio_root, "after", scheduled)
+    monkeypatch.setattr(studio, "_hist_add", history_add)
+    monkeypatch.setattr(studio, "_do_ocr", recognize)
+    monkeypatch.setattr(studio.toast, "show", toast)
+    monkeypatch.setattr(studio_module, "copy_image", copied)
+
+    choose = studio_module.unique_path
+    publish = studio_module.publish_new_file
+    occupied, stages = {}, []
+    image = Image.new("RGBA", (17, 11), (10, 60, 150, 90))
+
+    def claim_after_choice(preferred):
+        target = Path(choose(preferred))
+        if len(occupied) < 2:
+            content = f"other capture {len(occupied)}".encode()
+            with target.open("xb") as stream:
+                stream.write(content)
+            occupied[target] = content
+        return str(target)
+
+    def verify_stage(staged, target):
+        path = Path(staged)
+        assert path.parent == directory and path.suffix == ".tmp"
+        with Image.open(path) as saved:
+            saved.load()
+            assert (saved.format, saved.mode, saved.size) == (image_format, image_mode, image.size)
+        stages.append(path)
+        return publish(staged, target)
+
+    monkeypatch.setattr(studio_module, "unique_path", claim_after_choice)
+    monkeypatch.setattr(studio_module, "publish_new_file", verify_stage)
+    result = studio._save_shot(image, "_window", window_title="Synthetic Editor")
+
+    assert all(path.read_bytes() == content for path, content in occupied.items())
+    preferred = next(iter(occupied))
+    expected = preferred.with_name(f"{preferred.stem}-2{suffix}")
+    assert Path(result) == expected
+    assert set(directory.iterdir()) == {expected, *occupied}
+    assert len(stages) == 3 and len(set(stages)) == 1
+    with Image.open(expected) as saved:
+        saved.load()
+        assert (saved.format, saved.mode, saved.size) == (image_format, image_mode, image.size)
+        if fmt == "png":
+            assert saved.tobytes() == image.tobytes()
+    assert studio._gal_cur == result and studio._shot_window_titles == {result: "Synthetic Editor"}
+    assert studio._shot_caption == (expected.name, image.size, False)
+    history_add.assert_called_once_with("shot", result)
+    toast.assert_called_once_with(studio_module.t("msg_saved") % expected.name, "ok")
+    copied.assert_not_called()
+    recognize.assert_not_called()
+
+    callbacks = {call.args[0]: call.args[1] for call in scheduled.call_args_list}
+    assert callbacks[150] == studio._load_gallery
+    if ocr_switch is not None:
+        callbacks[60]()
+        recognize.assert_called_once_with(result)
+    else:
+        assert 60 not in callbacks
+    callbacks[80]()
+    assert copied.call_count == 1
+    assert copied.call_args.args[0].tobytes() == image.convert(image_mode).tobytes()
+    assert studio._shot_copied_path == result
+    assert studio._shot_caption == (expected.name, image.size, True)
+
+
+@pytest.mark.parametrize("failure", ["encode", "publish", "collision"])
+def test_save_shot_failure_does_not_publish_or_select(studio_app, monkeypatch, tmp_path, failure):
+    from pathlib import Path
+    from PIL import Image
+
+    import lqa_studio as studio_module
+
+    studio, root = studio_app
+    directory = tmp_path / "shots"
+    directory.mkdir()
+    previous = directory / "previous.png"
+    previous.write_bytes(b"previous file")
+    studio.out_shot = str(directory)
+    studio.st.update(shot_watermark=False, shot_format="png")
+    studio._set_current_shot(str(previous))
+    studio._set_shot_caption(str(previous), (10, 8), copied=True)
+    studio._shot_window_titles[str(previous)] = "Previous Editor"
+    studio._shot_copied_path = str(previous)
+    studio.sw_after.set(True)
+    studio.sw_ocr_after.set(True)
+    scheduled, history_add, toast = Mock(), Mock(), Mock()
+    monkeypatch.setattr(root, "after", scheduled)
+    monkeypatch.setattr(studio, "_hist_add", history_add)
+    monkeypatch.setattr(studio.toast, "show", toast)
+
+    publish = studio_module.publish_new_file
+    competitors = []
+
+    def write_partial(_image, target, *args, **kwargs):
+        if hasattr(target, "write"):
+            target.write(b"incomplete")
+        else:
+            Path(target).write_bytes(b"incomplete")
+        raise OSError("synthetic encoder failure")
+
+    def fail_publish(staged, target):
+        if failure == "publish":
+            raise PermissionError("synthetic publish failure")
+        path = Path(target)
+        with path.open("xb") as stream:
+            stream.write(b"competing file")
+        competitors.append(path)
+        return publish(staged, target)
+
+    if failure == "encode":
+        monkeypatch.setattr(Image.Image, "save", write_partial)
+    else:
+        monkeypatch.setattr(studio_module, "publish_new_file", fail_publish)
+    error_type = {"encode": OSError, "publish": PermissionError, "collision": FileExistsError}
+
+    with pytest.raises(error_type[failure]):
+        studio._save_shot(Image.new("RGB", (10, 8)), window_title="New Editor")
+
+    assert set(directory.iterdir()) == {previous, *competitors}
+    assert previous.read_bytes() == b"previous file"
+    if failure == "collision":
+        assert len(competitors) == 3
+        assert all(path.read_bytes() == b"competing file" for path in competitors)
+    assert studio._gal_cur == studio._shot_copied_path == str(previous)
+    assert studio._shot_window_titles == {str(previous): "Previous Editor"}
+    assert studio._shot_caption == (previous.name, (10, 8), True)
+    scheduled.assert_not_called()
+    history_add.assert_not_called()
+    toast.assert_not_called()
+
+
 def test_shot_copy_switch_is_respected(monkeypatch, tmp_path, make_tk_root):
     """「存完自动复制」原来是个死开关：关掉也照copy。现在必须真的生效且异步执行。"""
     from PIL import Image

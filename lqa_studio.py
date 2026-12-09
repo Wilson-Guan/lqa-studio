@@ -5388,11 +5388,31 @@ class Studio:
             img = annotate.watermark(img, self.st.get("shot_module", ""))
         fmt = self.st.get("shot_format", "png")
         ext = ".jpg" if fmt == "jpg" else ".png"
-        path = unique_path(os.path.join(
-            self.out_shot, "shot_%s%s%s" % (time.strftime("%Y%m%d_%H%M%S"), tag, ext)))
+        preferred = os.path.join(
+            self.out_shot, "shot_%s%s%s" % (time.strftime("%Y%m%d_%H%M%S"), tag, ext))
         if fmt == "jpg":
             img = img.convert("RGB")
-        img.save(path)
+        staged = tempfile.NamedTemporaryFile(
+            mode="wb", dir=os.path.dirname(os.path.abspath(preferred)),
+            prefix=".lqa-shot-", suffix=".tmp", delete=False,
+        )
+        try:
+            with staged:
+                img.save(staged, format="JPEG" if fmt == "jpg" else "PNG")
+            for attempt in range(3):
+                path = unique_path(preferred)
+                try:
+                    publish_new_file(staged.name, path)
+                except FileExistsError:
+                    if attempt == 2:
+                        raise
+                else:
+                    break
+        finally:
+            try:
+                os.unlink(staged.name)
+            except OSError:
+                pass
         if window_title is None:
             try:
                 window_title = foreground_window_title()
