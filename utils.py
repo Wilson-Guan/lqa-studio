@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.407"
+APP_VER = "1.8.408"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -45,9 +45,10 @@ def _load_secrets():
     """读本地敏感配置（飞书 token / 语言包路径等，不进 git）。"""
     try:
         with io.open(SECRETS_PATH, encoding="utf-8") as fh:
-            return json.load(fh)
+            data = json.load(fh)
     except Exception:
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def default_settings():

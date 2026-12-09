@@ -172,6 +172,42 @@ def test_sanitize_settings_keeps_valid_values():
     assert clean["fps"] == 60 and clean["win_h"] == 900 and clean["theme"] == "light"
 
 
+@pytest.mark.parametrize("payload", ["null", "[]", '"synthetic"', "42", "true", "{"],
+                         ids=["null", "array", "string", "number", "boolean", "malformed"])
+def test_load_settings_falls_back_for_invalid_secrets(tmp_path, payload):
+    secrets_path = tmp_path / "secrets.json"
+    settings_path = tmp_path / "settings.json"
+    secrets_bytes = payload.encode("utf-8")
+    settings_bytes = b'{"theme": "light", "ui_lang": "ja"}'
+    secrets_path.write_bytes(secrets_bytes)
+    settings_path.write_bytes(settings_bytes)
+
+    settings = utils.load_settings()
+
+    assert settings["theme"] == "light"
+    assert settings["ui_lang"] == "ja"
+    assert settings["langpack_db"] == ""
+    assert settings["feishu_token"] == ""
+    assert settings["feishu_sheet"] == ""
+    assert settings["feishu_col"] == "I"
+    assert settings["hf_token"] == ""
+    assert secrets_path.read_bytes() == secrets_bytes
+    assert settings_path.read_bytes() == settings_bytes
+
+
+def test_load_settings_uses_valid_secrets_object(tmp_path):
+    secrets_path = tmp_path / "secrets.json"
+    contents = b'{"langpack_db": "synthetic-language.db", "feishu_col": "K"}'
+    secrets_path.write_bytes(contents)
+
+    settings = utils.load_settings()
+
+    assert settings["langpack_db"] == "synthetic-language.db"
+    assert settings["feishu_col"] == "K"
+    assert secrets_path.read_bytes() == contents
+    assert not (tmp_path / "settings.json").exists()
+
+
 def test_load_settings_self_heals_file(tmp_path, monkeypatch):
     import json
     path = tmp_path / "settings.json"
