@@ -190,7 +190,46 @@ def test_write_csv_leaves_existing_reports_untouched(tmp_path):
         assert list(csv.DictReader(handle)) == [{"quote": "Synthetic line"}]
 
 
-def test_quote_cli_does_not_overwrite_any_report(tmp_path, monkeypatch):
+@pytest.mark.parametrize("has_existing", [False, True])
+def test_write_csv_does_not_leave_a_partial_report(tmp_path, has_existing):
+    mod = _load()
+    target = tmp_path / "report.csv"
+    originals = {target: b"old report"} if has_existing else {}
+    for path, content in originals.items():
+        path.write_bytes(content)
+
+    def rows():
+        yield {"quote": "Synthetic line"}
+        raise OSError("simulated CSV write failure")
+
+    with pytest.raises(OSError, match="simulated CSV write failure"):
+        mod.write_csv(str(target), ["quote"], rows())
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == originals
+
+
+def test_write_csv_cleans_its_stage_if_publication_fails(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    mod = _load()
+    target = tmp_path / "report.csv"
+
+    def reject(staged, destination):
+        assert Path(destination) == target
+        assert Path(staged).parent == tmp_path
+        assert not target.exists()
+        assert Path(staged).read_text(encoding="utf-8-sig").splitlines() == [
+            "quote", "Synthetic line",
+        ]
+        raise OSError("simulated publication failure")
+
+    monkeypatch.setattr(mod, "publish_new_file", reject)
+    with pytest.raises(OSError, match="simulated publication failure"):
+        mod.write_csv(str(target), ["quote"], [{"quote": "Synthetic line"}])
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("interrupted_summary", [False, True], ids=["success", "interrupted-summary"])
+def test_quote_cli_does_not_overwrite_any_report(tmp_path, monkeypatch, interrupted_summary):
     import csv
     import json
     import sys
@@ -218,17 +257,30 @@ def test_quote_cli_does_not_overwrite_any_report(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["语录体检.py", str(tmp_path / "sample.wav"),
                                       "--prefix", "qa_", "--out", str(primary), "--json"])
 
-    assert mod.main() == 0
+    if interrupted_summary:
+        def interrupted_dump(_data, handle, **_options):
+            handle.write('{"prefix":')
+            raise OSError("simulated JSON write failure")
+
+        monkeypatch.setattr(mod, "json", SimpleNamespace(dump=interrupted_dump))
+        with pytest.raises(OSError, match="simulated JSON write failure"):
+            mod.main()
+    else:
+        assert mod.main() == 0
+
     assert {path: path.read_bytes() for path in originals} == originals
-    summary = json.loads((tmp_path / "report_2_summary_2.json").read_text(encoding="utf-8"))
-    segments = Path(summary["reports"]["segments"])
-    items = Path(summary["reports"]["items"])
-    assert segments == tmp_path / "report_2.CSV"
-    assert items == tmp_path / "report_2_条目_2.csv"
+    segments = tmp_path / "report_2.CSV"
+    items = tmp_path / "report_2_条目_2.csv"
     for report in (segments, items):
         with report.open(encoding="utf-8-sig", newline="") as handle:
             rows = list(csv.DictReader(handle))
         assert len(rows) == 1 and rows[0]["asr"] == "Synthetic line"
+    if interrupted_summary:
+        assert set(tmp_path.iterdir()) == {*originals, segments, items}
+    else:
+        summary = json.loads((tmp_path / "report_2_summary_2.json").read_text(encoding="utf-8"))
+        assert Path(summary["reports"]["segments"]) == segments
+        assert Path(summary["reports"]["items"]) == items
 
 
 def test_verdict_threshold_is_adjustable():

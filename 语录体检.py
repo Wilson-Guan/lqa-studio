@@ -29,10 +29,12 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import wave
-from contextlib import contextmanager
 
 import numpy as np
+
+from osutil import publish_new_file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 语言包不在脚本目录下时（本机实测就在别的工程里），依次回退到设置里登记的路径
@@ -178,30 +180,41 @@ def merge_segments(rows, best_match, max_merge=3):
     return items
 
 
-@contextmanager
-def _new_report(path, *, encoding, newline=None):
-    """独占创建报告，同名或无法打开时尝试带序号的文件。"""
-    base, ext = os.path.splitext(path)
-    for sequence in range(1, 20):
-        target = path if sequence == 1 else f"{base}_{sequence}{ext}"
+def _write_new_report(path, write, *, encoding, newline=None):
+    """完整关闭暂存报告后再发布，同名时保留旧报告。"""
+    folder = os.path.dirname(os.path.abspath(path))
+    staged = tempfile.NamedTemporaryFile(
+        mode="w", dir=folder, prefix=".lqa-quote-", suffix=".tmp",
+        delete=False, encoding=encoding, newline=newline,
+    )
+    try:
+        with staged:
+            write(staged)
+        base, ext = os.path.splitext(path)
+        for sequence in range(1, 20):
+            target = path if sequence == 1 else f"{base}_{sequence}{ext}"
+            try:
+                publish_new_file(staged.name, target)
+            except (FileExistsError, IsADirectoryError, PermissionError):
+                if sequence == 19:
+                    raise
+            else:
+                return target
+    finally:
         try:
-            handle = open(target, "x", newline=newline, encoding=encoding)
-        except (FileExistsError, IsADirectoryError, PermissionError):
-            if sequence == 19:
-                raise
-            continue
-        with handle:
-            yield target, handle
-        return
+            os.unlink(staged.name)
+        except OSError:
+            pass
 
 
 def write_csv(path, fieldnames, rows):
     """写 CSV，不覆盖已有报告，返回实际写入的路径。"""
-    with _new_report(path, encoding="utf-8-sig", newline="") as (target, handle):
+    def write(handle):
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
-    return target
+
+    return _write_new_report(path, write, encoding="utf-8-sig", newline="")
 
 
 def load_quotes(prefix, db=None):
@@ -394,8 +407,11 @@ def main():
             "reports": {"segments": os.path.abspath(out_path),
                         "items": os.path.abspath(item_path)},
         }
-        with _new_report(report_stem + "_summary.json", encoding="utf-8") as (summary_path, handle):
-            json.dump(summary, handle, ensure_ascii=False, indent=2)
+        summary_path = _write_new_report(
+            report_stem + "_summary.json",
+            lambda handle: json.dump(summary, handle, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
         print("汇总 JSON：%s" % summary_path)
     return 0
 
