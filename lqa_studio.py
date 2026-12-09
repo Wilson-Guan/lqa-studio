@@ -1094,6 +1094,8 @@ class Studio:
         self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
+        self.shot_prev.bind("<Control-z>", self._annotate_undo)
+        self.shot_prev.bind("<Control-Z>", self._annotate_undo)
         self.shot_prev.bind("<ButtonRelease-1>", self._queue_gallery_stage_fit, add="+")
         self.shot_prev.bind("<Double-Button-1>", self._zoom_shot)
         self.shot_prev.bind("<MouseWheel>", self._zoom_wheel)
@@ -1124,9 +1126,13 @@ class Studio:
                     button.pack(side="left", padx=(gap if col else 0, 0))
                     if key == "btn_annotate_mode":
                         self.btn_ann_mode = button
+                    elif key == "btn_annotate_undo":
+                        self.btn_ann_undo = button
 
             review_row(panel, rows[0])
             review_row(panel, rows[1])
+            review_row(panel, (("btn_annotate_undo", self._annotate_undo, "ghost"),))
+            self._sync_ann_undo()
 
             ocr = tk.Frame(panel, bg=T.surface)
             ocr.pack(fill="x", pady=(gap, gap))
@@ -6159,7 +6165,28 @@ class Studio:
     def _toggle_annotate_mode(self):
         self._annotate_mode = not getattr(self, "_annotate_mode", False)
         self.shot_prev.configure(cursor="crosshair" if self._annotate_mode else "arrow")
-        self.toast.show(t("msg_annotate_on") if self._annotate_mode else t("msg_annotate_off"), "ok")
+        if self._annotate_mode:
+            # 每进一次标注模式就是一个会话：从当前这张图重新开始画
+            self._ann_src = getattr(self, "_gal_cur", "") or ""
+            self._ann_boxes = []
+            self._ann_out = ""
+            self._ann_created = False
+            self.toast.show(t("msg_annotate_on"), "ok")
+        else:
+            self.toast.show(t("msg_annotate_off"), "ok")
+        self._sync_ann_undo()
+
+    def _sync_ann_undo(self):
+        """「撤销画框」只在标注模式下、有框可撤时才可点。"""
+        btn = getattr(self, "btn_ann_undo", None)
+        if btn is None:
+            return
+        enabled = bool(getattr(self, "_annotate_mode", False)) and bool(
+            getattr(self, "_ann_boxes", []))
+        try:
+            btn.configure_state("normal" if enabled else "disabled")
+        except Exception:
+            pass
 
     def _zoom_shot(self, e=None):
         if getattr(self, "_annotate_mode", False):
@@ -6274,25 +6301,97 @@ class Studio:
         ox, oy = getattr(self, "_gal_origin", (0, 0))
         bx = sorted((int((x0 - ox) / sx), int((x1 - ox) / sx)))
         by = sorted((int((y0 - oy) / sy), int((y1 - oy) / sy)))
-        self._save_annotation(bx, by)
+        self._add_annot_box(bx, by)
 
-    def _save_annotation(self, bx, by):
-        path = getattr(self, "_gal_cur", None)
-        if not path or not os.path.exists(path):
+    def _add_annot_box(self, bx, by):
+        """记下新画的一个框并重绘。bx/by 是原图像素里排好序的 (x0, x1) / (y0, y1)。"""
+        if not getattr(self, "_annotate_mode", False):
+            return
+        if not getattr(self, "_ann_src", ""):
+            self._ann_src = getattr(self, "_gal_cur", "") or ""
+            self._ann_boxes = []
+        self._ann_boxes = list(getattr(self, "_ann_boxes", []))
+        left, right = sorted((int(bx[0]), int(bx[1])))
+        top, bottom = sorted((int(by[0]), int(by[1])))
+        self._ann_boxes.append((left, top, right - left, bottom - top))
+        self._render_annotations()
+
+    def _annotate_undo(self, _event=None):
+        """撤掉最后一个框。以前画错一个只能重新截一张，或者将就着用。"""
+        if not getattr(self, "_annotate_mode", False):
+            return
+        boxes = list(getattr(self, "_ann_boxes", []))
+        if not boxes:
+            self.toast.show(t("msg_annotate_undo_none"), "warn")
+            return
+        boxes.pop()
+        self._ann_boxes = boxes
+        self._render_annotations()
+
+    def _ann_output_path(self):
+        """标注图的落点：同一张图整个会话只用一个文件名。
+
+        以前每画一个框都从当前图（已是标注图）再派生一次，于是
+        `x_annotated.png` → `x_annotated_annotated.png` 一路涨，
+        画廊里一堆半成品，还分不清哪个是最终版。
+        """
+        src = getattr(self, "_ann_src", "") or ""
+        out = getattr(self, "_ann_out", "") or ""
+        if out:
+            return out
+        stem = os.path.splitext(src)[0]
+        self._ann_out = src if stem.endswith("_annotated") else sibling_with_suffix(src, "annotated")
+        return self._ann_out
+
+    def _render_annotations(self):
+        """按「原图 + 全部框」重画并覆盖同一份文件，撤销才有意义。"""
+        src = getattr(self, "_ann_src", "") or ""
+        if not src or not os.path.exists(src):
+            return
+        self._sync_ann_undo()
+        boxes = list(getattr(self, "_ann_boxes", []))
+        if not boxes:
+            # 框全撤了：预览回原图。本次会话自己写出的标注文件一并删掉，
+            # 免得画廊里留一张「只剩一个框」的半成品；不是本次写的就不动它。
+            path = getattr(self, "_ann_out", "") or ""
+            stale = path and path != src and getattr(self, "_ann_created", False)
+            removed = False
+            if stale:
+                try:
+                    os.remove(path)
+                    removed = True
+                except OSError:
+                    removed = False
+                if removed:
+                    try:
+                        history.delete_by_path(path)
+                    except Exception:
+                        pass
+            if removed:
+                self._ann_out = ""
+                self._ann_created = False
+            self._load_gallery()
+            self._show_gal(src)
+            self.toast.show(t("msg_annotate_cleared" if not stale or removed
+                             else "msg_annotate_cleared_kept"), "ok")
             return
         try:
             import annotate
             from PIL import Image
-            img = Image.open(path)
-            out = annotate.highlight_boxes(img, [(bx[0], by[0], bx[1] - bx[0], by[1] - by[0])])
-            out_path = sibling_with_suffix(path, "annotated")
-            out.save(out_path)
-            self._hist_add("shot", out_path)
-            self._load_gallery()
-            self._show_gal(out_path)
-            self.toast.show(t("msg_annotated") % os.path.basename(out_path), "ok")
+            with Image.open(src) as source:
+                out = annotate.highlight_boxes(source, boxes)
+            path = self._ann_output_path()
+            fresh = not os.path.exists(path)
+            out.save(path)
+            if fresh:
+                self._ann_created = True
         except Exception as ex:
             self.toast.show(t("msg_annotate_fail") % ex, "err")
+            return
+        self._hist_add("shot", path)
+        self._load_gallery()
+        self._show_gal(path)
+        self.toast.show(t("msg_annotate_boxes") % len(boxes), "ok")
 
     def _ocr_guard(self):
         """惰性初始化 OCR 串行锁；同一张图正在识别时返回 False。"""

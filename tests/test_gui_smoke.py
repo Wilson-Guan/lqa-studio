@@ -1296,7 +1296,7 @@ def test_centered_screenshot_annotation_keeps_image_coordinates(studio_app, monk
     studio._gal_origin = (24, 16)
     studio._gal_scale = (0.5, 0.5)
     saved = []
-    monkeypatch.setattr(studio, "_save_annotation", lambda x, y: saved.append((x, y)))
+    monkeypatch.setattr(studio, "_add_annot_box", lambda x, y: saved.append((x, y)))
     studio._annotate_press(SimpleNamespace(x=74, y=66))
     studio._annotate_release(SimpleNamespace(x=124, y=116))
     assert saved == [([100, 200], [100, 200])]
@@ -11175,3 +11175,75 @@ def test_corrupt_settings_file_is_reported_and_preserved(studio_root, monkeypatc
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-")] == [], \
         "坏文件不该被当成可恢复的「好副本」"
     studio_root.update()
+
+
+def test_manual_annotation_accumulates_into_one_file_and_undoes(studio_app, monkeypatch, tmp_path):
+    """连续画框只该多出一份标注图；撤销要把上一个框真的去掉。
+
+    以前每画一个框都从「已经标注过的当前图」再派生一次：
+    x_annotated.png → x_annotated_annotated.png 一路涨，画廊里全是半成品，
+    画错一个还只能重截。
+    """
+    from types import SimpleNamespace
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_shot = str(tmp_path)
+    studio._thumb_cache = {}
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (400, 300), (30, 30, 30)).save(shot)
+    studio._gal_cur = str(shot)
+    studio._gal_scale = (1, 1)
+    studio._gal_origin = (0, 0)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._annotate_mode = False
+    studio._toggle_annotate_mode()
+    assert studio._annotate_mode is True
+    for x0, y0 in ((20, 20), (200, 150)):
+        studio._annotate_press(SimpleNamespace(x=x0, y=y0))
+        studio._annotate_release(SimpleNamespace(x=x0 + 100, y=y0 + 60))
+
+    red = (235, 72, 72)
+
+    def red_rows(path):
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            return sum(1 for y in range(h)
+                       if any(im.getpixel((x, y)) == red for x in range(w)))
+
+    pngs = sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".png")
+    assert pngs == ["shot.png", "shot_annotated.png"], pngs
+    annotated = str(tmp_path / "shot_annotated.png")
+    two_boxes = red_rows(annotated)
+    assert two_boxes > 0 and "2" in shown[-1][0], shown[-1]
+    assert studio.btn_ann_undo._state == "normal", "有框可撤时按钮该能点"
+
+    studio._annotate_undo()
+    assert red_rows(annotated) < two_boxes, "撤销后上一个框还在"
+    assert sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".png") == pngs
+
+    studio._annotate_undo()                       # 撤掉最后一个：回到原图
+    assert studio._gal_cur == str(shot)
+    # 本次会话自己写出的半成品要一起删掉，画廊里不留「只剩一个框」的图
+    assert sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".png") == ["shot.png"]
+    studio._annotate_undo()                       # 没框可撤：只提示，不报错
+    assert shown[-1][1] == "warn"
+
+    # 已经在标注图上继续画（比如第二天又开一次）：撤到底也不能删这份图
+    with Image.open(shot) as im:
+        im.convert("RGB").save(tmp_path / "shot_annotated.png")
+    studio._toggle_annotate_mode()                # 退出
+    studio._gal_cur = str(tmp_path / "shot_annotated.png")
+    studio._toggle_annotate_mode()                # 重新进入，源 = 标注图
+    studio._annotate_press(SimpleNamespace(x=10, y=10))
+    studio._annotate_release(SimpleNamespace(x=80, y=50))
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("shot_annotated_annotated")] == []
+    studio._annotate_undo()
+    assert (tmp_path / "shot_annotated.png").exists(), "不是本次写的标注图不能删"
+    assert studio._gal_cur == str(tmp_path / "shot_annotated.png")
+    root.update()
