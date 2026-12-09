@@ -56,6 +56,18 @@ def test_check_placeholders():
     assert check_placeholders("欢迎", "Welcome @Player") == ([], ['@Player'])
 
 
+@pytest.mark.parametrize("source,translation,expected", [
+    ("奖励 %s 和 %s", "Reward %s", (["%s"], [])),
+    ("倒计时 %d", "Countdown %d, %d, %d", ([], ["%d", "%d"])),
+    ("{ name }和{name}及{0:F1}", "{name}, {0:F1}, {0:F1}", (["{name}"], ["{0:F1}"])),
+    ("<b>甲</b><b>乙</b>", "<b>A and B</b>", (["</b>", "<b>"], [])),
+    ("你好 @Player，再见 @Player", "Hey @Player", (["@Player"], [])),
+    ("{0}、{1}、{0}、%1$s", "%1$s {1} { 0 } {0}", ([], [])),
+], ids=["missing-printf", "extra-printf", "normalized-braces", "tags", "named", "reordered"])
+def test_check_placeholders_counts_repeats(source, translation, expected):
+    assert check_placeholders(source, translation) == expected
+
+
 def test_plan_windows():
     sr = 16000
     short = np.zeros(sr * 10, dtype="float32")
@@ -350,6 +362,7 @@ def test_extract_placeholders_covers_common_forms():
     from utils import extract_placeholders
 
     assert extract_placeholders("%1$s") == {"%1$s"}
+    assert extract_placeholders("%1$s + %1$s") == {"%1$s"}
     assert extract_placeholders("%-5.2f") == {"%-5.2f"}
     assert extract_placeholders("%02d") == {"%02d"}
     assert extract_placeholders("{playerName}") == {"{playerName}"}

@@ -5099,6 +5099,38 @@ def test_runtime_text_output_localized(studio_app, monkeypatch, tmp_path):
     root.update()
 
 
+def test_format_check_records_repeated_placeholders(studio_app, tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    studio.select("lang")
+    database = tmp_path / "langpack.db"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("610001", "repeat-printf", "数据 %s 和 %s", "Data %s"),
+            ("610002", "repeat-brace", "{0}、{0}、{1}", "{0}, {1}, {1}"),
+            ("610003", "reorder-brace", "{0}、{0}、{1}", "{1}, {0}, {0}"),
+        ])
+    contents = database.read_bytes()
+
+    studio._ph_worker(str(database))
+    while not studio.q.empty():
+        studio._handle(studio.q.get_nowait())
+
+    report = studio.txt_lang.get("1.0", "end-1c")
+    assert "610001 |" in report and "610002 |" in report and "610003 |" not in report
+    assert [(idx, detail) for idx, issue, detail, _created in studio_module.history.judgment_rows()
+            if issue == "占位符"] == [
+        ("610002", "zh缺:{1} en缺:{0}"),
+        ("610001", "zh缺: en缺:%s"),
+    ]
+    assert database.read_bytes() == contents
+
+
 def test_gallery_arrow_keys_step_images(studio_app, monkeypatch):
     """截图页 ←/→ 切换画廊图片；在输入框里或别的页面不抢键。"""
     studio, root = studio_app

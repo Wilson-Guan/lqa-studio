@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from contextlib import closing
 
 import numpy as np
@@ -28,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.400"
+APP_VER = "1.8.401"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1479,28 +1480,30 @@ def make_icon():
     return ImageTk.PhotoImage(img)
 
 
+def _iter_placeholders(text):
+    if not text:
+        return
+    # C 风格：%s / %d / %1$s / %-5.2f / %02d
+    yield from re.findall(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifxXeEgGc]", text)
+    # 花括号：{0} / {name} / {0:F1} / { name }（内部空白归一到无空格）
+    for token in re.findall(r"\{\s*[A-Za-z0-9_]+\s*(?::[^{}]*)?\}", text):
+        yield re.sub(r"\s+", "", token)
+    yield from re.findall(r"</?[a-zA-Z][^>]*>", text)
+    yield from re.findall(r"@[A-Za-z_][A-Za-z0-9_]*", text)
+    if "\\n" in text or "\n" in text:
+        yield "\\n"
+
+
 def extract_placeholders(s):
     """提取文本里的占位符：%s/%d/%f、{0}、<color>等标签、@名字、换行。返回集合。"""
-    if not s:
-        return set()
-    ph = set()
-    # C 风格：%s / %d / %1$s / %-5.2f / %02d
-    ph.update(re.findall(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifxXeEgGc]", s))
-    # 花括号：{0} / {name} / {0:F1} / { name }（内部空白归一到无空格）
-    ph.update(re.sub(r"\s+", "", m)
-              for m in re.findall(r"\{\s*[A-Za-z0-9_]+\s*(?::[^{}]*)?\}", s))
-    ph.update(re.findall(r"</?[a-zA-Z][^>]*>", s))
-    ph.update(re.findall(r"@[A-Za-z_][A-Za-z0-9_]*", s))
-    if "\\n" in s or "\n" in s:
-        ph.add("\\n")
-    return ph
+    return set(_iter_placeholders(s))
 
 
 def check_placeholders(zh, en):
-    """返回 (zh 独有占位符列表, en 独有占位符列表)。"""
-    z = extract_placeholders(zh)
-    e = extract_placeholders(en)
-    return (sorted(z - e), sorted(e - z))
+    """返回两侧多出的占位符列表，保留差额次数，不比较顺序。"""
+    source = Counter(_iter_placeholders(zh))
+    translation = Counter(_iter_placeholders(en))
+    return sorted((source - translation).elements()), sorted((translation - source).elements())
 
 
 def normalize_quotes(s):
