@@ -259,7 +259,9 @@ def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatc
     previous = i18n.get_lang()
     try:
         i18n.set_lang(language)
-        studio._update_worker_inner()
+        studio._update_busy = True
+        studio._update_worker()
+        assert not studio._update_busy
         assert studio.q.get_nowait() == ("status", i18n.t("msg_downloading") % "v9.9.9")
         assert studio.q.get_nowait() == ("toast", (i18n.t("msg_download_fail") % i18n.t(reason), "err"))
         assert studio.q.get_nowait() == ("status", i18n.t("msg_ready"))
@@ -278,13 +280,14 @@ def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatc
 def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, monkeypatch, language, lite):
     import queue
     from types import SimpleNamespace
-    from unittest.mock import Mock
+    from unittest.mock import Mock, call
 
     import i18n
     import lqa_studio as studio_module
 
     studio = studio_module.Studio.__new__(studio_module.Studio)
     studio.st, studio.q, studio.is_lite = {}, queue.Queue(), lite
+    studio.status, studio.toast, studio.root = Mock(), Mock(), Mock()
     package = tmp_path / "_update.zip"
     package.write_bytes(b"synthetic package")
     script = str(tmp_path / "helper")
@@ -297,29 +300,39 @@ def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, m
     monkeypatch.setattr(studio_module, "download_release", lambda *args, **kwargs: (True, str(package)))
     monkeypatch.setattr(studio_module, "apply_update", lambda *args: (True, script))
     monkeypatch.setattr(studio_module, "subprocess", SimpleNamespace(Popen=launch))
+
+    def handle_events():
+        while not studio.q.empty():
+            studio._handle(studio.q.get_nowait())
+
     previous = i18n.get_lang()
     try:
         i18n.set_lang(language)
         studio._update_busy = True
         studio._update_worker()
+        assert studio._update_busy
+        launch.assert_not_called()
+        handle_events()
         assert not studio._update_busy
-        events = list(studio.q.queue)
-        assert events[-1] == ("status", i18n.t("msg_ready"))
         reason = i18n.STRINGS[language]["msg_apply_launch_fail"]
-        assert events == [("status", i18n.t("msg_downloading") % "v9.9.9"),
-                          ("status", i18n.t("msg_applying")),
-                          ("toast", (i18n.t("msg_apply_fail") % reason, "err")),
-                          ("status", i18n.t("msg_ready"))]
+        studio.toast.show.assert_called_once_with(i18n.t("msg_apply_fail") % reason, "err")
+        assert studio.status.call_args_list == [
+            call(i18n.t("msg_downloading") % "v9.9.9"),
+            call(i18n.t("msg_applying")),
+            call(i18n.t("msg_ready")),
+        ]
         assert utils.read_failure_log(tmp_path / "logs")[0][1:] == ("update", error)
         assert package.read_bytes() == b"synthetic package"
         launch.assert_called_once()
+        studio.root.destroy.assert_not_called()
 
-        studio.q = queue.Queue()
         studio._update_busy = True
         studio._update_worker()
+        assert studio._update_busy
+        handle_events()
         assert not studio._update_busy
-        assert list(studio.q.queue)[-1] == ("quit_app", None)
         assert launch.call_count == 2
+        studio.root.destroy.assert_called_once()
     finally:
         i18n.set_lang(previous)
 

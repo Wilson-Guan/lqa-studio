@@ -8400,6 +8400,90 @@ def test_transcript_start_preserves_pending_edits(
         toast.assert_not_called()
 
 
+@pytest.mark.parametrize("edition", ["pro", "lite"])
+@pytest.mark.parametrize("external_edit", [False, True], ids=["autosave", "conflict"])
+def test_self_update_saves_pending_transcript_before_launch(
+        studio_root, tmp_path, monkeypatch, edition, external_edit):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = _open_settings(studio_root, tmp_path, mode=edition, ui_lang="en")
+    studio.select("text")
+    target = tmp_path / "original.txt"
+    saved_copy = tmp_path / "copy.txt"
+    external = b"external revision\r\n"
+    draft = "edited during download"
+    target.write_bytes(b"original transcript\r\n")
+    studio._handle(("edit_t", str(target)))
+
+    downloading, downloaded = Event(), Event()
+
+    def download(*_args, **_kwargs):
+        downloading.set()
+        assert downloaded.wait(10)
+        return True, str(tmp_path / "_update.zip")
+
+    launched_with = []
+
+    def launch(_command):
+        saved = saved_copy if external_edit else target
+        launched_with.append(saved.read_text(encoding="utf-8") if saved.exists() else None)
+
+    helper = Mock(side_effect=launch)
+    shown = Mock()
+    monkeypatch.setattr(studio.toast, "show", shown)
+    monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "check_update",
+                        lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
+    monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
+    monkeypatch.setattr(studio_module, "download_release", download)
+    monkeypatch.setattr(studio_module, "apply_update", lambda *_: (True, str(tmp_path / "helper")))
+    monkeypatch.setattr(studio_module, "subprocess", SimpleNamespace(Popen=helper))
+
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        studio._update_busy = True
+        attempt = workers.submit(studio._update_worker)
+        try:
+            assert downloading.wait(10)
+            studio.txt_t.delete("1.0", "end")
+            studio.txt_t.insert("1.0", draft)
+            if external_edit:
+                target.write_bytes(external)
+        finally:
+            downloaded.set()
+        attempt.result(timeout=10)
+        helper.assert_not_called()
+        assert studio._update_busy
+        studio._do_update()
+        shown.assert_called_once_with(i18n.t("msg_update_busy"), "warn")
+        studio._pump()
+
+        if external_edit:
+            helper.assert_not_called()
+            assert studio_root.winfo_exists() and not studio._update_busy
+            assert studio.lb_status.cget("text") == i18n.t("msg_ready")
+            shown.assert_called_with(i18n.t("msg_txt_autosave_conflict"), "warn")
+            assert target.read_bytes() == external
+            assert studio.txt_t.get("1.0", "end-1c") == draft and studio.txt_t.edit_modified()
+            monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **_: str(saved_copy))
+            studio._save_as(studio.txt_t)
+            assert not studio.txt_t.edit_modified()
+
+            studio._update_busy = True
+            workers.submit(studio._update_worker).result(timeout=10)
+            studio._pump()
+            assert target.read_bytes() == external
+
+    helper.assert_called_once()
+    assert launched_with == [draft + "\n"]
+    with pytest.raises(tk.TclError):
+        studio_root.winfo_exists()
+
+
 @pytest.mark.parametrize("edition,language,moment", [
     ("pro", "zh", "before-save"),
     ("lite", "en", "before-rebuild"),

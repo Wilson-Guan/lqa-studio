@@ -4634,10 +4634,15 @@ class Studio:
             self.toast.show(t("msg_update_fail_reason") % e, "err")
 
     def _update_worker(self):
+        handed_off = False
         try:
-            self._update_worker_inner()
+            script = self._update_worker_inner()
+            if script is not None:
+                self.q.put(("install_update", script))
+                handed_off = True
         finally:
-            self._update_busy = False
+            if not handed_off:
+                self._update_busy = False
 
     def _update_worker_inner(self):
         repo = self.st.get("update_repo") or None
@@ -4688,17 +4693,29 @@ class Studio:
             self.q.put(("toast", (t("msg_apply_fail") % script, "err")))
             self.q.put(("status", t("msg_ready")))
             return
+        return script
+
+    def _install_update(self, script):
+        launched = False
         try:
-            if sys.platform == "darwin":
-                subprocess.Popen(["bash", script])
-            else:
-                subprocess.Popen(["cmd", "/c", script])
-        except Exception as error:
-            append_failure_log(os.path.join(HERE, "logs"), "update", str(error))
-            self.q.put(("toast", (t("msg_apply_fail") % t("msg_apply_launch_fail"), "err")))
-            self.q.put(("status", t("msg_ready")))
-            return
-        self.q.put(("quit_app", None))
+            self._cancel_txt_autosave()
+            if not self._save_transcript_before_discard():
+                return
+            try:
+                if sys.platform == "darwin":
+                    subprocess.Popen(["bash", script])
+                else:
+                    subprocess.Popen(["cmd", "/c", script])
+            except Exception as error:
+                append_failure_log(os.path.join(HERE, "logs"), "update", str(error))
+                self.toast.show(t("msg_apply_fail") % t("msg_apply_launch_fail"), "err")
+                return
+            launched = True
+            self._handle(("quit_app", None))
+        finally:
+            self._update_busy = False
+            if not launched:
+                self.status(t("msg_ready"))
 
     # ---------- 通用 ----------
     def _set_title_state(self, text):
@@ -4883,6 +4900,8 @@ class Studio:
             self._set_endpoints(val)
         elif kind == "update":
             self._show_update(*val)
+        elif kind == "install_update":
+            self._install_update(val)
         elif kind in ("ocr", "ocr_notice"):
             path, result = val
             if self.is_lite or path != getattr(self, "_gal_cur", None):
