@@ -66,3 +66,42 @@ def test_installer_version_tracks_app_ver(tmp_path):
                     encoding="utf-8").read()
     assert "/DAppVer=" in workflow, "CI 构建安装包时要传入 APP_VER"
     assert "APP_VER" in workflow
+
+
+def test_installer_command_passes_app_ver(monkeypatch):
+    """本地打安装包也要把 APP_VER 传进去，否则「应用和功能」显示 0.0.0。"""
+    monkeypatch.setattr(build, "app_version", lambda: "9.9.9")
+    main_cmd = build.installer_command()
+    assert "/DAppVer=9.9.9" in main_cmd and main_cmd[-1] == "installer.iss"
+    lite_cmd = build.installer_command(lite=True)
+    assert "/DAppVer=9.9.9" in lite_cmd and lite_cmd[-1] == "installer_lite.iss"
+
+
+def test_installers_step_runs_after_build(monkeypatch):
+    """--installers 时先打包、成功后再打安装包；PyInstaller 失败就不碰安装包。"""
+    calls = []
+    monkeypatch.setattr(build.subprocess, "run",
+                        lambda cmd, **kw: (calls.append(cmd), _R(0))[1])
+    monkeypatch.setattr(build.shutil, "rmtree", lambda d, **k: None)
+    monkeypatch.setattr(build.os.path, "exists", lambda p: False)
+    made = []
+    monkeypatch.setattr(build, "build_installer",
+                        lambda lite=False: (made.append(lite), 0)[1])
+
+    assert build.main(skip_tests=True, installers=True) == 0
+    assert "PyInstaller" in calls[0]
+    assert made == [False], "打包成功后要接着打安装包"
+
+    calls.clear()
+    made.clear()
+    monkeypatch.setattr(build.subprocess, "run", lambda cmd, **kw: (calls.append(cmd), _R(1))[1])
+    assert build.main(skip_tests=True, installers=True) == 1
+    assert made == [], "PyInstaller 失败就不该继续打安装包"
+
+
+def test_missing_iscc_explains_and_fails(monkeypatch):
+    """没装 Inno Setup 时给一句人话 + 可复制的命令，并返回非零。"""
+    monkeypatch.setattr(build, "installer_command",
+                        lambda lite=False: ["ISCC.exe", "/DAppVer=1.2.3", "installer.iss"])
+    monkeypatch.setattr(build.os.path, "exists", lambda p: False)
+    assert build.build_installer() == 2

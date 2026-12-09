@@ -2,13 +2,47 @@
 # -*- coding: utf-8 -*-
 """一键打包 LQA Studio 为 Windows exe（可重复构建）。
 
-用法: python build.py
+用法: python build.py [--lite] [--skip-tests] [--installers]
 产物: dist/LQA Studio/LQA Studio.exe（约 280MB）
+      --installers 时再用 Inno Setup 打 installer/…-Setup.exe（版本号取自 APP_VER）
 """
 import os
 import shutil
 import subprocess
 import sys
+
+
+ISCC_PATHS = (r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              r"C:\Program Files\Inno Setup 6\ISCC.exe")
+
+
+def app_version(path=None):
+    """从 utils.py 读出 APP_VER（不 import 模块：打包机上没必要为一行版本号拉起依赖）。"""
+    import re
+    target = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "utils.py")
+    try:
+        with open(target, encoding="utf-8") as fh:
+            m = re.search(r'^APP_VER = "([\d.]+)"', fh.read(), re.M)
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+def installer_command(lite=False, iscc=None):
+    """拼出 ISCC 命令：版本号必须显式传进去，否则安装包会显示 0.0.0。"""
+    script = "installer_lite.iss" if lite else "installer.iss"
+    exe = iscc or next((p for p in ISCC_PATHS if os.path.exists(p)), "ISCC.exe")
+    return [exe, "/DAppVer=%s" % (app_version() or "0.0.0"), script]
+
+
+def build_installer(lite=False):
+    """用 Inno Setup 打安装包。返回退出码（找不到 ISCC 时返回 2 并说清楚）。"""
+    cmd = installer_command(lite)
+    if not os.path.exists(cmd[0]) and cmd[0] == "ISCC.exe":
+        print("找不到 Inno Setup（ISCC.exe）：请装 Inno Setup 6，或手动执行：")
+        print("  " + " ".join('"%s"' % c if " " in c else c for c in cmd))
+        return 2
+    return subprocess.run(cmd).returncode
 
 
 def run_tests():
@@ -17,7 +51,7 @@ def run_tests():
     return subprocess.run([sys.executable, "-m", "pytest", "-q"]).returncode
 
 
-def main(skip_tests=False, lite=False):
+def main(skip_tests=False, lite=False, installers=False):
     if not skip_tests:
         if run_tests() != 0:
             print("测试未通过，已中止打包（确认无误可加 --skip-tests）")
@@ -56,8 +90,16 @@ def main(skip_tests=False, lite=False):
         exe = os.path.join("dist", name, name + ".exe")
         if os.path.exists(exe):
             print("Build OK: %s" % os.path.abspath(exe))
+    if r.returncode == 0 and installers:
+        rc = build_installer(lite=lite)
+        if rc != 0:
+            print("安装包构建失败（%s）" % rc)
+            return rc
+        print("Installer OK: installer/%s" % ("LQA-Studio-Lite-Setup.exe" if lite
+                                              else "LQA-Studio-Setup.exe"))
     return r.returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main("--skip-tests" in sys.argv[1:], "--lite" in sys.argv[1:]))
+    sys.exit(main("--skip-tests" in sys.argv[1:], "--lite" in sys.argv[1:],
+                  "--installers" in sys.argv[1:]))

@@ -132,6 +132,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 本地打包也能出「版本号正确」的安装包，v1.8.427）
+
+- 上一轮让两份 `.iss` 用 `{#AppVer}`，但只有 CI 会传 `/DAppVer=`：本机直接 `iscc` 或本地装箱会显示 `0.0.0`；`build.py` 又完全不管安装包，本地发版只能手敲命令、靠记性带版本号。
+- `build.py` 新增 `app_version()`（正则取 `APP_VER`，不 import 模块）、`installer_command()`（`ISCC /DAppVer=<ver> installer*.iss`）、`build_installer()`（缺 ISCC 时打印可复制命令并返回 2），并加 `--installers`：PyInstaller 成功后才打安装包。三条用例守住命令带版本号、顺序与缺工具时的行为。
+- `compileall` 通过；`test_build` 7 项、隔离 Windows 全量 **1,074 项**通过（18m19s）。v1.8.426 的 CI 日志已确认 `installer version: 1.8.426` 与两次 Successful compile。证据 `tmp/verification/local-installers-fcb0cb4/README.md`。
+- 本轮失误与处置同见该证据：误跑 `build.py --skip-tests --installers --help` 触发真实打包，删掉本地 `dist/LQA Studio` 后因 torch 路径超长失败；已从 v1.8.426 官方 zip 恢复两版 `dist/` 并各跑 `--version` 确认为 1.8.426。
+
 ## 最近一次升级（2026-12-10 · 安装包版本号跟 APP_VER 走，v1.8.426）
 
 - `installer.iss` 写死 `AppVersion=1.8.23`、`installer_lite.iss` 写死 `1.8.27`，而应用已是 1.8.425：「应用和功能」里显示的安装版本停在几个月前，用户报版本时对不上，且没有门禁守着这两个数字。
