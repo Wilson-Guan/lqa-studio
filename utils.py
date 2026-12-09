@@ -114,6 +114,10 @@ def default_settings():
 
 
 LAST_REPAIRS = []          # 上次读取时被纠正的字段名，界面据此提示一次
+LAST_LOAD_ERROR = ""       # 上次读取设置失败的原因（文件坏了/类型不对），界面提示一次
+LAST_LOAD_RESTORED = ""    # 设置读不出来时，从哪份 settings.json.bak-* 恢复的
+LAST_LOAD_KEPT = ""        # 读不出来的那份原文件另存到哪（settings.json.bad-*）
+SETTINGS_BACKUP_KEEP = 3   # 只留最近几份备份；坏文件也留，但备份本身别把盘塞满
 
 _TRUE = {"1", "true", "yes", "on", "y"}
 _FALSE = {"0", "false", "no", "off", "n"}
@@ -221,22 +225,118 @@ def sanitize_settings(raw):
     return clean, fixed
 
 
+def _settings_copies(suffix):
+    """同目录下 `settings.json.<suffix>-*` 的副本，按名字（即时间戳）从旧到新。"""
+    folder = os.path.dirname(os.path.abspath(SETTINGS_PATH))
+    prefix = os.path.basename(SETTINGS_PATH) + "." + suffix + "-"
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    return [os.path.join(folder, name) for name in sorted(n for n in names if n.startswith(prefix))]
+
+
+def _prune_settings_copies(suffix, keep=None):
+    keep = SETTINGS_BACKUP_KEEP if keep is None else keep
+    copies = _settings_copies(suffix)
+    doomed = copies[:-keep] if keep > 0 else copies
+    for path in doomed:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def _write_settings_copy(suffix, data):
+    """把一份设置内容另存成 `settings.json.<suffix>-时间戳`，返回路径（失败给空串）。"""
+    if not data:
+        return ""
+    # 内容与最新一份一样就不再存：关窗存设置时内容常没变，备份不该一真堆
+    existing = _settings_copies(suffix)
+    if existing:
+        try:
+            with io.open(existing[-1], "rb") as fh:
+                if fh.read() == data:
+                    return existing[-1]
+        except Exception:
+            pass
+    base = "%s.%s-%s" % (SETTINGS_PATH, suffix, time.strftime("%Y%m%d_%H%M%S"))
+    path, n = base, 1
+    while os.path.exists(path):      # 同一秒里存两次别互相覆盖
+        n += 1
+        path = "%s-%d" % (base, n)
+    try:
+        with io.open(path, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except Exception:
+                pass
+    except Exception:
+        return ""
+    _prune_settings_copies(suffix)
+    return path
+
+
 def load_settings(*, persist_repairs=True):
+    """读设置。文件坏了不许静默当默认值用——原文件要留、要提示、能恢复。
+
+    以前 json.load 失败就 `raw = {}`：界面上一切正常，实际全是默认值；下一次
+    保存（关窗就会存）直接把坏文件覆盖掉，输出目录、语言包位置、凭证全没了。
+    现在读不出来时：① 原文件另存一份 `settings.json.bad-*`；② 试最近一份
+    `settings.json.bak-*` 恢复；③ 把原因记进 LAST_LOAD_ERROR 供界面提示一次。
+    恢复成功才回写；一份备份都没有就保持默认值、不写盘，坏文件原样留着。
+    """
+    global LAST_LOAD_ERROR, LAST_LOAD_RESTORED, LAST_LOAD_KEPT
     defaults = default_settings()
+    LAST_LOAD_ERROR = LAST_LOAD_RESTORED = LAST_LOAD_KEPT = ""
     raw = {}
+    bad = ""
     try:
         with io.open(SETTINGS_PATH, encoding="utf-8") as fh:
-            raw = json.load(fh)
-    except Exception:
-        raw = {}
+            text = fh.read()
+    except FileNotFoundError:
+        text = None
+    except OSError as exc:
+        text, bad = None, "%s: %s" % (type(exc).__name__, exc)
+    if text is not None and not bad:
+        try:
+            raw = json.loads(text)
+        except ValueError as exc:
+            bad = "%s: %s" % (type(exc).__name__, exc)
+        else:
+            if not isinstance(raw, dict):
+                bad = "%s 里不是一份设置对象（%s）" % (os.path.basename(SETTINGS_PATH),
+                                                 type(raw).__name__)
+                raw = {}
+    if bad:
+        LAST_LOAD_ERROR = bad
+        try:
+            with io.open(SETTINGS_PATH, "rb") as fh:
+                LAST_LOAD_KEPT = _write_settings_copy("bad", fh.read())
+        except Exception:
+            LAST_LOAD_KEPT = ""
+        for path in reversed(_settings_copies("bak")):
+            try:
+                with io.open(path, encoding="utf-8") as fh:
+                    candidate = json.load(fh)
+            except Exception:
+                continue
+            if isinstance(candidate, dict):
+                raw = candidate
+                LAST_LOAD_RESTORED = path
+                break
     s = dict(defaults)
     if isinstance(raw, dict):
         clean, fixed = sanitize_settings(raw)
         s.update(clean)
         del LAST_REPAIRS[:]
         LAST_REPAIRS.extend(fixed)
-        if fixed and persist_repairs:
-            save_settings(s)      # 自愈：坏字段已经改回合法值，别每次启动都纠一遍
+        # 自愈：坏字段已经改回合法值，别每次启动都纠一遍；
+        # 从备份恢复出来的也要落盘，否则下次启动又要先坏一遍
+        if persist_repairs and (fixed or LAST_LOAD_RESTORED):
+            save_settings(s)
     return s
 
 
@@ -244,28 +344,51 @@ def save_settings(s):
     """写设置文件。返回是否写成——写失败（磁盘满、文件被占用）不能假装成功。
 
     在同目录独占一个临时文件，写完再原子替换。重叠的保存不会共享临时文件，
-    最后成功替换的那份完整设置生效。
+    最后成功替换的那份完整设置生效。替换成功后才把被替换掉的旧内容留一份
+    `settings.json.bak-时间戳`：写失败不该多出文件，而设置读坏时正是靠它恢复。
     """
+    try:
+        body = json.dumps(s, ensure_ascii=False, indent=2)
+    except Exception:
+        return False
+    data = body.encode("utf-8")
+    try:
+        with io.open(SETTINGS_PATH, "rb") as fh:
+            previous = fh.read()
+    except Exception:
+        previous = b""
     tmp = None
     try:
+        # 二进制写：文本模式在 Windows 会把 \n 换成 \r\n，下面「旧内容 == 新内容」
+        # 就永远不相等，每存一次都白留一份备份
         with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=os.path.dirname(os.path.abspath(SETTINGS_PATH)),
+                mode="wb", dir=os.path.dirname(os.path.abspath(SETTINGS_PATH)),
                 prefix=".lqa-settings-", suffix=".tmp", delete=False) as fh:
             tmp = fh.name
-            json.dump(s, fh, ensure_ascii=False, indent=2)
+            fh.write(data)
             fh.flush()
             try:
                 os.fsync(fh.fileno())
             except Exception:
                 pass
         os.replace(tmp, SETTINGS_PATH)
-        return True
     except Exception:
         if tmp is not None:
             try:
                 os.remove(tmp)
             except OSError:
                 pass
+        return False
+    if previous and previous != data and _is_settings_object(previous):
+        _write_settings_copy("bak", previous)
+    return True
+
+
+def _is_settings_object(raw):
+    """这份字节能不能当成一份可用的旧设置？（坏文件不配当「好副本」）"""
+    try:
+        return isinstance(json.loads(raw.decode("utf-8")), dict)
+    except Exception:
         return False
 
 

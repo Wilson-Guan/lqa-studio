@@ -495,6 +495,9 @@ class Studio:
                 # Lite 包裁剪了 terminology（判读核心），自动强制极速版
                 self.is_lite = True
         self._settings_repaired = list(getattr(utils_mod, "LAST_REPAIRS", []))
+        self._settings_load_error = str(getattr(utils_mod, "LAST_LOAD_ERROR", ""))
+        self._settings_restored = str(getattr(utils_mod, "LAST_LOAD_RESTORED", ""))
+        self._settings_kept = str(getattr(utils_mod, "LAST_LOAD_KEPT", ""))
         set_lang(self.st.get("ui_lang", "zh"))
         T.apply(self.st.get("theme", "dark"))
         self.q = queue.Queue()
@@ -586,7 +589,9 @@ class Studio:
             pass
         # 画廊缩略图要解码整张 2K 截图（8 张约 1.8s）：不在启动时无条件加载，
         # 由 select("shot") 按需触发（见 _schedule_gallery），开在别的页不用白等
-        if self._settings_repaired:
+        if self._settings_load_error:
+            self.root.after(500, self._warn_unreadable_settings)
+        elif self._settings_repaired:
             self.root.after(600, self._warn_repaired_settings)
         if getattr(self, "_out_root_error", ""):
             self.root.after(900, self._warn_out_root)
@@ -4465,6 +4470,25 @@ class Studio:
         msg = t("msg_out_root_fallback") % (err[:60], shorten(self.st.get("out_root", ""), 40))
         self.toast.show(msg, "warn")
         self.status(msg)
+
+    def _warn_unreadable_settings(self):
+        """设置文件读不出来时明说一句：用的是默认值还是备份，原文件留哪了。"""
+        why = getattr(self, "_settings_load_error", "")
+        if not why:
+            return
+        try:
+            if not self.root.winfo_exists():
+                return
+        except Exception:
+            return
+        kept = os.path.basename(self._settings_kept) if self._settings_kept else "-"
+        self.toast.show(t("msg_settings_unreadable") % (shorten(why, 48), shorten(kept, 44)), "err")
+        if self._settings_restored:
+            self.status(t("msg_settings_restored")
+                        % shorten(os.path.basename(self._settings_restored), 44))
+        else:
+            self.status(t("msg_settings_defaults"))
+        self._settings_load_error = ""
 
     def _warn_repaired_settings(self):
         keys = getattr(self, "_settings_repaired", [])

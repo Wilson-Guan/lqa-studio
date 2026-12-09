@@ -11142,3 +11142,36 @@ def test_pick_langdb_validates_before_saving(studio_app, monkeypatch, tmp_path):
     assert studio.st["langpack_db"] == str(good), "选错了不能把原来的库换掉"
     assert shown[-1][1] == "err" and "lp" in shown[-1][0]
     root.update()
+
+
+def test_corrupt_settings_file_is_reported_and_preserved(studio_root, monkeypatch, tmp_path):
+    """设置文件坏了：界面要说清楚，原文件要留，关窗存设置不能把唯一的线索抹掉。"""
+    import lqa_studio as L
+
+    path = tmp_path / "settings.json"
+    original = b'{"theme": "light", "out_root": "D:/keep-me", '
+    path.write_bytes(original)
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    monkeypatch.setattr(L, "SETTINGS_PATH", str(path))
+
+    app = L.Studio(studio_root)
+    studio_root.update()
+    assert app._settings_load_error, "读到坏设置却没记下原因，用户会以为一切正常"
+
+    shown = []
+    monkeypatch.setattr(app.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    app._warn_unreadable_settings()
+    assert shown and shown[-1][1] == "err"
+    assert "settings.json.bad-" in shown[-1][0], shown[-1][0]
+    assert app.lb_status.cget("text") == L.t("msg_settings_defaults")
+
+    kept = [p for p in tmp_path.iterdir() if p.name.startswith("settings.json.bad-")]
+    assert len(kept) == 1 and kept[0].read_bytes() == original
+
+    # 用户随后改设置/关窗：settings.json 会被正常内容覆盖，但原文件必须还在
+    app.save_st()
+    assert path.read_bytes() != original
+    assert kept[0].read_bytes() == original, "坏文件内容被写没了，等于彻底无迹可寻"
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-")] == [], \
+        "坏文件不该被当成可恢复的「好副本」"
+    studio_root.update()

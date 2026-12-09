@@ -95,6 +95,10 @@ def isolate_state_files(tmp_path, monkeypatch):
     utils = importlib.import_module("utils")
     monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path / "settings.json"))
     monkeypatch.setattr(utils, "SECRETS_PATH", str(tmp_path / "secrets.json"))
+    # 设置读取的全局状态：上一个用例的「文件读不出来」不能漏给下一个
+    monkeypatch.setattr(utils, "LAST_LOAD_ERROR", "")
+    monkeypatch.setattr(utils, "LAST_LOAD_RESTORED", "")
+    monkeypatch.setattr(utils, "LAST_LOAD_KEPT", "")
 
     index = importlib.import_module("index")
     monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "history.db"))

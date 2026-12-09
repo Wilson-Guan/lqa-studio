@@ -236,6 +236,125 @@ def test_load_settings_self_heals_file(tmp_path, monkeypatch):
     assert "fps" in utils.LAST_REPAIRS
 
 
+def test_load_settings_keeps_unreadable_file_and_reports(tmp_path, monkeypatch):
+    """设置文件坏了：不许静默当默认值，原文件要留、原因要报。
+
+    以前 json.load 失败直接 `raw = {}`：界面看着正常、实际全是默认值；
+    关窗时 save_st() 一存，坏文件就被默认值覆盖，输出目录/语言包全找不回来。
+    """
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    original = b'{"theme": "light", "out_root": "D:/keep", '
+    path.write_bytes(original)
+
+    st = utils.load_settings()
+
+    assert st["theme"] == utils.default_settings()["theme"]
+    assert utils.LAST_LOAD_ERROR.startswith("JSONDecodeError"), utils.LAST_LOAD_ERROR
+    kept = [p for p in tmp_path.iterdir() if p.name.startswith("settings.json.bad-")]
+    assert len(kept) == 1, [p.name for p in tmp_path.iterdir()]
+    assert kept[0].read_bytes() == original, "坏文件必须一字不差地留下"
+    assert utils.LAST_LOAD_KEPT == str(kept[0])
+    # 一份备份都没有：不回写默认值，坏文件原样等人工处理
+    assert path.read_bytes() == original
+    assert utils.LAST_LOAD_RESTORED == ""
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", '"text"', "42"],
+                         ids=["array", "null", "string", "number"])
+def test_load_settings_reports_non_object_file(tmp_path, monkeypatch, payload):
+    """合法 JSON 但不是设置对象（被别的工具写成了列表/标量）也算读不出来。"""
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    path.write_text(payload, encoding="utf-8")
+
+    st = utils.load_settings()
+
+    assert st["theme"] == utils.default_settings()["theme"]
+    assert utils.LAST_LOAD_ERROR, "没报错就等于又把配置静默弄丢了"
+    assert utils.LAST_LOAD_KEPT
+    assert path.read_text(encoding="utf-8") == payload
+
+
+def test_load_settings_restores_from_latest_good_backup(tmp_path, monkeypatch):
+    """读不出来时用最近一份能读的备份恢复，坏备份跳过；恢复后回写。"""
+    import json
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    path.write_bytes(b'{"theme": "light", "ui_')
+    good = tmp_path / "settings.json.bak-20260101_010101"
+    good.write_text(json.dumps({"theme": "light", "ui_lang": "ja", "out_root": "D:/keep"}),
+                    encoding="utf-8")
+    newer_broken = tmp_path / "settings.json.bak-20260202_020202"
+    newer_broken.write_text("{also broken", encoding="utf-8")
+
+    st = utils.load_settings()
+
+    assert (st["theme"], st["ui_lang"], st["out_root"]) == ("light", "ja", "D:/keep")
+    assert utils.LAST_LOAD_RESTORED == str(good)
+    assert utils.LAST_LOAD_ERROR
+    # 恢复出来的设置要落盘，否则每次启动都要先坏一遍
+    assert json.loads(path.read_text(encoding="utf-8"))["out_root"] == "D:/keep"
+    # 坏备份不该被当成「好副本」再堆一份
+    names = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-"))
+    assert names == [good.name, newer_broken.name], names
+
+
+def test_missing_settings_file_is_a_normal_first_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path / "settings.json"))
+    st = utils.load_settings()
+    assert st["theme"] == utils.default_settings()["theme"]
+    assert (utils.LAST_LOAD_ERROR, utils.LAST_LOAD_RESTORED, utils.LAST_LOAD_KEPT) == ("", "", "")
+    assert list(tmp_path.iterdir()) == [], "首次启动不该凭空生出备份文件"
+
+
+def test_save_settings_keeps_previous_content_as_backup(tmp_path, monkeypatch):
+    """替换成功才留旧内容：内容没变不重复存，写失败更不许多出文件。"""
+    import json
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    path.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
+
+    assert utils.save_settings({"theme": "dark"}) is True
+    backups = sorted(p for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-"))
+    assert len(backups) == 1
+    assert json.loads(backups[0].read_text(encoding="utf-8")) == {"theme": "light"}
+
+    assert utils.save_settings({"theme": "dark"}) is True
+    assert len([p for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-")]) == 1
+    assert json.loads(path.read_text(encoding="utf-8")) == {"theme": "dark"}
+
+    monkeypatch.setattr(utils.os, "replace",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("locked")))
+    assert utils.save_settings({"theme": "light"}) is False
+    assert len([p for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-")]) == 1
+
+
+def test_save_settings_never_backs_up_unreadable_file(tmp_path, monkeypatch):
+    """坏文件不能当「好副本」存：否则恢复时会拿到一份更旧的坏配置。"""
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    path.write_bytes(b"{broken")
+    assert utils.save_settings({"theme": "light"}) is True
+    assert [p for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-")] == []
+
+
+def test_settings_backups_are_pruned(tmp_path, monkeypatch):
+    import json
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
+    for idx, stamp in enumerate(("20260101_000000", "20260102_000000", "20260103_000000")):
+        (tmp_path / ("settings.json.bak-" + stamp)).write_text(json.dumps({"n": idx}),
+                                                              encoding="utf-8")
+    path.write_text(json.dumps({"n": 99}), encoding="utf-8")
+
+    assert utils.save_settings({"n": 100}) is True
+
+    names = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("settings.json.bak-"))
+    assert len(names) == 3, names
+    assert "settings.json.bak-20260101_000000" not in names, "该删最旧的一份"
+
+
 def test_overlay_clicks_no_clicks_returns_input():
     assert utils.overlay_clicks("v.mp4", [], "out.mp4") == "v.mp4"
 
@@ -866,7 +985,14 @@ def test_overlapping_settings_saves_have_independent_staging(tmp_path, monkeypat
     assert len(set(staged_paths)) == 2
     assert json.loads(path.read_text(encoding="utf-8")) == first
     assert unrelated.read_bytes() == b"not owned by either save"
-    assert set(tmp_path.iterdir()) == {path, unrelated}
+    # 旧内容会被留成 settings.json.bak-*（供读坏时恢复）；除了它不允许有别的残留
+    leftovers = {item for item in tmp_path.iterdir()
+                 if ".tmp" in item.name or not item.name.startswith("settings.json.bak-")}
+    assert leftovers == {path, unrelated}
+    backups = sorted(item.name for item in tmp_path.iterdir()
+                     if item.name.startswith("settings.json.bak-"))
+    assert len(backups) == 1, backups      # 两个并发保存存的是同一份旧内容，只留一份
+    assert json.loads((tmp_path / backups[0]).read_text(encoding="utf-8")) == previous
 
 
 def test_parse_resolution_rules():
