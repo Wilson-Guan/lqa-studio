@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """产物历史索引：SQLite 记录截图/录音/录屏元数据，支持搜索回溯。"""
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -415,20 +416,31 @@ class PruneApplyError(RuntimeError):
     """无法完成历史索引清理。"""
 
 
+def _managed_history_backups():
+    folder, name = os.path.split(os.path.abspath(DB_PATH))
+    prefix = name + ".bak-"
+    suffix = re.compile(r"[0-9]{8}_[0-9]{6}(?:_[0-9]{6}-[a-z0-9_]+)?")
+    with os.scandir(folder) as entries:
+        backups = sorted(
+            entry.name for entry in entries
+            if entry.name.startswith(prefix) and suffix.fullmatch(entry.name[len(prefix):])
+            and entry.is_file(follow_symlinks=False)
+        )
+    return folder, backups
+
+
 def trim_backups(keep=BACKUP_KEEP):
-    """只留最近 keep 份 `history.db.bak-*`，删掉更早的。返回删掉的文件名列表。
+    """只轮转应用命名的历史库备份，保留最近 keep 份。返回删掉的文件名列表。
 
     每次清理都整库备份一份，备份文件名带时间戳、按字典序即时间序，所以
     排序后从尾部留 keep 份即可。
     """
     try:
-        d = os.path.dirname(os.path.abspath(DB_PATH)) or "."
-        prefix = os.path.basename(DB_PATH) + ".bak-"
-        baks = sorted(f for f in os.listdir(d) if f.startswith(prefix))
-        doomed = baks[:-keep] if keep > 0 else baks
-        for f in doomed:
+        folder, backups = _managed_history_backups()
+        doomed = backups[:-keep] if keep > 0 else backups
+        for filename in doomed:
             try:
-                os.remove(os.path.join(d, f))
+                os.remove(os.path.join(folder, filename))
             except Exception:
                 pass
         return doomed
@@ -437,18 +449,16 @@ def trim_backups(keep=BACKUP_KEEP):
 
 
 def last_backup():
-    """最近一份 `history.db.bak-*`：返回 (路径, 时间戳)；没有则 ("", 0)。
+    """最近一份应用命名的历史库备份：返回 (路径, 时间戳)；没有则 ("", 0)。
 
     诊断包里带上它，「记录怎么变少了」就能一眼分出是用户自己清理过、
     还是索引出了问题。
     """
     try:
-        d = os.path.dirname(os.path.abspath(DB_PATH)) or "."
-        prefix = os.path.basename(DB_PATH) + ".bak-"
-        baks = sorted(f for f in os.listdir(d) if f.startswith(prefix))
-        if not baks:
+        folder, backups = _managed_history_backups()
+        if not backups:
             return "", 0.0
-        full = os.path.join(d, baks[-1])
+        full = os.path.join(folder, backups[-1])
         return full, os.path.getmtime(full)
     except Exception:
         return "", 0.0

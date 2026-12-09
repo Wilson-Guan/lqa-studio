@@ -774,6 +774,7 @@ def test_prune_backs_up_before_deleting(db, tmp_path):
 
     assert index.prune(30) == 1
     baks = glob.glob(index.DB_PATH + ".bak-*")
+    assert index.last_backup()[0] in baks
     assert len(baks) == 1, "真删前要留一份备份"
     assert index.LAST_PRUNE_BACKUP == baks[0]
     # 备份里仍是删之前的完整数据（2 条）
@@ -958,6 +959,36 @@ def test_last_backup_reports_newest(tmp_path, monkeypatch):
     path, ts = index.last_backup()
     assert path.endswith("history.db.bak-20260102_010101")
     assert ts > 0
+
+
+def test_backup_rotation_ignores_unmanaged_files_and_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "history.db"))
+    old = tmp_path / "history.db.bak-20261208_110000"
+    recent = tmp_path / "history.db.bak-20261209_110000_142857-ab12cd34"
+    manual = tmp_path / "history.db.bak-0-manual"
+    directory = tmp_path / "history.db.bak-20261209_120000"
+    old.write_bytes(b"legacy backup")
+    recent.write_bytes(b"recent backup")
+    manual.write_bytes(b"manual backup")
+    directory.mkdir()
+
+    assert index.trim_backups(keep=1) == [old.name]
+    assert not old.exists()
+    assert recent.read_bytes() == b"recent backup"
+    assert manual.read_bytes() == b"manual backup"
+    assert directory.is_dir()
+
+
+def test_last_backup_ignores_unmanaged_files_and_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(index, "DB_PATH", str(tmp_path / "history.db"))
+    manual = tmp_path / "history.db.bak-manual"
+    manual.write_bytes(b"manual backup")
+    (tmp_path / "history.db.bak-20261209_120000").mkdir()
+    assert index.last_backup() == ("", 0.0)
+
+    backup = tmp_path / "history.db.bak-20261209_110000_142857-ab12cd34"
+    backup.write_bytes(b"automatic backup")
+    assert index.last_backup() == (str(backup), backup.stat().st_mtime)
 
 
 def test_prune_can_limit_to_one_kind(db, tmp_path):
