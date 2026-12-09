@@ -53,18 +53,36 @@ def test_search_kind_filter_and_limit(db, tmp_path):
     assert index.count_matches("", kind="video") == 1
 
 
-def test_search_date_range(db, tmp_path):
-    import time
-    now = time.time()
-    _mk(tmp_path, "old.png", age=3 * 86400)
-    _mk(tmp_path, "new.png")
-    got = index.search("", date_from=now - 86400)
-    assert [r[2] for r in got] == ["new.png"]
-    got = index.search("", date_to=now - 2 * 86400)
-    assert [r[2] for r in got] == ["old.png"]
-    # 结束日按整天算：当天中午的记录不能被漏掉
-    got = index.search("", date_to=now + 1)
-    assert len(got) == 2
+def test_search_date_range(db):
+    import sqlite3
+    from contextlib import closing
+    from datetime import datetime
+
+    from utils import parse_date_range
+
+    records = (
+        ("old.png", datetime(2026, 1, 12, 12)),
+        ("start.png", datetime(2026, 1, 15)),
+        ("new.png", datetime(2026, 1, 15, 12)),
+        ("next.png", datetime(2026, 1, 16)),
+    )
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.executemany(
+            "INSERT INTO items (kind, path, name, created) VALUES ('shot', ?, ?, ?)",
+            [(name, name, created.timestamp()) for name, created in records],
+        )
+
+    lower, upper, error = parse_date_range("2026-01-15", "2026-01-15")
+    assert not error
+    assert [row[2] for row in index.search("", date_from=lower)] == [
+        "next.png", "new.png", "start.png",
+    ]
+    assert [row[2] for row in index.search("", date_to=upper)] == [
+        "new.png", "start.png", "old.png",
+    ]
+    assert [row[2] for row in index.search("", date_from=lower, date_to=upper)] == [
+        "new.png", "start.png",
+    ]
 
 
 def test_search_order_by_size(db, tmp_path):
