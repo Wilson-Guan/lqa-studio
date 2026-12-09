@@ -9235,29 +9235,29 @@ def test_lite_pages_fit_min_window(monkeypatch, make_tk_root):
             set_lang(lang)
             app.st["ui_lang"] = lang
             app._rebuild_ui()
-            root.geometry("1000x700")
-            for page in ("shot", "audio", "screen", "text", "history", "settings", "about"):
-                app.select(page)
-                root.update_idletasks()
-                root.update()
-                client_h["h"] = max(client_h["h"], root.winfo_height())
-                client_h["where"] = "%s/%s" % (lang, page)
-                offenders.extend(_layout_offenders(
-                    app.pages[page], "%s/%s" % (lang, page)))
-                walk(app.pages[page])
+            # 1000×700 是设计最小窗口；1000×560 代表 768 高笔记本被任务栏吃掉后
+            # 再压一档的情形（录屏页曾经在这里把「窗口」那行压到 10px）。
+            for height in (700, 560):
+                root.geometry("1000x%d" % height)
+                for page in ("shot", "audio", "screen", "text", "history",
+                             "settings", "about"):
+                    app.select(page)
+                    root.update_idletasks()
+                    root.update()
+                    client_h["h"] = max(client_h["h"], root.winfo_height())
+                    client_h["where"] = "%s/%s@%d" % (lang, page, height)
+                    offenders.extend(_layout_offenders(
+                        app.pages[page], "%s/%s@%d" % (lang, page, height)))
+                    walk(app.pages[page])
     finally:
         set_lang("zh")
         root.destroy()
     assert not offenders, "Lite 版有控件被挤出容器：%r" % offenders[:6]
-    # 屏幕比 1000×700 小时，窗口会被系统夹矮（CI 只有 1024×768，任务栏再吃掉几十像素），
-    # 这时页面本来就装不下，压扁属于「短屏已知退化」（记在 UPGRADE_PLAN 待做，
-    # 归视觉线处理），不该让发布卡在这里；但控件被挤出容器仍然算错。
-    short = client_h["h"] < 698 or client_h["screen"] < 780
-    if short:
-        print("[lite-fit] 屏幕 %dpx、实际窗口 %dpx，装不下 1000×700，跳过压扁断言；"
-              "本机压扁项 %r" % (client_h["screen"], client_h["h"], squashed[:4]))
-    else:
-        assert not squashed, "Lite 版有控件被压扁（实际/请求高度）：%r" % squashed[:6]
+    # 短屏曾经整页压扁（「窗口」标签 10px），后来靠把页面放进滚动区解决；
+    # 现在两个高度都必须零压扁——不再按屏幕大小跳过，回归要能在这里红。
+    if squashed:
+        print("[lite-fit] 屏幕 %dpx、实际窗口 %dpx" % (client_h["screen"], client_h["h"]))
+    assert not squashed, "Lite 版有控件被压扁（实际/请求高度）：%r" % squashed[:6]
 
 
 def test_screen_page_scrolls_instead_of_squashing_labels(monkeypatch, make_tk_root):
