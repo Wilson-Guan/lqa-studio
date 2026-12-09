@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.408"
+APP_VER = "1.8.409"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -308,11 +308,14 @@ def decode_16k(path, cancel=None):
             pass
 
 
-def _ver_tuple(v):
+def _ver_tuple(version):
+    if not isinstance(version, str) or not re.fullmatch(
+            r"[vV]?[0-9]+(?:\.[0-9]+)*", version):
+        return None
     try:
-        return tuple(int(x) for x in str(v).lstrip("vV").split("."))
-    except Exception:
-        return (0,)
+        return tuple(int(part) for part in version.lstrip("vV").split("."))
+    except ValueError:
+        return None
 
 
 DEFAULT_UPDATE_REPO = "Wilson-Guan/lqa-studio"
@@ -346,9 +349,14 @@ def check_update(current_ver, repo=None):
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as r:
             data = _json.loads(r.read().decode("utf-8"))
-        latest = data.get("tag_name", "")
+        latest = data.get("tag_name") if isinstance(data, dict) else None
+        latest_version = _ver_tuple(latest)
+        current_version = _ver_tuple(current_ver)
+        if latest_version is None or current_version is None:
+            out["error"] = "invalid_release_version"
+            return out
         out.update(ok=True, latest=latest, url=data.get("html_url", ""),
-                   newer=bool(latest and _ver_tuple(latest) > _ver_tuple(current_ver)))
+                   newer=latest_version > current_version)
     except Exception as e:
         out["error"] = str(e) or e.__class__.__name__
     return out

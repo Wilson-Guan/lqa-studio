@@ -19,6 +19,85 @@ def _make_zip(path, name):
     return path
 
 
+@pytest.fixture
+def stub_release_metadata(monkeypatch):
+    import io
+    import json
+    import urllib.request
+
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=""))
+
+    def serve(payload):
+        def fetch(request, timeout):
+            assert request.full_url == (
+                "https://api.github.com/repos/tester/synthetic-releases/releases/latest")
+            return io.BytesIO(json.dumps(payload).encode("utf-8"))
+
+        monkeypatch.setattr(urllib.request, "urlopen", fetch)
+
+    return serve
+
+
+@pytest.mark.parametrize("payload", [
+    {}, {"tag_name": None}, {"tag_name": ""}, {"tag_name": "stable"},
+    {"tag_name": 123}, {"tag_name": "v1.8.x"}, [],
+], ids=["missing", "null", "empty", "label", "numeric-json", "malformed", "not-object"])
+def test_check_update_reports_invalid_release_version(stub_release_metadata, payload):
+    stub_release_metadata(payload)
+
+    result = utils.check_update("1.8.408", "tester/synthetic-releases")
+
+    assert result == {"ok": False, "latest": "", "url": "", "newer": False,
+                      "error": "invalid_release_version"}
+
+
+@pytest.mark.parametrize(("tag", "newer"), [
+    ("1.8.407", False), ("v1.8.408", False), ("V1.8.409", True), ("v1.10.0", True),
+])
+def test_check_update_compares_valid_release_versions(stub_release_metadata, tag, newer):
+    release_url = "https://example.invalid/release"
+    stub_release_metadata({"tag_name": tag, "html_url": release_url})
+
+    assert utils.check_update("1.8.408", "tester/synthetic-releases") == {
+        "ok": True, "latest": tag, "url": release_url, "newer": newer, "error": "",
+    }
+
+
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+@pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
+def test_worker_reports_invalid_release_version_without_downloading(
+        stub_release_metadata, monkeypatch, language, lite):
+    import queue
+    from unittest.mock import Mock
+
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st = {"update_repo": "tester/synthetic-releases"}
+    studio.q = queue.Queue()
+    studio.is_lite = lite
+    studio._update_busy = True
+    stub_release_metadata({})
+    download = Mock()
+    monkeypatch.setattr(studio_module, "download_release", download)
+    previous = i18n.get_lang()
+    try:
+        i18n.set_lang(language)
+        studio._update_worker()
+
+        event, (message, severity) = studio.q.get_nowait()
+        assert (event, severity) == ("toast", "err")
+        expected = i18n.STRINGS[language]["msg_update_invalid_version"]
+        assert message == expected
+        assert studio.q.get_nowait() == ("status", i18n.t("msg_update_fail"))
+        assert studio.q.empty()
+        assert not studio._update_busy
+        download.assert_not_called()
+    finally:
+        i18n.set_lang(previous)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="update.bat only runs on Windows")
 @pytest.mark.parametrize("lite,name", [(False, "LQA Studio"), (True, "LQA Studio Lite")],
                          ids=["pro", "lite"])

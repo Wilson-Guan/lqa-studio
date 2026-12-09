@@ -4653,7 +4653,9 @@ class Studio:
         if not r.get("ok"):
             # 查不到 ≠ 已是最新：把原因说出来，否则用户会以为检查过了
             why = r.get("error") or "?"
-            self.q.put(("toast", (t("msg_update_fail_reason") % why, "err")))
+            message = (t("msg_update_invalid_version") if why == "invalid_release_version"
+                       else t("msg_update_fail_reason") % why)
+            self.q.put(("toast", (message, "err")))
             self.q.put(("status", t("msg_update_fail")))
             return
         if not r.get("newer"):
