@@ -342,13 +342,80 @@ def test_decode_16k_timeout_returns_empty(monkeypatch, tmp_path):
 
 def test_decode_16k_normal(monkeypatch):
     payload = np.zeros(16000, dtype="float32").tobytes()
-
-    class R:
-        stdout = payload
-
-    monkeypatch.setattr(utils.subprocess, "run", lambda cmd, **kw: R())
+    monkeypatch.setattr(utils.subprocess, "run", lambda command, **kwargs:
+                        subprocess.CompletedProcess(command, 0, stdout=payload))
     data = utils.decode_16k("x.wav")
     assert len(data) == 16000
+
+
+def test_decode_16k_discards_stdout_on_failure(monkeypatch):
+    payload = np.array([0.25, -0.5], dtype="float32").tobytes()
+    monkeypatch.setattr(utils, "run_hidden", lambda command, **kwargs:
+                        subprocess.CompletedProcess(command, 1, stdout=payload))
+
+    result = utils.decode_16k("synthetic.wav")
+
+    assert result.dtype == np.float32
+    assert len(result) == 0
+
+
+@pytest.mark.parametrize("outcome", ["ok", "failed", "cancelled", "timeout", "wait-failed"])
+def test_decode_16k_only_reads_completed_staged_audio(tmp_path, monkeypatch, outcome):
+    from pathlib import Path
+    from threading import Event
+    from unittest.mock import Mock
+
+    cancel = Event()
+    samples = np.array([0.25, -0.5], dtype="float32")
+    exit_code = 1 if outcome == "failed" else 0
+    process = Mock()
+
+    def poll():
+        if outcome == "cancelled":
+            cancel.set()
+        return None if outcome in ("cancelled", "timeout") else exit_code
+
+    def spawn(command, **kwargs):
+        output = Path(command[-1])
+        assert output.parent == tmp_path
+        output.write_bytes(samples.tobytes())
+        return process
+
+    process.poll.side_effect = poll
+    process.wait.return_value = exit_code
+    if outcome == "wait-failed":
+        process.wait.side_effect = subprocess.TimeoutExpired("ffmpeg", 5)
+    if outcome == "timeout":
+        monkeypatch.setattr(utils, "DECODE_TIMEOUT", -1)
+    monkeypatch.setattr(utils.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(utils, "popen_hidden", spawn)
+
+    result = utils.decode_16k("synthetic.wav", cancel)
+
+    process.wait.assert_called_once_with(timeout=5)
+    assert process.kill.call_count == int(outcome in ("cancelled", "timeout"))
+    assert not list(tmp_path.iterdir())
+    assert result.dtype == np.float32
+    if outcome == "ok":
+        np.testing.assert_array_equal(result, samples)
+    else:
+        assert len(result) == 0
+
+
+def test_decode_16k_does_not_launch_when_cancelled_before_start(monkeypatch):
+    from threading import Event
+    from unittest.mock import Mock
+
+    cancel = Event()
+    cancel.set()
+    process = Mock()
+    process.poll.return_value = 0
+    process.wait.return_value = 0
+    launch = Mock(return_value=process)
+    monkeypatch.setattr(utils, "popen_hidden", launch)
+
+    assert len(utils.decode_16k("synthetic.wav", cancel)) == 0
+    launch.assert_not_called()
 
 
 def test_run_hidden_sets_no_window(monkeypatch):

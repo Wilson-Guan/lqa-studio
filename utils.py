@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.409"
+APP_VER = "1.8.410"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -270,36 +270,42 @@ def save_settings(s):
 def decode_16k(path, cancel=None):
     """解码成 16k 单声道 float32。传 cancel（Event）时可在解码中途真的停下。
 
-    有 cancel 时先写临时文件再读，避免 stdout 管道写满把 ffmpeg 卡死。
+    有 cancel 时使用临时文件，避免 stdout 管道写满。仅在解码成功后读取样本。
     """
+    empty = np.empty(0, dtype="float32")
     if cancel is None:
         try:
-            raw = run_hidden([FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000",
-                                  "-f", "f32le", "-"], capture_output=True,
-                                 timeout=DECODE_TIMEOUT).stdout
+            completed = run_hidden(
+                [FFMPEG, "-v", "error", "-i", path, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                capture_output=True, timeout=DECODE_TIMEOUT)
         except subprocess.TimeoutExpired:
-            # 损坏/异常大的文件会让 ffmpeg 一直卡着；调用方在转写锁里，不能拖死全局
-            return np.zeros(0, dtype="float32")
-        return np.frombuffer(raw, dtype="float32")
+            return empty
+        return np.frombuffer(completed.stdout, dtype="float32") if completed.returncode == 0 else empty
+    if cancel.is_set():
+        return empty
     fd, tmp = tempfile.mkstemp(suffix=".f32", prefix="lqa_dec_")
     os.close(fd)
     try:
-        p = popen_hidden([FFMPEG, "-v", "error", "-y", "-i", path, "-ac", "1",
-                              "-ar", "16000", "-f", "f32le", tmp],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = time.time() + DECODE_TIMEOUT
-        while p.poll() is None:
-            if cancel.is_set() or time.time() > deadline:
+        process = popen_hidden(
+            [FFMPEG, "-v", "error", "-y", "-i", path, "-ac", "1", "-ar", "16000", "-f", "f32le", tmp],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + DECODE_TIMEOUT
+        interrupted = False
+        while process.poll() is None:
+            if cancel.is_set() or time.monotonic() >= deadline:
+                interrupted = True
                 try:
-                    p.kill()
-                except Exception:
+                    process.kill()
+                except OSError:
                     pass
                 break
             time.sleep(0.1)
         try:
-            p.wait(timeout=5)
-        except Exception:
-            pass
+            exit_code = process.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return empty
+        if interrupted or cancel.is_set() or exit_code != 0:
+            return empty
         return np.fromfile(tmp, dtype="float32")
     finally:
         try:
