@@ -1073,26 +1073,21 @@ def test_shorten_counts_display_width_for_cjk():
     assert utils.disp_width("中文") == 4 and utils.disp_width("abc") == 3
 
 
-def test_settings_writes_stay_inside_tmp():
-    """用例里的 save_settings 绝不能落到仓库里真实的 settings.json。
+def test_settings_writes_stay_inside_tmp(tmp_path):
+    """用例必须写入自身临时目录中的 settings.json，与目录命名无关。"""
+    import json
+    from pathlib import Path
 
-    曾经有一次跑测把 `langpack_db` 改成了 %TEMP%\pytest-of-… 的三行测试库，
-    界面上就变成「语言包条目 3 条」。
-    """
-    import os
-
-    real = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "settings.json")
-    assert os.path.abspath(utils.SETTINGS_PATH) != os.path.abspath(real)
-    assert os.path.basename(os.path.dirname(os.path.abspath(utils.SETTINGS_PATH))).startswith(
-        ("pytest-", "tmp")) or "pytest" in utils.SETTINGS_PATH
+    target = (tmp_path / "settings.json").resolve()
+    real = (Path(__file__).resolve().parents[1] / "settings.json").resolve()
+    assert Path(utils.SETTINGS_PATH).resolve() == target
+    assert target != real
+    assert not target.exists()
 
     st = dict(utils.default_settings())
     st["langpack_db"] = "D:/should-not-leak.db"
     assert utils.save_settings(st) is True
-    if os.path.exists(real):      # CI 的干净检出里没有这个文件，那就已经说明没写进去
-        with open(real, encoding="utf-8") as fh:
-            assert "should-not-leak" not in fh.read(), "真实设置被用例写脏了"
+    assert json.loads(target.read_text(encoding="utf-8")) == st
 
 
 def test_failure_log_roundtrip_and_rotation(tmp_path):
