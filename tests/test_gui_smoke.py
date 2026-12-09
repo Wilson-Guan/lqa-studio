@@ -11015,3 +11015,35 @@ def test_hist_menu_can_copy_file_name(studio_app, monkeypatch, tmp_path):
     studio._copy_hist_name(path)
     assert copied and copied[-1] == "shot_20261205.png"
     root.update()
+
+
+def test_cli_actions_set_failure_exit_code(studio_app, monkeypatch, capsys):
+    """--shot-once 失败要以非零退出：脚本不能把「没拍到」当成功。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    L.CLI_EXIT["code"] = 0
+    monkeypatch.setattr(studio, "_shot_once", True)
+    monkeypatch.setattr(studio, "_save_shot", lambda *a, **k: (_ for _ in ()).throw(OSError("屏幕锁了")))
+    monkeypatch.setattr(studio.toast, "show", lambda *a, **k: None)
+
+    studio._do_full()
+    out = capsys.readouterr().out
+    assert "SHOT_FAIL" in out and "屏幕锁了" in out
+    assert L.CLI_EXIT["code"] == 1, "失败必须记下非零退出码"
+    root.update()
+
+
+def test_cli_say_keeps_worst_code_and_prints(monkeypatch, capsys):
+    import lqa_studio as L
+
+    L.CLI_EXIT["code"] = 0
+    L._cli_say("ok-line")
+    assert L.CLI_EXIT["code"] == 0
+    L._cli_say("bad-line", 1)
+    L._cli_say("worse-line", 2)
+    L._cli_say("still-bad", 1)
+    assert L.CLI_EXIT["code"] == 2, "取最严重的那个"
+    out = capsys.readouterr().out
+    assert "ok-line" in out and "worse-line" in out
+    L.CLI_EXIT["code"] = 0

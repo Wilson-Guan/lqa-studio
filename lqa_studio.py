@@ -6450,8 +6450,10 @@ class Studio:
             path = self._save_shot(grab_all())
             if once:
                 # 脚本用 --shot-once 拿路径：打到 stdout，随后退出
-                print(path or "")
+                _cli_say(path or "", 0 if path else 1)
         except Exception as e:
+            if once:
+                _cli_say("SHOT_FAIL: %s" % e, 1)
             self.toast.show(t("msg_shot_fail") % e, "err")
         finally:
             if once:
@@ -8353,6 +8355,22 @@ def _cli_print(text):
         pass
 
 
+CLI_EXIT = {"code": 0}      # 脚本类命令行动作（--shot-once / --smoke-*）的最严重退出码
+
+
+def _cli_say(text, code=0):
+    """命令行动作的结果行：打到 stdout，并记住最严重的退出码。
+
+    这些动作是给脚本/CI 用的：以前失败也只 `print` 一句就 `root.destroy()`，
+    进程仍然以 0 退出——调用方分不清「拍到了」和「没拍到」。
+    """
+    global CLI_EXIT
+    text = str(text)
+    if code:
+        CLI_EXIT["code"] = max(CLI_EXIT["code"], int(code))
+    _cli_print(text)
+
+
 def _cli_print_err(text):
     """往 stderr 打一行：不污染 `--count` 这类只读 stdout 的脚本输出。"""
     text = str(text)
@@ -8629,9 +8647,9 @@ def main():
         def _smoke():
             try:
                 app._save_shot(grab_all(), "_smoke")
-                print("SMOKE_SHOT_OK")
+                _cli_say("SMOKE_SHOT_OK")
             except Exception as e:
-                print("SMOKE_SHOT_FAIL:", e)
+                _cli_say("SMOKE_SHOT_FAIL: %s" % e, 1)
             finally:
                 root.destroy()
         root.after(800, _smoke)
@@ -8640,16 +8658,16 @@ def main():
             try:
                 wins = enum_windows()
                 if not wins:
-                    print("SMOKE_WIN_NO_WINDOWS")
+                    _cli_say("SMOKE_WIN_NO_WINDOWS", 1)
                     root.destroy()
                     return
                 title, (x, y, w, h) = wins[0]
                 from PIL import ImageGrab
                 img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
                 app._save_shot(img, "_win", window_title=title)
-                print("SMOKE_WIN_OK:", title, img.size)
+                _cli_say("SMOKE_WIN_OK: %s %s" % (title, img.size))
             except Exception as e:
-                print("SMOKE_WIN_FAIL:", e)
+                _cli_say("SMOKE_WIN_FAIL: %s" % e, 1)
             finally:
                 root.destroy()
         root.after(800, _smoke_win)
@@ -8662,19 +8680,23 @@ def main():
                     try:
                         app.stop_video()
                         if os.path.exists(app.video_path):
-                            print("SMOKE_VIDEO_OK:", app.video_path, os.path.getsize(app.video_path))
+                            _cli_say("SMOKE_VIDEO_OK: %s %s" % (
+                                app.video_path, os.path.getsize(app.video_path)))
                         else:
-                            print("SMOKE_VIDEO_NO_FILE")
+                            _cli_say("SMOKE_VIDEO_NO_FILE", 1)
                     except Exception as e:
-                        print("SMOKE_VIDEO_STOP_FAIL:", e)
+                        _cli_say("SMOKE_VIDEO_STOP_FAIL: %s" % e, 1)
                     finally:
                         root.destroy()
                 root.after(4000, _stop)
             except Exception as e:
-                print("SMOKE_VIDEO_FAIL:", e)
+                _cli_say("SMOKE_VIDEO_FAIL: %s" % e, 1)
                 root.destroy()
         root.after(800, _smoke_video)
     root.mainloop()
+    # 脚本类动作失败要以非零退出，别让调用方把「没拍到/没录到」当成成功
+    if CLI_EXIT["code"]:
+        raise SystemExit(CLI_EXIT["code"])
 
 
 if __name__ == "__main__":

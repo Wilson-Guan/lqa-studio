@@ -112,6 +112,13 @@ def isolate_state_files(tmp_path, monkeypatch):
         monkeypatch.setattr(terminology, "LAST_LOAD_ERROR", "")
         monkeypatch.setattr(terminology, "LAST_FETCH_ERROR", "")
 
+    # 命令行退出码也是全局状态：用例里模拟失败动作不能漏给下一个
+    try:
+        studio = importlib.import_module("lqa_studio")
+        monkeypatch.setitem(studio.CLI_EXIT, "code", 0)
+    except ImportError:
+        pass
+
     # 界面缩放是全局状态（T.scale），一个用例改完不能漏给下一个
     try:
         theme = importlib.import_module("theme")
