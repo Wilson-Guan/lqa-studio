@@ -911,9 +911,9 @@ class Studio:
             side="left", fill="y", padx=gutter, pady=px(5))
         label(capture, "label_window", size=T.fs_caption).pack(side="left", padx=(0, gap))
         self.cb_win = ttk.Combobox(capture, values=[], state="readonly", width=20)
-        self.cb_win.pack(side="left")
+        self.cb_win.pack(side="left", fill="x", expand=True)
         action(capture, "btn_shot_window", after_closing(self.shot_window),
-               height=32, keyboard=True).pack(side="left", padx=(gap, 0))
+               height=32, keyboard=True).pack(side="left", padx=(gap, gutter))
 
         def section(parent, row):
             line = tk.Frame(parent, bg=T.surface)
