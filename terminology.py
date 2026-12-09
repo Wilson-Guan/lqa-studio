@@ -4,11 +4,14 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
 from contextlib import closing
+from uuid import uuid4
 
+from osutil import publish_new_file
 from utils import HERE, open_langpack_readonly
 
 CACHE_PATH = os.path.join(HERE, "terminology_cache.json")
@@ -103,6 +106,26 @@ def _read_terms_json(path):
     return terms
 
 
+def _backup_bad_local_terms(path):
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    backup = f"{path}.bad-{stamp}-{uuid4().hex[:8]}"
+    staged = None
+    try:
+        with open(path, "rb") as source, tempfile.NamedTemporaryFile(
+                mode="wb", dir=os.path.dirname(os.path.abspath(path)), delete=False,
+                prefix=".lqa-terms-", suffix=".tmp") as target:
+            staged = target.name
+            shutil.copyfileobj(source, target)
+        publish_new_file(staged, backup)
+        return backup
+    finally:
+        if staged is not None:
+            try:
+                os.remove(staged)
+            except OSError:
+                pass
+
+
 def load_local_terms():
     """读本地自定义术语（不写飞书，只本地生效）。
 
@@ -116,11 +139,8 @@ def load_local_terms():
     try:
         return _read_terms_json(LOCAL_TERMS_PATH)
     except Exception as e:
-        bak = ""
         try:
-            import shutil
-            bak = "%s.bad-%s" % (LOCAL_TERMS_PATH, time.strftime("%Y%m%d_%H%M%S"))
-            shutil.copyfile(LOCAL_TERMS_PATH, bak)
+            bak = _backup_bad_local_terms(LOCAL_TERMS_PATH)
         except Exception:
             bak = ""
         LAST_LOAD_ERROR = "本地术语文件无法解析（%s）%s" % (

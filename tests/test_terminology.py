@@ -2,6 +2,7 @@
 """术语表比对逻辑单元测试（不依赖飞书/网络）。"""
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,49 @@ def test_corrupt_local_terms_is_backed_up_and_never_clobbered(tmp_path, monkeypa
     assert tm.add_local_term("源", "target") == 1
     assert tm.load_local_terms() == {"源": "target"}
     assert tm.LAST_LOAD_ERROR == ""
+
+
+@pytest.mark.parametrize("legacy_exists", [False, True])
+def test_corrupt_local_terms_backups_do_not_overwrite_within_same_second(monkeypatch, legacy_exists):
+    path = Path(terminology.LOCAL_TERMS_PATH)
+    stamp = "20261209_123456"
+    monkeypatch.setattr(terminology.time, "strftime", lambda *args: stamp)
+    expected = set()
+    if legacy_exists:
+        legacy = path.with_name(f"{path.name}.bad-{stamp}")
+        legacy.write_bytes(b"previous recovery")
+        expected.add(b"previous recovery")
+
+    for payload in (b"{ first broken", b"{ second broken"):
+        path.write_bytes(payload)
+        assert terminology.load_local_terms() == {}
+        expected.add(payload)
+        backups = list(path.parent.glob(f"{path.name}.bad-{stamp}*"))
+        assert {backup.read_bytes() for backup in backups} == expected
+        assert any(backup.read_bytes() == payload and backup.name in terminology.LAST_LOAD_ERROR
+                   for backup in backups)
+        assert path.read_bytes() == payload
+
+
+def test_corrupt_local_terms_failed_backup_does_not_leave_a_partial_copy(monkeypatch):
+    path = Path(terminology.LOCAL_TERMS_PATH)
+    path.write_bytes(b"{ broken")
+
+    def write_part_and_fail(source, target):
+        target.write(source.read(1))
+        raise OSError("disk full")
+
+    def copy_path_and_fail(source, target):
+        with open(source, "rb") as original, open(target, "wb") as backup:
+            write_part_and_fail(original, backup)
+
+    monkeypatch.setattr(shutil, "copyfile", copy_path_and_fail)
+    monkeypatch.setattr(shutil, "copyfileobj", write_part_and_fail)
+    assert terminology.load_local_terms() == {}
+    assert path.read_bytes() == b"{ broken"
+    assert "无法解析" in terminology.LAST_LOAD_ERROR
+    assert "已备份" not in terminology.LAST_LOAD_ERROR
+    assert list(path.parent.iterdir()) == [path]
 
 
 @pytest.mark.parametrize("payload", [
