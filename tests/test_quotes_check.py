@@ -4,6 +4,8 @@ import importlib.util
 import os
 import sqlite3
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -25,6 +27,50 @@ def test_explicit_db_wins(tmp_path):
 def test_missing_explicit_db_returns_empty(tmp_path):
     mod = _load()
     assert mod.resolve_db(str(tmp_path / "nope.db")) == ""
+
+
+@pytest.mark.parametrize("mode", ["preview", "report"])
+def test_quote_cli_stops_before_segmenting_failed_decode(tmp_path, monkeypatch, mode):
+    import sys
+    from subprocess import CompletedProcess
+    from unittest.mock import Mock
+
+    mod = _load()
+    source = str(tmp_path / "sample.wav")
+    report = tmp_path / "report.csv"
+    report.write_bytes(b"previous report")
+    argv = ["语录体检.py", source, "--prefix", "qa_", "--out", str(report)]
+    if mode == "preview":
+        argv.extend(["--dry-run", "--json"])
+
+    partial = mod.np.full(mod.SR, 0.25, dtype="float32").tobytes()
+    decoder = Mock(return_value=CompletedProcess([], 1, stdout=partial))
+    segment = Mock(side_effect=AssertionError("failed decode reached segmentation"))
+    monkeypatch.setattr(mod.subprocess, "run", decoder)
+    monkeypatch.setattr(mod, "segment", segment)
+    monkeypatch.setattr(mod, "resolve_db", lambda _explicit: "synthetic.db")
+    monkeypatch.setattr(mod, "load_quotes", lambda *_args: [("qa_01", "台词", "Synthetic line")])
+    monkeypatch.setattr(sys, "argv", argv)
+
+    with pytest.raises(SystemExit) as failure:
+        mod.main()
+
+    assert str(failure.value) == "ffmpeg 解码失败：" + source
+    decoder.assert_called_once()
+    segment.assert_not_called()
+    assert list(tmp_path.iterdir()) == [report]
+    assert report.read_bytes() == b"previous report"
+
+
+def test_quote_cli_reads_samples_after_success(monkeypatch):
+    from subprocess import CompletedProcess
+
+    mod = _load()
+    samples = mod.np.array([0.25, -0.5], dtype="float32")
+    monkeypatch.setattr(mod.subprocess, "run", lambda command, **kwargs:
+                        CompletedProcess(command, 0, stdout=samples.tobytes()))
+
+    mod.np.testing.assert_array_equal(mod.load_audio("sample.wav"), samples)
 
 
 def test_load_quotes_uses_given_db(tmp_path):
