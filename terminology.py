@@ -94,6 +94,14 @@ def fetch_terms():
 LAST_LOAD_ERROR = ""      # 上次读本地术语失败的原因（界面据此提示一次）
 
 
+def _read_terms_json(path):
+    with io.open(path, encoding="utf-8") as fh:
+        terms = json.load(fh)
+    if not isinstance(terms, dict) or any(not isinstance(value, str) for value in terms.values()):
+        raise ValueError("内容不是键值表")
+    return terms
+
+
 def load_local_terms():
     """读本地自定义术语（不写飞书，只本地生效）。
 
@@ -105,11 +113,7 @@ def load_local_terms():
     if not os.path.exists(LOCAL_TERMS_PATH):
         return {}
     try:
-        with io.open(LOCAL_TERMS_PATH, encoding='utf-8') as fh:
-            data = json.load(fh)
-        if not isinstance(data, dict):
-            raise ValueError("内容不是键值表")
-        return data
+        return _read_terms_json(LOCAL_TERMS_PATH)
     except Exception as e:
         bak = ""
         try:
@@ -186,8 +190,7 @@ def load_terms(force_refresh=False):
     terms = {}
     if not force_refresh and os.path.exists(CACHE_PATH):
         try:
-            with io.open(CACHE_PATH, encoding='utf-8') as fh:
-                terms = json.load(fh)
+            terms = _read_terms_json(CACHE_PATH)
         except Exception:
             terms = {}
     if force_refresh or not terms:

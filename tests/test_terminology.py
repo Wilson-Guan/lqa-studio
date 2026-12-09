@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """术语表比对逻辑单元测试（不依赖飞书/网络）。"""
+import json
 import os
+from pathlib import Path
+
+import pytest
 
 import terminology
 
@@ -54,33 +58,84 @@ def test_close_enough_needs_high_overlap():
     assert terminology._close_enough(("a", "b", "c", "d"), ("a", "b")) is False
 
 
-def test_corrupt_local_terms_is_backed_up_and_never_clobbered(tmp_path, monkeypatch):
+@pytest.mark.parametrize("payload", [
+    "{ broken", '["Castle"]', '{"城堡": "Castle", "金币": null}',
+])
+def test_corrupt_local_terms_is_backed_up_and_never_clobbered(tmp_path, monkeypatch, payload):
     """local_terms.json 坏了不能当成「没有术语」再写回去，把用户积累全抹掉。"""
     import terminology as tm
 
     path = tmp_path / "local_terms.json"
     monkeypatch.setattr(tm, "LOCAL_TERMS_PATH", str(path))
-    path.write_text("{ broken", encoding="utf-8")
+    path.write_text(payload, encoding="utf-8")
 
     assert tm.load_local_terms() == {}
     assert tm.LAST_LOAD_ERROR
     backups = [p for p in os.listdir(str(tmp_path)) if ".bad-" in p]
     assert backups, "坏文件应当被备份一份"
 
-    # 关键：读失败时拒绝写入，原文件保持原样（用户还能自己修）
-    try:
+    with pytest.raises(RuntimeError, match="无法解析"):
         tm.add_local_term("源", "target")
-    except RuntimeError as e:
-        assert "无法解析" in str(e)
-    else:
-        raise AssertionError("读失败时不该允许覆盖")
-    assert path.read_text(encoding="utf-8") == "{ broken"
+    with pytest.raises(RuntimeError, match="无法解析"):
+        tm.remove_local_term("城堡")
+    assert path.read_text(encoding="utf-8") == payload
+    assert all((tmp_path / backup).read_bytes() == path.read_bytes() for backup in backups)
 
     # 修好之后可以正常读写
     path.write_text("{}", encoding="utf-8")
     assert tm.add_local_term("源", "target") == 1
     assert tm.load_local_terms() == {"源": "target"}
     assert tm.LAST_LOAD_ERROR == ""
+
+
+@pytest.mark.parametrize("payload", [
+    '["Gold Coin"]', '"Gold Coin"', "42",
+    '{"旧词": "Old Term", "金币": null}', '{"金币": ["Coin"]}',
+])
+def test_load_terms_refetches_invalid_cache(monkeypatch, payload):
+    cache = Path(terminology.CACHE_PATH)
+    local = Path(terminology.LOCAL_TERMS_PATH)
+    cache.write_text(payload, encoding="utf-8")
+    local.write_text('{"金币": "Local Coin"}', encoding="utf-8")
+    original_local = local.read_bytes()
+    fresh = {"金币": "Gold Coin", "城堡": "Castle"}
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR_CODE", "")
+    monkeypatch.setattr(terminology, "fetch_terms", lambda: dict(fresh))
+
+    assert terminology.load_terms() == {"金币": "Local Coin", "城堡": "Castle"}
+    assert json.loads(cache.read_text(encoding="utf-8")) == fresh
+    assert local.read_bytes() == original_local
+    assert not terminology.LAST_FETCH_ERROR
+
+
+def test_load_terms_uses_local_terms_if_invalid_cache_cannot_refresh(monkeypatch):
+    cache = Path(terminology.CACHE_PATH)
+    local = Path(terminology.LOCAL_TERMS_PATH)
+    cache.write_text('{"金币": 42}', encoding="utf-8")
+    local.write_text('{"城堡": "Castle"}', encoding="utf-8")
+    original_cache = cache.read_bytes()
+
+    def unavailable():
+        raise TimeoutError("offline")
+
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR_CODE", "")
+    monkeypatch.setattr(terminology, "fetch_terms", unavailable)
+
+    assert terminology.load_terms() == {"城堡": "Castle"}
+    assert terminology.LAST_FETCH_ERROR_CODE == "fetch_failed"
+    assert cache.read_bytes() == original_cache
+
+
+def test_load_terms_reuses_valid_cache_and_applies_local_override(monkeypatch):
+    cache = Path(terminology.CACHE_PATH)
+    local = Path(terminology.LOCAL_TERMS_PATH)
+    cache.write_text('{"金币": "Gold Coin", "城堡": "Castle"}', encoding="utf-8")
+    local.write_text('{"金币": "Local Coin"}', encoding="utf-8")
+    original_cache = cache.read_bytes()
+    monkeypatch.setattr(terminology, "fetch_terms", lambda: pytest.fail("unexpected refresh"))
+
+    assert terminology.load_terms() == {"金币": "Local Coin", "城堡": "Castle"}
+    assert cache.read_bytes() == original_cache
 
 
 def test_fetch_failure_does_not_raise_and_is_reported(tmp_path, monkeypatch):
