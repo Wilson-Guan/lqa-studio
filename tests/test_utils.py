@@ -1387,3 +1387,33 @@ def test_failure_log_rotates_when_large(tmp_path):
     files = sorted(os.listdir(d))
     assert "failures.log" in files
     assert "failures.log.1" in files, "超过上限要轮转一份"
+
+
+def test_self_check_reports_settings_backups_and_recent_failures(tmp_path, monkeypatch):
+    """自检要能回答两件事：还有没有可回退的设置备份、最近哪些功能在失败。"""
+    import json
+
+    st = dict(utils.default_settings())
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(tmp_path / "settings.json"))
+    logs = tmp_path / "logs"
+    logs.mkdir(exist_ok=True)
+
+    items = {it["key"]: it for it in utils.self_check_items(st, logs_dir=str(logs))}
+    assert items["配置备份"]["value"].startswith("无")
+    assert items["失败记录"]["value"] == "无"
+    assert items["配置备份"]["level"] == "ok"
+
+    (tmp_path / "settings.json").write_text(json.dumps({"theme": "light"}), encoding="utf-8")
+    (tmp_path / "settings.json.bak-20260101_010101").write_text("{}", encoding="utf-8")
+    (tmp_path / "settings.json.bad-20260102_020202").write_text("{broken", encoding="utf-8")
+    utils.append_failure_log(str(logs), "ocr", "tesseract 未找到")
+    utils.append_failure_log(str(logs), "ocr", "again")
+    utils.append_failure_log(str(logs), "transcribe", "ffmpeg missing")
+
+    items = {it["key"]: it for it in utils.self_check_items(st, logs_dir=str(logs))}
+    backup = items["配置备份"]
+    assert backup["value"].startswith("1 份") and "1 份读不出来" in backup["value"]
+    assert backup["level"] == "warn"
+    fail = items["失败记录"]
+    assert "3 条" in fail["value"] and "ocr×2" in fail["value"], fail
+    assert fail["level"] == "warn"

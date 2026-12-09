@@ -122,6 +122,16 @@ def isolate_state_files(tmp_path, monkeypatch):
         monkeypatch.setitem(studio.CLI_EXIT, "code", 0)
     except ImportError:
         pass
+    # 日志目录同理：以前用例把「synthetic OCR failure」「tesseract 未找到」
+    # 直接写进仓库 logs/failures.log，真实自检里会看到一堆假失败。
+    try:
+        studio = importlib.import_module("lqa_studio")
+        logs = tmp_path / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(studio, "LOG_DIR", str(logs))
+        monkeypatch.setattr(utils, "LOGS_DIR", str(logs), raising=False)
+    except ImportError:
+        pass
 
     # 界面缩放是全局状态（T.scale），一个用例改完不能漏给下一个
     try:

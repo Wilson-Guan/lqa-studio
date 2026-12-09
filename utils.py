@@ -31,7 +31,8 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.435"
+APP_VER = "1.8.436"
+LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1355,7 +1356,7 @@ def crash_log_summary(log_dir=None):
     返回 {"count", "last", "size", "age_hours"}；没有日志时 count=0。
     同事发来自检/诊断包时，这里能直接看出「是不是反复崩」。
     """
-    path = os.path.join(log_dir or os.path.join(HERE, "logs"), "error.log")
+    path = os.path.join(log_dir or LOGS_DIR, "error.log")
     out = {"count": 0, "last": "", "size": 0, "age_hours": None}
     try:
         out["size"] = os.path.getsize(path)
@@ -1441,12 +1442,16 @@ def load_langpack_quotes(db, prefix):
     return [(idx, zh or "", en) for idx, zh, en in rows if en]
 
 
-def self_check_items(st, out_dirs=None):
+def self_check_items(st, out_dirs=None, logs_dir=None):
     """环境自检的结构化版本：返回 [{key, value, level}]，level ∈ ok/warn/missing。
 
     给 `--self-check --json` 和测试用；人读的那份由 self_check_report() 渲染，
     两边同源，不会出现「报告说没事、JSON 说缺依赖」的分叉。
     """
+    items = []
+
+    # 日志目录默认是安装目录下的 logs；用例可以指到临时目录，免得读到真实日志
+    logs = logs_dir or LOGS_DIR
     items = []
 
     def add(key, val, level="ok"):
@@ -1485,7 +1490,7 @@ def self_check_items(st, out_dirs=None):
         pass
     # 崩溃日志：反复崩的时候，同事先说「它就是不好使」，这条能给出次数与时间
     try:
-        c = crash_log_summary()
+        c = crash_log_summary(logs)
         if c["count"]:
             recent = c["age_hours"] is not None and c["age_hours"] <= 24 * 7
             add("崩溃日志", "%d 次，最近 %s（%s）%s" % (
@@ -1494,6 +1499,34 @@ def self_check_items(st, out_dirs=None):
                 "warn" if recent else "ok")
         else:
             add("崩溃日志", "无（%s）" % human_size(c["size"]))
+    except Exception:
+        pass
+
+    # 配置备份：用户说「设置全变了 / 全没了」时，先看有没有能回退的副本
+    try:
+        backups = settings_backups()
+        broken = settings_broken()
+        if backups:
+            newest = time.strftime("%Y-%m-%d %H:%M", time.localtime(backups[0][1]))
+            note = "%d 份，最近 %s" % (len(backups), newest)
+            if broken:
+                note += "；另有 %d 份读不出来的旧设置（bad-*）" % len(broken)
+        else:
+            note = "无（保存一次设置后自动生成）"
+            if broken:
+                note += "；%d 份读不出来的旧设置留在原处（bad-*）" % len(broken)
+        add("配置备份", note, "warn" if broken else "ok")
+    except Exception:
+        pass
+    # 最近功能失败（OCR / 转写 / 更新…）：不崩但「就是没反应」的常见原因
+    try:
+        rows = read_failure_log(logs, 200)
+        if rows:
+            kinds = Counter(row[1] for row in rows)
+            top = "、".join("%s×%d" % (kind, n) for kind, n in kinds.most_common(3))
+            add("失败记录", "%d 条，最近 %s（%s）" % (len(rows), rows[0][0], top), "warn")
+        else:
+            add("失败记录", "无")
     except Exception:
         pass
 

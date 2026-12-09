@@ -79,6 +79,14 @@ SECRET_KEYS = ("feishu_token", "llm_api_key", "hf_token")
 # 「恢复默认设置」时保留的东西：凭证（丢了不好补）与用户选定的位置/库
 # （清掉会让人以为历史没了、语言包也没了，而它们其实只是设置项）
 RESET_KEEPS = SECRET_KEYS + ("out_root", "langpack_db", "watch_dir", "txt_out_dir")
+
+LOG_DIR = None      # 日志目录；None = 安装目录下的 logs（用例把它指到临时目录）
+
+
+def log_dir():
+    """日志目录的唯一出口。测试曾经直接往仓库 logs/ 里写「synthetic OCR failure」。"""
+    return LOG_DIR or os.path.join(HERE, "logs")
+
 VID_MIN_FREE = 3 * GB
 VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
@@ -200,9 +208,9 @@ def _write_diagnostics(st, output, lite):
             if safe.get(k):
                 safe[k] = _mask_secret(safe[k])
         bundle.writestr("settings.json", json.dumps(safe, ensure_ascii=False, indent=2))
-        log_dir = os.path.join(HERE, "logs")
+        logs = log_dir()
         for name, keep in (("error.log", 300), ("push.log", 200), ("failures.log", 200)):
-            src = os.path.join(log_dir, name)
+            src = os.path.join(logs, name)
             if not os.path.exists(src):
                 continue
             try:
@@ -2466,10 +2474,10 @@ class Studio:
                        "empty": t("msg_term_glossary_empty"),
                        "fetch_failed": t("msg_term_fetch_failed")}.get(code)
                 if msg is None:
-                    append_failure_log(os.path.join(HERE, "logs"), "terms", warn)
+                    append_failure_log(log_dir(), "terms", warn)
                     msg = tr("刷新失败：%s") % warn
                 elif code == "fetch_failed":
-                    append_failure_log(os.path.join(HERE, "logs"), "terms", warn)
+                    append_failure_log(log_dir(), "terms", warn)
                 self.q.put(("toast", (msg, "err")))
             else:
                 self.q.put(("info", tr("术语表已刷新：%d 条") % n))
@@ -4322,7 +4330,7 @@ class Studio:
 
     def _open_log_dir(self):
         """崩溃提示都说「日志在 logs/」，但界面上一直没地方能打开它。"""
-        d = os.path.join(HERE, "logs")
+        d = log_dir()
         try:
             os.makedirs(d, exist_ok=True)
         except Exception as ex:
@@ -4759,7 +4767,7 @@ class Studio:
         if not ok:
             code, detail = res
             if detail:
-                append_failure_log(os.path.join(HERE, "logs"), "update", detail)
+                append_failure_log(log_dir(), "update", detail)
             if code == "no_asset":
                 reason = t("msg_download_no_asset")
             elif code == "incomplete":
@@ -4797,7 +4805,7 @@ class Studio:
                 else:
                     subprocess.Popen(["cmd", "/c", script])
             except Exception as error:
-                append_failure_log(os.path.join(HERE, "logs"), "update", str(error))
+                append_failure_log(log_dir(), "update", str(error))
                 self.toast.show(t("msg_apply_fail") % t("msg_apply_launch_fail"), "err")
                 return
             launched = True
@@ -4853,7 +4861,7 @@ class Studio:
         if n >= 20:
             return
         try:
-            _crash_log_write(os.path.join(HERE, "logs"), type(exc), exc,
+            _crash_log_write(log_dir(), type(exc), exc,
                              exc.__traceback__ if hasattr(exc, "__traceback__") else None,
                              "ui:%s" % kind)
         except Exception:
@@ -6007,7 +6015,7 @@ class Studio:
     def _push_log(self, line):
         """批量插图的失败明细：logs/push.log（自检/排查用，不含 token）。"""
         try:
-            d = os.path.join(HERE, "logs")
+            d = log_dir()
             os.makedirs(d, exist_ok=True)
             path = os.path.join(d, "push.log")
             # 反复失败时这个文件会一直涨：跟崩溃日志一样按 1MB 轮转
@@ -6486,12 +6494,12 @@ class Studio:
                                         capture_output=True, text=True, encoding="utf-8",
                                         timeout=180)
             except FileNotFoundError:
-                append_failure_log(os.path.join(HERE, "logs"), "ocr", "tesseract 未找到")
+                append_failure_log(log_dir(), "ocr", "tesseract 未找到")
                 notify(t("msg_ocr_no_tool"))
                 return
             if result.returncode != 0:
                 detail = " ".join((result.stderr or "").split())[:200] or "tesseract (%d)" % result.returncode
-                append_failure_log(os.path.join(HERE, "logs"), "ocr", detail)
+                append_failure_log(log_dir(), "ocr", detail)
                 notify(t("msg_ocr_fail") % detail)
                 return
             text = (result.stdout or "").strip()
@@ -6510,7 +6518,7 @@ class Studio:
                     self.q.put(("status", tr("匹配语言包中…")))
                     self._ocr_match_worker(text, db, shot_path=path)
         except Exception as error:
-            append_failure_log(os.path.join(HERE, "logs"), "ocr", error)
+            append_failure_log(log_dir(), "ocr", error)
             notify(t("msg_ocr_fail") % " ".join(str(error).split())[:200])
         finally:
             self._ocr_release(path)
@@ -6913,7 +6921,7 @@ class Studio:
             return out_txt if saved else False
         except FileNotFoundError as e:
             missing = "faster-whisper" if "whisper" in str(e).lower() else "ffmpeg"
-            append_failure_log(os.path.join(HERE, "logs"), "transcribe", "%s 未找到" % missing)
+            append_failure_log(log_dir(), "transcribe", "%s 未找到" % missing)
             msg = t("msg_missing_tool") % missing
             self.q.put((sink, msg))
             self.q.put(("progress", sink, 100))
@@ -6921,7 +6929,7 @@ class Studio:
                 self.q.put(("toast", (msg, "err")))
             return False
         except Exception as e:
-            append_failure_log(os.path.join(HERE, "logs"), "transcribe", e)
+            append_failure_log(log_dir(), "transcribe", e)
             self.q.put((sink, t("msg_transcribe_fail") % e))
             self.q.put(("progress", sink, 100))
             if not quiet:
@@ -8089,7 +8097,7 @@ class Studio:
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
         except Exception as error:
             detail = str(error)
-            append_failure_log(os.path.join(HERE, "logs"), "ocr", detail)
+            append_failure_log(log_dir(), "ocr", detail)
             self.q.put(("log_lang", tr("OCR 失败 %s：%s") % (os.path.basename(path), detail)))
         finally:
             self._ocr_release(path)
@@ -8537,14 +8545,14 @@ def _crash_log_write(log_dir, exc_type, exc, tb, thread_name=""):
 
 def _install_crash_log(root):
     """未捕获异常写 logs/error.log，并弹窗提示日志位置。"""
-    log_dir = os.path.join(HERE, "logs")
+    logs = log_dir()
     try:
-        os.makedirs(log_dir, exist_ok=True)
+        os.makedirs(logs, exist_ok=True)
     except Exception:
         pass
 
     def _write(exc_type, exc, tb, thread_name=""):
-        return _crash_log_write(log_dir, exc_type, exc, tb, thread_name)
+        return _crash_log_write(logs, exc_type, exc, tb, thread_name)
 
     def _hook(exc_type, exc, tb):
         path = _write(exc_type, exc, tb)

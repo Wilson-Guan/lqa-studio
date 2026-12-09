@@ -6953,7 +6953,7 @@ def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypat
 
     studio, root = studio_app
     logs = tmp_path / "logs"
-    logs.mkdir()
+    logs.mkdir(parents=True, exist_ok=True)
     (logs / "push.log").write_text(
         "I7 图.png -> failed: token FAKEsheetToken0001 rejected", encoding="utf-8")
     (logs / "error.log").write_text("boom sk-secret-12345678", encoding="utf-8")
@@ -8435,7 +8435,7 @@ def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
     import utils as U
 
     logs = tmp_path / "logs"
-    logs.mkdir()
+    logs.mkdir(parents=True, exist_ok=True)
     (logs / "error.log").write_text("boom sk-secret-12345678\n", encoding="utf-8")
     monkeypatch.setattr(L, "HERE", str(tmp_path))
     monkeypatch.setattr(L, "self_check_items", lambda st: [])
@@ -11531,4 +11531,30 @@ def test_file_picker_titles_follow_ui_language(studio_app, monkeypatch):
         assert seen[-1]["title"] == "音声・動画を選択", seen[-1]
     finally:
         set_lang("zh")
+    root.update()
+
+
+def test_logs_never_touch_the_repo_log_dir(studio_app, monkeypatch, tmp_path):
+    """用例写的日志只许落在临时目录：真实 logs/ 里曾混进一堆「synthetic OCR failure」。"""
+    import lqa_studio as L
+    import utils as U
+
+    studio, root = studio_app
+    repo_logs = os.path.join(U.HERE, "logs")
+    assert os.path.abspath(L.log_dir()) == os.path.abspath(str(tmp_path / "logs"))
+    assert os.path.abspath(L.log_dir()) != os.path.abspath(repo_logs)
+
+    U.append_failure_log(L.log_dir(), "ocr", "synthetic OCR failure")
+    assert "synthetic OCR failure" in (tmp_path / "logs" / "failures.log").read_text(
+        encoding="utf-8")
+
+    before = 0
+    real = os.path.join(repo_logs, "failures.log")
+    if os.path.exists(real):
+        before = len(open(real, encoding="utf-8", errors="replace").readlines())
+    U.append_failure_log(L.log_dir(), "ocr", "synthetic OCR failure 2")
+    after = before
+    if os.path.exists(real):
+        after = len(open(real, encoding="utf-8", errors="replace").readlines())
+    assert after == before, "失败记录又写进仓库 logs/ 了"
     root.update()

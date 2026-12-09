@@ -433,7 +433,7 @@ def test_diagnostics_write_failure_leaves_destination_intact(
             previous.writestr("previous.txt", "previous diagnostic package")
     previous_bytes = archive.read_bytes() if has_previous else None
     logs = tmp_path / "logs"
-    logs.mkdir()
+    logs.mkdir(parents=True, exist_ok=True)
     (logs / "error.log").write_text("synthetic log", encoding="utf-8")
     original_paths = set(tmp_path.iterdir())
     monkeypatch.setattr(studio, "HERE", str(tmp_path))
