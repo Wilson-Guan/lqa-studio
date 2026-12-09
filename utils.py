@@ -4,6 +4,7 @@ import codecs
 import difflib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import tempfile
 import time
 from collections import Counter
 from contextlib import closing
+from datetime import date, timedelta
 
 import numpy as np
 
@@ -29,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.413"
+APP_VER = "1.8.414"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -944,23 +946,27 @@ def parse_date_range(frm, to):
     """解析历史页的日期输入。返回 (ts_from, ts_to, err)。
 
     err 取值："" 正常 / "bad_from" / "bad_to" 格式不对 / "reversed" 起始晚于结束。
-    两侧都空时返回 (None, None, "")。结束日期包含全天（+86399 秒）。
+    两侧都空时返回 (None, None, "")。结束日上限是当地次日零点之前的最大时间戳。
     接受 2026-12-03、2026/12/03、2026.12.03 三种写法。
     """
-    def one(s):
-        s = (s or "").strip().replace("/", "-").replace(".", "-")
-        return time.mktime(time.strptime(s, "%Y-%m-%d")) if s else None
+    def one(value, end=False):
+        value = (value or "").strip().replace("/", "-").replace(".", "-")
+        if not value:
+            return None
+        day = time.strptime(value, "%Y-%m-%d")
+        if not end:
+            return time.mktime(day)
+        next_day = date(*day[:3]) + timedelta(days=1)
+        return math.nextafter(time.mktime(next_day.timetuple()), -math.inf)
 
     try:
         t0 = one(frm)
     except Exception:
         return None, None, "bad_from"
     try:
-        t1 = one(to)
+        t1 = one(to, end=True)
     except Exception:
         return None, None, "bad_to"
-    if t1 is not None:
-        t1 += 86399
     if t0 is not None and t1 is not None and t0 > t1:
         return t0, t1, "reversed"
     return t0, t1, ""

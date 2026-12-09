@@ -704,13 +704,15 @@ def test_diagnostics_masks_tokens(tmp_path, monkeypatch):
 
 def test_parse_date_range():
     """历史页日期筛选：两种写法都接受，非法值必须报错而不是静默忽略。"""
+    import math
     import time
     from utils import parse_date_range
 
     assert parse_date_range("", "") == (None, None, "")
     t0, t1, err = parse_date_range("2026-12-03", "2026-12-03")
     assert err == "" and t0 is not None
-    assert t1 - t0 == 86399, "结束日期要包含当天最后一秒"
+    next_midnight = time.mktime(time.strptime("2026-12-04", "%Y-%m-%d"))
+    assert t1 == math.nextafter(next_midnight, -math.inf)
     # 斜杠/点号写法也认
     assert parse_date_range("2026/12/03", "")[2] == ""
     assert parse_date_range("2026.12.03", "")[2] == ""
@@ -721,6 +723,30 @@ def test_parse_date_range():
     assert parse_date_range("2026-12-05", "2026-12-03")[2] == "reversed"
     # 时间戳确实是当天零点（本地时区）
     assert t0 == time.mktime(time.strptime("2026-12-03", "%Y-%m-%d"))
+
+
+@pytest.mark.parametrize(("day", "next_day", "hours"), [
+    ("2026-03-08", "2026-03-09", 23),
+    ("2026-11-01", "2026-11-02", 25),
+])
+def test_parse_date_range_uses_local_midnight_across_clock_change(monkeypatch, day, next_day, hours):
+    import math
+    import time
+    from types import SimpleNamespace
+
+    start = 1800000000.0
+    next_midnight = start + hours * 3600
+    midnights = {
+        time.strptime(day, "%Y-%m-%d")[:3]: start,
+        time.strptime(next_day, "%Y-%m-%d")[:3]: next_midnight,
+    }
+
+    def to_timestamp(parts):
+        assert parts[3:6] == (0, 0, 0)
+        return midnights[parts[:3]]
+
+    monkeypatch.setattr(utils, "time", SimpleNamespace(strptime=time.strptime, mktime=to_timestamp))
+    assert utils.parse_date_range(day, day) == (start, math.nextafter(next_midnight, -math.inf), "")
 
 
 def test_clamp_scale_to_screen():

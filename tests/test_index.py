@@ -64,6 +64,7 @@ def test_search_date_range(db):
         ("old.png", datetime(2026, 1, 12, 12)),
         ("start.png", datetime(2026, 1, 15)),
         ("new.png", datetime(2026, 1, 15, 12)),
+        ("last.png", datetime(2026, 1, 15, 23, 59, 59, 500000)),
         ("next.png", datetime(2026, 1, 16)),
     )
     with closing(sqlite3.connect(db)) as connection, connection:
@@ -75,14 +76,17 @@ def test_search_date_range(db):
     lower, upper, error = parse_date_range("2026-01-15", "2026-01-15")
     assert not error
     assert [row[2] for row in index.search("", date_from=lower)] == [
-        "next.png", "new.png", "start.png",
+        "next.png", "last.png", "new.png", "start.png",
     ]
     assert [row[2] for row in index.search("", date_to=upper)] == [
-        "new.png", "start.png", "old.png",
+        "last.png", "new.png", "start.png", "old.png",
     ]
-    assert [row[2] for row in index.search("", date_from=lower, date_to=upper)] == [
-        "new.png", "start.png",
-    ]
+    filters = dict(date_from=lower, date_to=upper)
+    expected = ["last.png", "new.png", "start.png"]
+    assert [row[2] for row in index.search("", **filters)] == expected
+    page, _, total = index.search_page("", len(expected), **filters)
+    assert [row[2] for row in page] == expected
+    assert total == index.count_matches("", **filters) == len(expected)
 
 
 def test_search_order_by_size(db, tmp_path):
