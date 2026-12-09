@@ -4013,6 +4013,21 @@ class Studio:
         tk.Label(r3, text=tr("默认截图列 I"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
+        c_bak = Card(body, t("card_backup"), t("hint_backup"))
+        c_bak.pack(fill="x", pady=(0, section_gap))
+        r_bak = tk.Frame(c_bak.inner, bg=T.surface)
+        r_bak.pack(fill="x")
+        self.lb_backup = tk.Label(r_bak, text="", bg=T.surface, fg=T.dim,
+                                  font=(T.f_ui, T.fs_label), anchor="w")
+        self.lb_backup.pack(side="left")
+        self.btn_restore_backup = Button(r_bak, t("btn_restore_backup"), "ghost",
+                                         self.restore_settings_backup, width=132, height=28)
+        self.btn_restore_backup.pack(side="right")
+        # 读不出来的旧设置单独一行：和「有几份可恢复的备份」混在一句里会太长
+        self.lb_backup_broken = tk.Label(c_bak.inner, text="", bg=T.surface, fg=T.amber,
+                                         font=(T.f_ui, T.fs_caption), anchor="w")
+        self._refresh_backup_row()
+
         cshort = Card(body, t("card_shortcuts"))
         cshort.pack(fill="x")
         for key, label in self.SHORTCUT_ROWS:
@@ -7942,6 +7957,8 @@ class Studio:
         ok = save_settings(self.st)
         if ok is False:
             self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
+        else:
+            self._refresh_backup_row()
         return ok
 
     def _set_video_audio(self, v):
@@ -8233,41 +8250,94 @@ class Studio:
             for k in ("feishu_token", "feishu_sheet"):
                 if not data.get(k) and self.st.get(k):
                     data[k] = self.st[k]
-            old_theme = self.st.get("theme", "dark")
-            old_lang = self.st.get("ui_lang", "zh")
-            old_scale = self.st.get("ui_scale", "auto")
-            merged = dict(self.st)
-            merged.update(data)
-            # 别人的 settings.json 可能来自旧版本、手改过、或有拼错的键：
-            # 先过一遍校验，坏值回落默认，而不是原样写进设置再让界面读不动
-            clean, fixed = utils_mod.sanitize_settings(merged)
-            if save_settings(clean) is False:
-                self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
-                return
-            self.st = clean
-            visual_changed = (self.st.get("theme") != old_theme
-                              or self.st.get("ui_lang") != old_lang
-                              or self.st.get("ui_scale") != old_scale)
-            if visual_changed:
-                set_lang(self.st.get("ui_lang", "zh"))
-            self._dirs()
-            try:
-                self._apply_watch_setting()
-            except Exception:
-                pass
-            if visual_changed:
-                if self._task_busy():
-                    msg = t("msg_cfg_imported_restart")
-                else:
-                    self._rebuild_ui()
-                    msg = t("msg_cfg_imported")
-            else:
-                msg = t("msg_cfg_imported")
-            if fixed:
-                msg += " · " + (t("msg_cfg_fixed") % len(fixed))
-            self.toast.show(msg, "ok")
+            msg = self._apply_settings_dict(data, "msg_cfg_imported")
+            if msg:
+                self.toast.show(msg, "ok")
         except Exception as e:
             self.toast.show(t("msg_cfg_import_fail") % e, "err")
+
+    def _apply_settings_dict(self, data, done_key):
+        """把一份设置（导入的文件 / 自动备份）校验、落盘、应用。返回提示文案或空串。
+
+        别人的 settings.json 或旧版备份可能缺键、手改过、或有拼错的键：
+        先过一遍校验，坏值回落默认，而不是原样写进设置再让界面读不动。
+        """
+        old_theme = self.st.get("theme", "dark")
+        old_lang = self.st.get("ui_lang", "zh")
+        old_scale = self.st.get("ui_scale", "auto")
+        merged = dict(self.st)
+        merged.update(data)
+        clean, fixed = utils_mod.sanitize_settings(merged)
+        if save_settings(clean) is False:
+            self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
+            return ""
+        self.st = clean
+        visual_changed = (self.st.get("theme") != old_theme
+                          or self.st.get("ui_lang") != old_lang
+                          or self.st.get("ui_scale") != old_scale)
+        if visual_changed:
+            set_lang(self.st.get("ui_lang", "zh"))
+        self._dirs()
+        try:
+            self._apply_watch_setting()
+        except Exception:
+            pass
+        if visual_changed:
+            if self._task_busy():
+                msg = t("msg_cfg_imported_restart")
+            else:
+                self._rebuild_ui()
+                msg = t(done_key)
+        else:
+            msg = t(done_key)
+        if fixed:
+            msg += " · " + (t("msg_cfg_fixed") % len(fixed))
+        self._refresh_backup_row()
+        return msg
+
+    def _refresh_backup_row(self):
+        """设置页那行备份信息：几份、最近一份什么时候、有没有读不出来的旧文件。"""
+        label = getattr(self, "lb_backup", None)
+        if label is None:
+            return
+        backups = utils_mod.settings_backups()
+        broken = utils_mod.settings_broken()
+        if backups:
+            newest = time.strftime("%m-%d %H:%M", time.localtime(backups[0][1]))
+            text = t("msg_backup_count") % (len(backups), newest)
+        else:
+            text = t("msg_backup_none")
+        try:
+            label.configure(text=text)
+            if broken:
+                self.lb_backup_broken.configure(text=t("msg_backup_broken") % len(broken))
+                if not self.lb_backup_broken.winfo_manager():
+                    self.lb_backup_broken.pack(fill="x", pady=(4, 0))
+            else:
+                self.lb_backup_broken.configure(text="")
+            self.btn_restore_backup.configure_state("normal" if backups else "disabled")
+        except Exception:
+            pass
+
+    def restore_settings_backup(self):
+        """用最近一份能读的备份覆盖当前设置：改坏了配置时的退路。"""
+        usable = [(path, stamp) for path, stamp in utils_mod.settings_backups()
+                  if utils_mod.read_settings_copy(path)]
+        if not usable:
+            self.toast.show(t("msg_backup_missing"), "warn")
+            self._refresh_backup_row()
+            return
+        path, stamp = usable[0]
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+        if not messagebox.askyesno(APP_NAME, t("msg_backup_confirm") % when):
+            return
+        data = utils_mod.read_settings_copy(path)
+        if not data:
+            self.toast.show(t("msg_backup_unreadable") % os.path.basename(path), "err")
+            return
+        msg = self._apply_settings_dict(data, "msg_backup_restored")
+        if msg:
+            self.toast.show(msg, "ok")
 
     def save_st(self):
         settings = dict(self.st)

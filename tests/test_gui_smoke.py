@@ -11321,3 +11321,108 @@ def test_annotate_mode_requires_a_shot(monkeypatch, tmp_path, make_tk_root):
     assert app._annotate_mode is False
     assert shown and shown[-1][1] == "warn"
     root.update()
+
+
+def _backup_files(tmp_path, *names):
+    import json as _json
+    for name, payload in names:
+        (tmp_path / name).write_text(_json.dumps(payload), encoding="utf-8")
+
+
+def test_backup_row_shows_count_and_restores_newest_usable(studio_app, monkeypatch, tmp_path):
+    """设置页要看得见备份，并且能从最近一份「能读」的备份回退。"""
+    import json
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    _backup_files(tmp_path,
+                  ("settings.json.bak-20260101_010101", {"fps": 25, "trans_window": 10}),
+                  ("settings.json.bak-20260202_020202", {"fps": 60, "trans_window": 32}))
+    # 最新那份是坏的：恢复时应该跳过它，不能拿一份读不出来的文件当依据
+    (tmp_path / "settings.json.bak-20260303_030303").write_text("{broken", encoding="utf-8")
+
+    studio._refresh_backup_row()
+    assert "3" in studio.lb_backup.cget("text")
+    assert studio.btn_restore_backup._state == "normal"
+
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(L, "save_settings", utils.save_settings)   # 落盘也要真写，验文件
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.restore_settings_backup()
+
+    assert studio.st["fps"] == 60 and studio.st["trans_window"] == 32
+    on_disk = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert on_disk["fps"] == 60, "恢复后要落盘，不能只改内存"
+    assert shown and shown[-1][1] == "ok"
+    root.update()
+
+
+def test_backup_restore_without_backups_says_so(studio_app, monkeypatch, tmp_path):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._refresh_backup_row()
+    assert studio.btn_restore_backup._state == "disabled"
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    called = []
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: called.append("asked") or True)
+
+    studio.restore_settings_backup()
+
+    assert called == [], "没有备份时不该弹确认框"
+    assert shown and shown[-1][1] == "warn"
+    root.update()
+
+
+def test_backup_restore_rejects_and_sanitizes_bad_values(studio_app, monkeypatch, tmp_path):
+    """备份里手改坏的字段不能原样写进设置（和导入配置同一套校验）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    _backup_files(tmp_path, ("settings.json.bak-20260101_010101",
+                             {"fps": "abc", "theme": "neon", "trans_window": 32}))
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.restore_settings_backup()
+
+    assert studio.st["fps"] == utils.default_settings()["fps"]
+    assert studio.st["theme"] in ("dark", "light")
+    assert studio.st["trans_window"] == 32
+    assert shown and "2" in shown[-1][0], shown[-1]   # 「2 项无效值已回落默认」
+    root.update()
+
+
+def test_backup_row_fits_with_long_text_in_every_language(studio_app, tmp_path):
+    """备份信息最长时（有备份 + 有坏文件）四语都不许把恢复按钮挤出卡片。"""
+    from i18n import set_lang
+
+    studio, root = studio_app
+    root.geometry("1000x700")
+    _backup_files(tmp_path,
+                  ("settings.json.bak-20260101_010101", {"fps": 25}),
+                  ("settings.json.bak-20260202_020202", {"fps": 60}),
+                  ("settings.json.bak-20260303_030303", {"fps": 30}))
+    (tmp_path / "settings.json.bad-20260404_040404").write_text("{broken", encoding="utf-8")
+    try:
+        for lang in ("zh", "en", "ja", "ko"):
+            set_lang(lang)
+            studio._rebuild_ui()
+            root.geometry("1000x700")
+            studio.select("settings")
+            root.update_idletasks()
+            root.update()
+            studio._refresh_backup_row()
+            root.update()
+            assert "3" in studio.lb_backup.cget("text"), studio.lb_backup.cget("text")
+            assert studio.lb_backup_broken.winfo_manager() == "pack"
+            bad = _layout_offenders(studio.pages["settings"], lang)
+            assert not bad, "%s 下备份行被挤出容器：%r" % (lang, bad[:4])
+    finally:
+        set_lang("zh")
+    root.update()

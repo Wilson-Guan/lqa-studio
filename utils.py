@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.432"
+APP_VER = "1.8.433"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -277,6 +277,39 @@ def _write_settings_copy(suffix, data):
         return ""
     _prune_settings_copies(suffix)
     return path
+
+
+def settings_copies(suffix, newest_first=True):
+    """列出 `settings.json.<suffix>-*` 副本：[(路径, 修改时间)]。
+
+    设置页据此显示「有几份备份、最近一份是什么时候」，坏文件也一样列出来
+    （bad-* 是读不出来时保留的原文件，供人工比对，不是可恢复的备份）。
+    """
+    found = []
+    for path in _settings_copies(suffix):
+        try:
+            found.append((path, os.path.getmtime(path)))
+        except OSError:
+            continue
+    return list(reversed(found)) if newest_first else found
+
+
+def settings_backups():
+    return settings_copies("bak")
+
+
+def settings_broken():
+    return settings_copies("bad")
+
+
+def read_settings_copy(path):
+    """读一份设置副本成字典；读不出来或不是对象时返回 None。"""
+    try:
+        with io.open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def load_settings(*, persist_repairs=True):
