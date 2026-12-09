@@ -4694,7 +4694,11 @@ class Studio:
         self.q.put(("status", t("msg_applying")))
         ok, script = apply_update(zip_path, HERE, lite=lite)
         if not ok:
-            reason = t("msg_apply_missing_app") if script == "missing_app" else script
+            reason_key = {
+                "missing_app": "msg_apply_missing_app",
+                "stage_busy": "msg_apply_stage_busy",
+            }.get(script)
+            reason = t(reason_key) if reason_key else script
             self.q.put(("toast", (t("msg_apply_fail") % reason, "err")))
             self.q.put(("status", t("msg_ready")))
             return

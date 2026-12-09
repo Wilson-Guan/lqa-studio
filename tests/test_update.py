@@ -404,6 +404,64 @@ def test_update_rejects_package_with_wrong_edition(tmp_path, monkeypatch, langua
     assert not list((tmp_path / "_update_tmp").glob("_update.*"))
 
 
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+def test_update_does_not_reuse_locked_staging_files(tmp_path, monkeypatch, language):
+    import queue
+    import shutil
+
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st, studio.q, studio.is_lite = {}, queue.Queue(), True
+    stage_dir = tmp_path / "_update_tmp"
+    retained = stage_dir / "previous" / "LQA Studio Lite.exe"
+    retained.parent.mkdir(parents=True)
+    retained.write_bytes(b"stale synthetic executable")
+    package = tmp_path / "_update.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("release/notes.txt", b"no app in this update")
+
+    def locked_cleanup(directory, **options):
+        assert Path(directory) == stage_dir
+        if not options.get("ignore_errors"):
+            raise PermissionError("synthetic staging cleanup failure")
+
+    monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
+    monkeypatch.setattr(studio_module, "check_update",
+                        lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
+    monkeypatch.setattr(studio_module, "download_release", lambda *_, **__: (True, str(package)))
+    previous = i18n.get_lang()
+    try:
+        i18n.set_lang(language)
+        with monkeypatch.context() as filesystem:
+            filesystem.setattr(shutil, "rmtree", locked_cleanup)
+            studio._update_busy = True
+            studio._update_worker()
+        assert not studio._update_busy
+        reason = i18n.STRINGS[language]["msg_apply_stage_busy"]
+        assert list(studio.q.queue)[-2:] == [
+            ("toast", (i18n.t("msg_apply_fail") % reason, "err")),
+            ("status", i18n.t("msg_ready")),
+        ]
+        assert retained.read_bytes() == b"stale synthetic executable"
+        assert not list(stage_dir.glob("_update.*"))
+        assert not (stage_dir / "release").exists()
+        assert utils.read_failure_log(tmp_path / "logs")[0][1:] == (
+            "update", "synthetic staging cleanup failure",
+        )
+
+        _make_zip(package, "LQA Studio Lite")
+        studio._update_busy = True
+        studio._update_worker()
+        assert studio._update_busy and list(studio.q.queue)[-1][0] == "install_update"
+        assert not retained.exists()
+    finally:
+        i18n.set_lang(previous)
+
+
 @pytest.mark.parametrize("configured_repo", [None, "", "tester/alternate-releases"])
 @pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
 def test_update_download_uses_checked_repository(tmp_path, monkeypatch, configured_repo, lite):

@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.399"
+APP_VER = "1.8.400"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -485,7 +485,11 @@ def apply_update(zip_path, app_dir, *, lite=False):
     try:
         tmp = os.path.join(os.path.dirname(zip_path), "_update_tmp")
         if os.path.isdir(tmp):
-            _shutil.rmtree(tmp, ignore_errors=True)
+            try:
+                _shutil.rmtree(tmp)
+            except OSError as error:
+                append_failure_log(os.path.join(app_dir, "logs"), "update", str(error))
+                return False, "stage_busy"
         with _zipfile.ZipFile(zip_path) as z:
             z.extractall(tmp)
         is_mac = sys.platform == "darwin"
