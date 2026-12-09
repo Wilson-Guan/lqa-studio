@@ -317,6 +317,24 @@ def langpack_filter(words, col="all", idx_prefix=""):
     return where, args
 
 
+def langpack_probe(db):
+    """检查这个文件能不能当语言包用：返回 (条目数, 错误文本)。
+
+    选错库（比如随手点了一个普通 .db）时，界面会一直「搜不到台词」，
+    而设置页看起来一切正常——选完当场验一次最省事。
+    """
+    import sqlite3
+    try:
+        con = sqlite3.connect(db)
+        try:
+            n = int(con.execute("select count(*) from lp").fetchone()[0])
+        finally:
+            con.close()
+        return n, ""
+    except Exception as e:
+        return 0, str(e) or e.__class__.__name__
+
+
 def langpack_count(db, words, col="all", idx_prefix=""):
     """当前条件下的命中总数（只数不取，脚本判断覆盖率时用）。"""
     where, args = langpack_filter(words, col, idx_prefix)
@@ -7814,6 +7832,11 @@ class Studio:
         path = filedialog.askopenfilename(title=t("btn_pick_langdb"),
                                           filetypes=[("SQLite", "*.db *.sqlite"), ("全部", "*.*")])
         if path:
+            rows, error = langpack_probe(path)
+            if error:
+                # 选错了就别写进设置：否则原来的好配置被换掉，界面只会「搜不到台词」
+                self.toast.show(t("msg_langdb_bad") % shorten(error, 60), "err")
+                return
             if not self.is_lite and self._lang_db:
                 current = os.path.normcase(os.path.abspath(self._lang_db))
                 if os.path.normcase(os.path.abspath(path)) != current:
@@ -7822,6 +7845,7 @@ class Studio:
             # 以前只改内存和设置页标签，没写盘：重启后又要重新选
             self._save_now()
             self._refresh_langdb_labels()
+            self.toast.show(t("msg_langdb_ok") % rows, "ok")
 
     def pick_watch(self):
         d = filedialog.askdirectory(title=tr("选择监听目录（拖文件进去自动处理）"))

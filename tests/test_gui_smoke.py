@@ -5459,11 +5459,17 @@ def test_gallery_arrow_keys_step_images(studio_app, monkeypatch):
 
 def test_pick_langdb_saves_and_updates_both_labels(studio_app, monkeypatch, tmp_path):
     """选中语言包库要立刻落盘，并同时刷新设置页与语言包页两处路径。"""
+    import sqlite3
+
     import lqa_studio as L
 
     studio, root = studio_app
     db = tmp_path / "langpack.db"
-    db.write_bytes(b"")
+    con = sqlite3.connect(str(db))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.execute("insert into lp values ('a1', 'k', '中', 'Hello')")
+    con.commit()
+    con.close()          # 现在选库会当场验一次，空文件会被拒
     saved = []
     monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)))
     monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(db))
@@ -11101,4 +11107,38 @@ def test_reset_settings_keeps_tokens_and_locations(studio_app, monkeypatch, tmp_
     assert written, "恢复默认要写回设置"
     assert written[-1]["feishu_token"] == "FAKEtoken0001"
     assert written[-1]["theme"] == U.default_settings()["theme"]
+    root.update()
+
+
+def test_pick_langdb_validates_before_saving(studio_app, monkeypatch, tmp_path):
+    """选语言包时当场验一次：选错库不写进设置，选对就报条目数。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    studio.st["langpack_db"] = "D:/old/good.db"
+
+    good = tmp_path / "lp.db"
+    con = sqlite3.connect(str(good))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("a1", "k", "中", "Hello"), ("a2", "k", "中", "Bye")])
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(good))
+    studio.pick_langdb()
+    assert studio.st["langpack_db"] == str(good), "选对了要写进设置"
+    assert shown and shown[-1][1] == "ok" and "2" in shown[-1][0]
+
+    bad = tmp_path / "notes.db"
+    bad.write_text("not a database at all", encoding="utf-8")
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(bad))
+    studio.pick_langdb()
+    assert studio.st["langpack_db"] == str(good), "选错了不能把原来的库换掉"
+    assert shown[-1][1] == "err" and "lp" in shown[-1][0]
     root.update()
