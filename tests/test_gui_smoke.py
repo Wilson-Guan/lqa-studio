@@ -11034,9 +11034,15 @@ def test_cli_actions_set_failure_exit_code(studio_app, monkeypatch, capsys):
     """--shot-once 失败要以非零退出：脚本不能把「没拍到」当成功。"""
     import lqa_studio as L
 
+    from PIL import Image
+
     studio, root = studio_app
     L.CLI_EXIT["code"] = 0
     monkeypatch.setattr(studio, "_shot_once", True)
+    # 截屏本身要桩掉：隔离桌面（隐藏 desktop）上真抓屏会先失败，
+    # 于是走的是「抓屏失败」而不是这条用例要验的「保存失败」路径，
+    # 全量测试在隔离桌面上就永远红一次，等于这项门禁没人看。
+    monkeypatch.setattr(L, "grab_all", lambda: Image.new("RGB", (40, 30)))
     monkeypatch.setattr(studio, "_save_shot", lambda *a, **k: (_ for _ in ()).throw(OSError("屏幕锁了")))
     monkeypatch.setattr(studio.toast, "show", lambda *a, **k: None)
 
