@@ -63,6 +63,24 @@ def test_apply_update_does_not_generate_helper_without_app(tmp_path, monkeypatch
     assert not list((tmp_path / "_update_tmp").glob("_update.*"))
 
 
+@pytest.mark.parametrize("member_name", [
+    "../escape.txt",
+    "nested/../../escape.txt",
+    r"..\escape.txt",
+    "/absolute.txt",
+    "C:/absolute.txt",
+])
+def test_apply_update_rejects_unsafe_zip_paths(tmp_path, member_name):
+    package = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr(member_name, b"must not escape")
+
+    assert utils.apply_update(package, tmp_path / "installed app") == (
+        False, "unsafe_archive")
+    assert not (tmp_path / "_update_tmp").exists()
+    assert not (tmp_path.parent / "escape.txt").exists()
+
+
 def test_apply_update_keeps_macos_bundle_layout(tmp_path, monkeypatch):
     monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="darwin"))
     package = tmp_path / "upd.zip"

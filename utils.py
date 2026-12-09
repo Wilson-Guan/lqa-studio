@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.405"
+APP_VER = "1.8.406"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -479,6 +479,30 @@ def clean_update_leftovers(app_dir, tmp_age_hours=1):
     return removed
 
 
+def _zip_members_are_safe(package, destination):
+    root = os.path.normcase(os.path.abspath(destination))
+    for member in package.infolist():
+        name = str(member.filename or "")
+        if not name:
+            continue
+        normalized = name.replace(chr(92), "/")
+        if ("\x00" in normalized or normalized.startswith("/")
+                or re.match(r"^[A-Za-z]:($|/)", normalized)):
+            return False
+        candidate = os.path.normcase(os.path.abspath(
+            os.path.join(root, *normalized.split("/"))))
+        try:
+            inside = os.path.commonpath((root, candidate)) == root
+        except ValueError:
+            inside = False
+        if not inside:
+            return False
+        mode = (member.external_attr >> 16) & 0xFFFF
+        if stat.S_ISLNK(mode):
+            return False
+    return True
+
+
 def apply_update(zip_path, app_dir, *, lite=False):
     """解压 zip，生成替换脚本（Windows update.bat / Mac update.sh）。返回 (True, 脚本路径) 或 (False, 错误)。"""
     import shutil as _shutil
@@ -492,6 +516,8 @@ def apply_update(zip_path, app_dir, *, lite=False):
                 append_failure_log(os.path.join(app_dir, "logs"), "update", str(error))
                 return False, "stage_busy"
         with _zipfile.ZipFile(zip_path) as z:
+            if not _zip_members_are_safe(z, tmp):
+                return False, "unsafe_archive"
             z.extractall(tmp)
         is_mac = sys.platform == "darwin"
         exe_name = "LQA Studio Lite.exe" if lite else "LQA Studio.exe"

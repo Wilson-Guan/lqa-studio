@@ -4696,6 +4696,7 @@ class Studio:
             reason_key = {
                 "missing_app": "msg_apply_missing_app",
                 "stage_busy": "msg_apply_stage_busy",
+                "unsafe_archive": "msg_apply_unsafe_archive",
             }.get(script)
             reason = t(reason_key) if reason_key else script
             self.q.put(("toast", (t("msg_apply_fail") % reason, "err")))
