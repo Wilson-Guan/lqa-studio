@@ -187,10 +187,17 @@ def smoke_install(edition, stem, directory, logs, expected_version=""):
             raise RuntimeError(f"{edition}: installer did not register the uninstaller")
         if expected_version:
             found = installed_versions(edition, install_dir)
+            print(f"{edition}: installed version {', '.join(found) or 'missing'}", flush=True)
             if expected_version not in found:
                 raise RuntimeError(f"{edition}: installed version {found or 'missing'} "
                                    f"does not match release {expected_version}")
-        run([str(executable), "--version"], timeout=30, env=environment)
+        version = run([str(executable), "--version"], timeout=30, env=environment,
+                      capture=True).stdout.strip()
+        print(f"{edition}: --version said {version!r}", flush=True)
+        if expected_version and expected_version not in version:
+            # 打标签时忘了改 APP_VER，装出来的程序版本就会跟发布版本对不上
+            raise RuntimeError(f"{edition}: app reports {version!r}, "
+                               f"but the release is {expected_version}")
     finally:
         if uninstaller.is_file():
             run([str(uninstaller), *flags, f"/LOG={logs / (stem + '-uninstall.log')}"],

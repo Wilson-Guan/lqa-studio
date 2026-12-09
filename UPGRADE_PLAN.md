@@ -132,6 +132,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 安装冒烟也核对程序自报版本）
+
+- 上一轮的 `DisplayVersion` 核对已在真机跑通：`install-smoke` #48387194252 对 `v1.8.426` 两版安装、`--version`、静默卸载全部通过。
+- 补上另一半：注册表版本对了不代表 exe 自报版本对——**打标签时忘改 `APP_VER`** 就会「安装包 1.8.427、程序 1.8.426」，而冒烟以前只是打印 `--version` 输出、没人看。现在捕获输出并打印 `installed version …` / `--version said …`，给了期望版本就必须匹配，否则 `app reports … but the release is …`。
+- 脚本编译通过；`test_release_install_smoke` **20 项**通过（新增「程序版本落后一格」用例）。应用代码未改，不升版本。证据 `tmp/verification/install-smoke-app-version-7f8d3d5/README.md`。
+
 ## 最新一次升级（2026-12-10 · 每日安装冒烟核对「应用和功能」里的版本号）
 
 - 前两轮把安装包版本接到 `APP_VER`，但拦住的只是 `.iss` 里的硬编码；**真装完显示什么版本**没人验：`smoke_release_install.py` 检查文件、开始菜单、卸载登记与 `--version`，却没读 `DisplayVersion`。哪天 `/DAppVer` 传参坏掉或又有人写死版本，冒烟照样全绿。

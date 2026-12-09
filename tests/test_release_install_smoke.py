@@ -114,7 +114,7 @@ def test_silent_lifecycle_uninstalls_even_on_version_failure(tmp_path, monkeypat
     cmds = []
     monkeypatch.setattr(smoke, "uninstall_entries", lambda *args: list(registered))
 
-    def process(command, *, timeout, env):
+    def process(command, *, timeout, env, capture=False):
         assert "GH_TOKEN" not in env and timeout > 0
         filename = Path(command[0]).name
         cmds.append(filename)
@@ -130,6 +130,8 @@ def test_silent_lifecycle_uninstalls_even_on_version_failure(tmp_path, monkeypat
             assert command[1:] == ["--version"]
             if app_fails:
                 raise subprocess.CalledProcessError(1, command)
+            assert capture, "要读 --version 的输出"
+            return SimpleNamespace(stdout=f"LQA Studio v{TAG.lstrip('v')}\n")
         elif filename == "unins000.exe":
             assert "/VERYSILENT" in command and "/NORESTART" in command
             home.rename(tmp_path / "old-install")
@@ -161,8 +163,11 @@ def test_install_smoke_checks_displayed_version(tmp_path, monkeypatch, found, ok
     monkeypatch.setattr(smoke, "uninstall_entries", lambda *a: list(registered))
     monkeypatch.setattr(smoke, "installed_versions", lambda *a: list(found))
 
-    def process(command, *, timeout, env):
+    def process(command, *, timeout, env, capture=False):
         filename = Path(command[0]).name
+        if filename == edition + ".exe":
+            assert capture
+            return SimpleNamespace(stdout="LQA Studio v1.8.378\n")
         if filename.endswith("-Setup.exe"):
             registered.append("key")
             home.mkdir(parents=True)
@@ -194,3 +199,35 @@ def test_refuses_to_run_outside_github_hosted_windows(monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     with pytest.raises(RuntimeError, match="GitHub-hosted Windows runner"):
         smoke.main()
+
+
+def test_install_smoke_checks_app_version_output(tmp_path, monkeypatch):
+    """app 自己报的版本也要跟发布版本一致：打标签时忘改 APP_VER 就会在这里红。"""
+    edition, stem = "LQA Studio", "LQA-Studio"
+    for name in ("LOCALAPPDATA", "APPDATA", "PROGRAMDATA"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    home = tmp_path / "LOCALAPPDATA" / "Programs" / edition
+    menu = tmp_path / "APPDATA" / smoke.PROGRAMS / edition
+    registered = []
+    monkeypatch.setattr(smoke, "uninstall_entries", lambda *a: list(registered))
+    monkeypatch.setattr(smoke, "installed_versions", lambda *a: ["1.8.378"])
+
+    def process(command, *, timeout, env, capture=False):
+        filename = Path(command[0]).name
+        if filename.endswith("-Setup.exe"):
+            registered.append("key")
+            home.mkdir(parents=True)
+            (home / (edition + ".exe")).touch()
+            (home / "unins000.exe").touch()
+            menu.mkdir(parents=True)
+            (menu / (edition + ".lnk")).touch()
+        elif filename == edition + ".exe":
+            return SimpleNamespace(stdout="LQA Studio v1.8.377\n")   # 程序版本落后一格
+        elif filename == "unins000.exe":
+            home.rename(tmp_path / "old-install")
+            menu.rename(tmp_path / "old-group")
+            registered.clear()
+
+    monkeypatch.setattr(smoke, "run", process)
+    with pytest.raises(RuntimeError, match="but the release is 1.8.378"):
+        smoke.smoke_install(edition, stem, tmp_path, tmp_path, expected_version="1.8.378")
