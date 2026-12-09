@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 判读圈注与手动画框各写各的图，v1.8.432）
+
+- 「手动画框」写 `x_annotated.png`，「判读圈注」也写 `x_annotated.png`：后跑的那次整张覆盖前一次。手动画好的框，点一次圈注就没了；反过来同理，界面上两次都只报「圈注完成 / 已加画框」。基线 `0b109c3` 实测圈注前后同一个文件 sha 从 `40657375b631` 变成 `b3a59c287123`。
+- 圈注改落 `x_suspect.png`（`_suspect_output_path()`），在 `_suspect` 图上再圈一次改这一份、不派生 `_suspect_suspect`；手动标注继续 `_annotated`，两者互不相干。
+- 顺带堵静默入口：没有任何截图时进「手动标注」只换了个十字光标、拖半天没反应，现在提示「先点一张截图」且不进入模式。
+- 修后同一脚本：手工文件 sha 前后一致，目录里多出 `shot_suspect.png`。新增 2 个 GUI 用例守这两件事；独立 Windows 桌面全量 **1,094 项全部通过，零失败/错误/跳过**（11m16s）。证据 `tmp/verification/annotate-file-clash-0b109c3/README.md`。
+
 ## 最新一次升级（2026-12-10 · 全量测试在隔离桌面上第一次真正全绿）
 
 - 每轮全量都固定红一项 `test_cli_actions_set_failure_exit_code`（`SHOT_FAIL: screen grab failed`）：这条用例要验「保存失败 → 带原因、退出码 1」，却让真正的 `grab_all()` 去碰系统截屏。隔离 Windows 桌面（隐藏 desktop）上真抓屏先失败，走不到被桩掉的保存步骤。危害不是少验一条，而是**每天都有一个固定红点，久了就没人看红色**。
