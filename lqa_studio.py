@@ -1268,29 +1268,18 @@ class Studio:
 
         right = Card(p, t("card_transcript"), t("hint_transcript"))
         right.pack(side="left", fill="both", expand=True, padx=(12, 0))
-        # 底部各行全部先 pack(side="bottom")，转写框（wrap）最后吃掉剩下的高度：
-        # 反过来时文本区会把高度抢光，最小窗口里下面两排按钮直接掉出窗口。
+        # 底部先留出操作空间，再让稿件填满剩余区域。
+        footer_gap = round(4 * S)
+        row_gap = round(5 * S)
         foot2 = tk.Frame(right.inner, bg=T.surface)
-        foot2.pack(side="bottom", fill="x", pady=(8, 0))
+        foot2.pack(side="bottom", fill="x", pady=(footer_gap, 0))
         Button(foot2, t("btn_open_dir"), "ghost", lambda: self._open_any(self.out_audio),
                width=118, height=32, icon=I_FOLDER).pack(side="right")
         Button(foot2, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))
 
-        # 按钮拆两行：一行五项要 528px，窄窗口（转写卡 344px）放不下
-        foot = tk.Frame(right.inner, bg=T.surface)
-        foot.pack(side="bottom", fill="x", pady=(10, 0))
-        Button(foot, t("btn_copy_all"), "ghost", self.copy_transcript, width=110,
-               icon=I_COPY, height=32).pack(side="right")
-        Button(foot, t("btn_open_txt"), "ghost", self._open_audio_txt, width=96,
-               height=32).pack(side="right", padx=(0, 8))
-        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_a),
-               width=90, height=32).pack(side="right", padx=(0, 8))
-
-        # 这两个开关原来塞在按钮行里，那行请求 954px、卡片只有 344–524px，
-        # 开关被挤成 1px（界面上根本看不到，功能等于不存在）。
         opt = tk.Frame(right.inner, bg=T.surface)
-        opt.pack(side="bottom", fill="x", pady=(8, 0))
+        opt.pack(side="bottom", fill="x", pady=(row_gap, 0))
         self.sw_auto_copy = Switch(opt, False, bg=T.surface)
         self.sw_auto_copy.pack(side="left", padx=(0, 6))
         tk.Label(opt, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim,
@@ -1300,17 +1289,26 @@ class Studio:
         tk.Label(opt, text=t("label_auto_open"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption)).pack(side="left")
 
-        # 历史转写结果单独一行：和五个按钮挤一行时，最小窗口里下拉框会被挤没
         histrow = tk.Frame(right.inner, bg=T.surface)
-        histrow.pack(side="bottom", fill="x", pady=(8, 0))
+        histrow.pack(side="bottom", fill="x", pady=(row_gap, 0))
         tk.Label(histrow, text=t("label_hist_txt"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_hist_txt = ttk.Combobox(histrow, values=[], state="readonly", width=24)
-        self.cb_hist_txt.pack(side="left", padx=(8, 0))
+        self.cb_hist_txt.pack(side="left", fill="x", expand=True, padx=(gap, 0))
         self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
 
+        # 紧跟稿件的操作：复制、另存和打开当前 TXT。
+        foot = tk.Frame(right.inner, bg=T.surface)
+        foot.pack(side="bottom", fill="x", pady=(row_gap, 0))
+        Button(foot, t("btn_copy_all"), "secondary", self.copy_transcript, width=110,
+               icon=I_COPY, height=32).pack(side="right")
+        Button(foot, t("btn_open_txt"), "ghost", self._open_audio_txt, width=96,
+               height=32).pack(side="right", padx=(0, 8))
+        Button(foot, t("btn_save_as"), "ghost", lambda: self._save_as(self.txt_a),
+               width=90, height=32).pack(side="right", padx=(0, 8))
+
         prow = tk.Frame(right.inner, bg=T.surface)
-        prow.pack(side="bottom", fill="x", pady=(0, 6))
+        prow.pack(side="bottom", fill="x", pady=(0, footer_gap))
         tk.Label(prow, text=t("label_progress"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.prog_a = Progress(prow, width=240)
         self.prog_a.pack(side="left", padx=8)
@@ -1320,8 +1318,9 @@ class Studio:
         wrap = tk.Frame(right.inner, bg=T.surface)
         wrap.pack(fill="both", expand=True)
         self.txt_a = tk.Text(wrap, bg=T.surface2, fg=T.text, bd=0, relief="flat", height=1,
-                             insertbackground=T.text, font=(T.f_num, 9),
-                             padx=12, pady=10, wrap="word")
+                             insertbackground=T.text, font=(T.f_ui, T.fs_body),
+                             padx=round(8 * S), pady=round(9 * S),
+                             spacing3=round(2 * S), wrap="word")
         ThinScroll(wrap, self.txt_a).pack(side="right", fill="y", padx=(6, 0))
         self.txt_a.pack(side="left", fill="both", expand=True)
         self.txt_a.configure(state="disabled")
