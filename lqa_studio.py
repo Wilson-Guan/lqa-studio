@@ -2231,11 +2231,9 @@ class Studio:
                                      "%d.end+1c" % old_line)
 
     def _style_hist_rows(self):
-        selected = set(self.lb_hist.curselection())
+        # 这里只画条纹和悬停；选中高亮由 Listbox 依实际选区绘制。
         for index in range(self.lb_hist.size()):
-            if index in selected:
-                background = T.accent_soft
-            elif index == self._hist_hover_row:
+            if index == self._hist_hover_row:
                 background = T.surface3
             else:
                 background = T.surface2 if index % 2 == 0 else T.surface3
@@ -3174,7 +3172,7 @@ class Studio:
         self.hist_list_host.pack(fill="both", expand=True)
         self.lb_hist = tk.Listbox(self.hist_list_host, bg=T.surface2, fg=T.text, bd=0,
                                   relief="flat", font=(T.f_ui, T.fs_body),
-                                  selectbackground=T.accent_soft, selectforeground=T.text,
+                                  selectbackground=T.accent, selectforeground=T.on_accent,
                                   activestyle="none", selectborderwidth=0,
                                   exportselection=False, highlightthickness=0)
         self.lb_hist.pack(side="left", fill="both", expand=True)
@@ -3395,13 +3393,16 @@ class Studio:
         self._do_history_search()
 
     def _hist_append(self, rows, *, known_missing=False):
+        kinds = {"shot": t("nav_shot"), "audio": t("nav_audio"),
+                 "video": t("nav_screen"), "screen": t("nav_screen")}
+        gone = t("hist_missing").strip()
         for rkind, path, name, size, text, created in rows:
             when = time.strftime("%m-%d %H:%M", time.localtime(created))
-            klabel = {"shot": "#", "audio": "♪", "video": "▶"}.get(rkind, rkind)
+            kind = kinds.get(rkind, rkind)
             missing = known_missing or is_path_confirmed_missing(path)
-            gone = "  " + t("hist_missing") if missing else ""
-            self.lb_hist.insert("end", "%s  %s   ·   %s   ·   %s%s" %
-                                (klabel, when, human_size(size or 0), name, gone))
+            # 把类型和失效提示留在行首，长文件名裁切时也能辨认。
+            label = f"{kind}  {gone}" if missing else kind
+            self.lb_hist.insert("end", f"  {label}   ·   {when}   ·   {human_size(size or 0)}   ·   {name}")
             self._hist_paths.append(path)
             self._hist_texts.append(text or "")
         self._style_hist_rows()
