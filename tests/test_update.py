@@ -81,6 +81,71 @@ def test_apply_update_rejects_unsafe_zip_paths(tmp_path, member_name):
     assert not (tmp_path.parent / "escape.txt").exists()
 
 
+@pytest.mark.parametrize("members", [
+    [
+        ("release/LQA Studio.exe", b"first"),
+        ("release/./LQA Studio.exe", b"alias"),
+    ],
+    [
+        ("release/LQA Studio.exe", b"file"),
+        ("release/LQA Studio.exe/extra.txt", b"child"),
+    ],
+    [
+        ("release/LQA Studio.exe/extra.txt", b"child"),
+        ("release/LQA Studio.exe", b"file"),
+    ],
+    [
+        ("release/conflict", b"file"),
+        ("release/conflict/", b"directory"),
+    ],
+], ids=["normalized-duplicate", "file-before-child", "child-before-file",
+        "file-directory-collision"])
+def test_apply_update_rejects_ambiguous_zip_members(tmp_path, members):
+    """重复目标或文件/目录冲突不能靠 extractall 的顺序决定最终内容。"""
+    package = tmp_path / "ambiguous.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        for name, content in members:
+            archive.writestr(name, content)
+
+    assert utils.apply_update(package, tmp_path / "installed app") == (
+        False, "unsafe_archive")
+    assert not (tmp_path / "_update_tmp").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extraction paths")
+@pytest.mark.parametrize("alternate_name", ["Notes.txt", "notes.txt "])
+def test_apply_update_rejects_windows_path_aliases_without_touching_stage(
+        tmp_path, alternate_name):
+    previous_stage = tmp_path / "_update_tmp"
+    previous_stage.mkdir()
+    original = previous_stage / "notes.txt"
+    original.write_bytes(b"previous staging")
+    package = tmp_path / "alias.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("release/notes.txt", b"first")
+        archive.writestr(f"release/{alternate_name}", b"second")
+
+    assert utils.apply_update(package, tmp_path / "installed app") == (
+        False, "unsafe_archive")
+    assert list(previous_stage.iterdir()) == [original]
+    assert original.read_bytes() == b"previous staging"
+
+
+@pytest.mark.parametrize("directory_first", [True, False], ids=["dir-first", "file-first"])
+def test_apply_update_accepts_one_explicit_directory(tmp_path, monkeypatch, directory_first):
+    monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="win32"))
+    package = tmp_path / "ordered.zip"
+    members = [("release/", b""), ("release/LQA Studio.exe", b"synthetic exe")]
+    with zipfile.ZipFile(package, "w") as archive:
+        for name, content in (members if directory_first else reversed(members)):
+            archive.writestr(name, content)
+
+    ok, helper = utils.apply_update(package, tmp_path / "installed app")
+    assert ok and Path(helper).is_file()
+    assert (tmp_path / "_update_tmp" / "release" / "LQA Studio.exe").read_bytes() == (
+        b"synthetic exe")
+
+
 def test_apply_update_keeps_macos_bundle_layout(tmp_path, monkeypatch):
     monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="darwin"))
     package = tmp_path / "upd.zip"

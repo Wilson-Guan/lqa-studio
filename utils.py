@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.406"
+APP_VER = "1.8.407"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -480,17 +480,20 @@ def clean_update_leftovers(app_dir, tmp_age_hours=1):
 
 
 def _zip_members_are_safe(package, destination):
+    """检查更新包成员路径及其目标是否唯一、无文件/目录冲突。"""
     root = os.path.normcase(os.path.abspath(destination))
+    members = {}
+    parents = set()
     for member in package.infolist():
-        name = str(member.filename or "")
-        if not name:
-            continue
-        normalized = name.replace(chr(92), "/")
-        if ("\x00" in normalized or normalized.startswith("/")
-                or re.match(r"^[A-Za-z]:($|/)", normalized)):
+        normalized = member.orig_filename.replace(chr(92), "/")
+        parts = normalized.split("/")
+        if (not normalized or "\x00" in normalized or normalized.startswith("/")
+                or ".." in parts or re.match(r"^[A-Za-z]:", normalized)):
             return False
-        candidate = os.path.normcase(os.path.abspath(
-            os.path.join(root, *normalized.split("/"))))
+        if os.name == "nt" and any(re.search(r'[<>:"|?*]|[. ]$', part)
+                                   for part in parts if part not in ("", ".")):
+            return False
+        candidate = os.path.normcase(os.path.abspath(os.path.join(root, *parts)))
         try:
             inside = os.path.commonpath((root, candidate)) == root
         except ValueError:
@@ -500,6 +503,17 @@ def _zip_members_are_safe(package, destination):
         mode = (member.external_attr >> 16) & 0xFFFF
         if stat.S_ISLNK(mode):
             return False
+        is_dir = member.is_dir()
+        if (candidate == root or candidate in members
+                or (not is_dir and candidate in parents)):
+            return False
+        parent = os.path.dirname(candidate)
+        while parent != root and parent not in parents:
+            if members.get(parent) is False:
+                return False
+            parents.add(parent)
+            parent = os.path.dirname(parent)
+        members[candidate] = is_dir
     return True
 
 
@@ -509,15 +523,15 @@ def apply_update(zip_path, app_dir, *, lite=False):
     import zipfile as _zipfile
     try:
         tmp = os.path.join(os.path.dirname(zip_path), "_update_tmp")
-        if os.path.isdir(tmp):
-            try:
-                _shutil.rmtree(tmp)
-            except OSError as error:
-                append_failure_log(os.path.join(app_dir, "logs"), "update", str(error))
-                return False, "stage_busy"
         with _zipfile.ZipFile(zip_path) as z:
             if not _zip_members_are_safe(z, tmp):
                 return False, "unsafe_archive"
+            if os.path.isdir(tmp):
+                try:
+                    _shutil.rmtree(tmp)
+                except OSError as error:
+                    append_failure_log(os.path.join(app_dir, "logs"), "update", str(error))
+                    return False, "stage_busy"
             z.extractall(tmp)
         is_mac = sys.platform == "darwin"
         exe_name = "LQA Studio Lite.exe" if lite else "LQA Studio.exe"
