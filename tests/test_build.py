@@ -3,6 +3,8 @@
 
 之前 build.py 直接删掉 build/dist 再打包，坏版本照样能发出去。
 """
+import os
+
 import pytest
 
 import build
@@ -46,3 +48,21 @@ def test_passing_tests_then_build(monkeypatch):
     assert build.main() == 0
     assert "pytest" in calls[0]
     assert "PyInstaller" in calls[1]
+
+
+def test_installer_version_tracks_app_ver(tmp_path):
+    """安装包版本号必须跟着 APP_VER 走，不能留硬写的旧版本。"""
+    import re
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name in ("installer.iss", "installer_lite.iss"):
+        text = open(os.path.join(root, name), encoding="utf-8").read()
+        assert "AppVersion={#AppVer}" in text, "%s 又写死了版本号" % name
+        assert "#ifndef AppVer" in text, "%s 缺少 AppVer 的默认值兜底" % name
+        # 不应再出现形如 AppVersion=1.8.x 的字面量
+        assert not re.search(r"^AppVersion=\d", text, re.M), name
+
+    workflow = open(os.path.join(root, ".github", "workflows", "build.yml"),
+                    encoding="utf-8").read()
+    assert "/DAppVer=" in workflow, "CI 构建安装包时要传入 APP_VER"
+    assert "APP_VER" in workflow

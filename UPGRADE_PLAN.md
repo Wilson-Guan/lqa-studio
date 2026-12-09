@@ -132,6 +132,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最近一次升级（2026-12-10 · 安装包版本号跟 APP_VER 走，v1.8.426）
+
+- `installer.iss` 写死 `AppVersion=1.8.23`、`installer_lite.iss` 写死 `1.8.27`，而应用已是 1.8.425：「应用和功能」里显示的安装版本停在几个月前，用户报版本时对不上，且没有门禁守着这两个数字。
+- 两个 `.iss` 改用 `AppVersion={#AppVer}`，文件头 `#ifndef AppVer` 兜底成 `0.0.0`（明显不对好过静默过期）；CI 从 `utils.py` 取 `APP_VER`，用 `/DAppVer=` 传给两次 ISCC，解析或编译失败即中止发布。新增门禁用例守住「不得再写死版本」。
+- 本机没有 Inno Setup，`.iss` 的实际编译只能由 CI 证明；`compileall` 通过，`test_build` / `test_release_install_smoke` / `test_end_to_end` 共 **108 项**通过。证据 `tmp/verification/installer-version-7cae3c7/README.md`。
+
 ## 最近一次升级（2026-12-10 · 录音撞 4GB 上限时停下并保住文件，v1.8.425）
 
 - WAV 的 `data` 长度是 32 位：48kHz 立体声 16bit 录到约 6 小时 12 分后，`struct.pack("<I", …)` 直接抛错——头部再也写不回去，采集线程却继续往尾巴追加，文件变成「有数据、头里长度停在 4GB」，多出来的部分等于丢失；异常还被记成 `device`，界面显示一句看不懂的英文。

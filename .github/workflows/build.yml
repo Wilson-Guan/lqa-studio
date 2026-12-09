@@ -110,10 +110,19 @@ jobs:
         run: choco install innosetup -y --no-progress
 
       - name: Build installers
-        shell: cmd
+        shell: pwsh
         run: |
-          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
-          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer_lite.iss
+          # 安装包里的版本号跟 utils.py 的 APP_VER 走：硬写过的 1.8.23 曾一直
+          # 挂在「应用和功能」里，用户报版本时对不上。
+          $line = Select-String -Path utils.py -Pattern '^APP_VER = "(\d+\.\d+\.\d+)"' | Select-Object -First 1
+          if (-not $line) { throw "utils.py 里找不到 APP_VER" }
+          $ver = $line.Matches[0].Groups[1].Value
+          Write-Host "installer version: $ver"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc /DAppVer=$ver installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer.iss 构建失败（$LASTEXITCODE）" }
+          & $iscc /DAppVer=$ver installer_lite.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer_lite.iss 构建失败（$LASTEXITCODE）" }
 
       - name: Verify release assets
         shell: pwsh
