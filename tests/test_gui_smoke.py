@@ -5225,8 +5225,13 @@ def test_runtime_text_output_localized(studio_app, monkeypatch, tmp_path):
     monkeypatch.setattr(term, "check_terms",
                         lambda line, terms: [("magic", "可疑", ""),
                                              ("castle", "一致", "")])
+
+    def compare_terms():
+        token = studio._term_request = object()
+        return run(lambda: studio._term_worker("magic castle", token))
+
     set_lang("en")
-    body = run(lambda: studio._term_worker("magic castle"))
+    body = compare_terms()
     assert "Suspect" in body and "Match" in body, body
     assert not cjk.search(body), body
 
@@ -5247,10 +5252,110 @@ def test_runtime_text_output_localized(studio_app, monkeypatch, tmp_path):
     assert "missing" in body2 and "newlines" in body2 and "padding" in body2, body2
 
     set_lang("zh")
-    body_zh = run(lambda: studio._term_worker("magic castle"))
+    body_zh = compare_terms()
     assert cjk.search(body_zh), "中文界面应显示中文状态"
     set_lang("zh")
     root.update()
+
+
+@pytest.fixture()
+def pending_term_checks(studio_app, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+    import terminology
+
+    studio, _root = studio_app
+    exports = tmp_path / "term-exports"
+    studio.out_root = str(exports)
+    pending = {}
+    failing = set()
+    monkeypatch.setattr(terminology, "load_terms", lambda: {})
+
+    def check(text, _terms):
+        if text in failing:
+            raise OSError(f"cannot compare {text}")
+        return [(text, "一致", "")]
+
+    def defer(*, target, args, daemon):
+        return SimpleNamespace(start=lambda: pending.update({args[0]: (target, args)}))
+
+    def start(text):
+        studio.txt_term.replace("1.0", "end", text)
+        with monkeypatch.context() as threads:
+            threads.setattr(studio_module, "threading", SimpleNamespace(Thread=defer))
+            studio._do_term_check()
+
+    def finish(text):
+        target, args = pending.pop(text)
+        messages = []
+        with monkeypatch.context() as queued:
+            queued.setattr(studio.q, "put", messages.append)
+            target(*args)
+        for message in messages:
+            studio._handle(message)
+
+    monkeypatch.setattr(terminology, "check_terms", check)
+    return studio, exports, start, finish, failing
+
+
+@pytest.mark.parametrize("earlier_first", [True, False])
+@pytest.mark.parametrize("earlier_fails", [True, False])
+def test_term_comparison_discards_superseded_completion(pending_term_checks, earlier_first,
+                                                       earlier_fails):
+    import csv
+
+    import lqa_studio as studio_module
+
+    studio, exports, start, finish, failing = pending_term_checks
+    older, newer = "Old glossary input", "New glossary input"
+    if earlier_fails:
+        failing.add(older)
+    start(older)
+    start(newer)
+    if not earlier_first:
+        finish(newer)
+    status_before = studio.lb_lang_info.cget("text")
+    log_before = studio.txt_lang.get("1.0", "end-1c")
+    rows_before = getattr(studio, "_term_results", None)
+    finish(older)
+
+    assert studio.lb_lang_info.cget("text") == status_before
+    assert studio.txt_lang.get("1.0", "end-1c") == log_before
+    assert getattr(studio, "_term_results", None) == rows_before
+    if earlier_first:
+        assert status_before == studio_module.t("msg_term_loading")
+        studio._export_term_csv()
+        assert not list(exports.glob("*.csv"))
+        finish(newer)
+    assert studio.lb_lang_info.cget("text") == studio_module.t("msg_ready")
+    assert newer in studio.txt_lang.get("1.0", "end-1c")
+    assert studio._term_results == [(newer, "一致", newer, "")]
+    studio._export_term_csv()
+    path, = exports.glob("*.csv")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        assert list(csv.reader(stream))[1:] == [[newer, "一致", newer, ""]]
+
+
+def test_term_comparison_failure_cannot_export_previous_rows(pending_term_checks, monkeypatch):
+    import lqa_studio as studio_module
+
+    studio, exports, start, finish, failing = pending_term_checks
+    start("Successful glossary input")
+    finish("Successful glossary input")
+    assert studio._term_results
+    failing.add("Broken glossary input")
+    start("Broken glossary input")
+    toast = Mock()
+    monkeypatch.setattr(studio.toast, "show", toast)
+    studio._export_term_csv()
+    assert not list(exports.glob("*.csv"))
+    finish("Broken glossary input")
+    studio._export_term_csv()
+    assert not list(exports.glob("*.csv"))
+    assert not studio._term_results and toast.call_count == 2
+    assert studio.lb_lang_info.cget("text") == studio_module.t("msg_ready")
+    assert "cannot compare Broken glossary input" in studio.txt_lang.get("1.0", "end-1c")
 
 
 def test_format_check_records_repeated_placeholders(studio_app, tmp_path):

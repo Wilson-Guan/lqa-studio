@@ -2328,10 +2328,12 @@ class Studio:
         if not text:
             self.toast.show(t("msg_term_empty"), "warn")
             return
+        token = self._term_request = object()
+        self._term_results = []
         self.lb_lang_info.configure(text=t("msg_term_loading"))
-        threading.Thread(target=self._term_worker, args=(text,), daemon=True).start()
+        threading.Thread(target=self._term_worker, args=(text, token), daemon=True).start()
 
-    def _term_worker(self, text):
+    def _term_worker(self, text, token):
         try:
             import terminology
             terms = terminology.load_terms()
@@ -2348,13 +2350,11 @@ class Studio:
                     out_lines.append("%s [%s] %s%s" % (mark.get(st, st), status.get(st, st), w,
                                                        ("  ← " + zh) if zh else ""))
                     collect.append((line[:40], st, w, zh))
-            self.q.put(("log_lang", "\n".join(out_lines) or tr("(无匹配)")))
-            self.q.put(("term_done", collect))
-            self.q.put(("status", t("msg_ready")))
-            self.q.put(("info", t("msg_ready")))
-        except Exception as e:
-            self.q.put(("info", t("msg_ready")))
-            self.q.put(("log_lang", tr("术语比对失败：%s") % e))
+            report = "\n".join(out_lines) or tr("(无匹配)")
+        except Exception as error:
+            collect = None
+            report = tr("术语比对失败：%s") % error
+        self.q.put(("term_done", token, collect, report))
 
     def _open_any(self, path, reveal=False):
         """打开文件/目录（或在文件夹里定位）。失败要说话——点了没反应最让人困惑。"""
@@ -4870,7 +4870,15 @@ class Studio:
             if pending:
                 self.toast.show(t("msg_batch_pending") % pending, "warn")
         elif kind == "term_done":
-            self._term_results = val
+            token, rows, report = val
+            if token is not getattr(self, "_term_request", None):
+                return
+            self._term_results = rows if rows is not None else []
+            self._append(self.txt_lang, report)
+            ready = t("msg_ready")
+            if rows is not None:
+                self.status(ready)
+            self.lb_lang_info.configure(text=ready)
         elif kind == "root_size":
             try:
                 self.lb_root_size.configure(text=tr("占 %s") % val)
