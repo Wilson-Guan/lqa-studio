@@ -6124,24 +6124,33 @@ class Studio:
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
             return
-        other = filedialog.askopenfilename(filetypes=[("图片", "*.png *.jpg *.jpeg")],
-                                            title="选另一张截图对比")
+        other = filedialog.askopenfilename(filetypes=[(t("filetype_image"), "*.png *.jpg *.jpeg")],
+                                            title=t("diff_title"))
         if not other:
+            return
+        if os.path.abspath(other) == os.path.abspath(path):
+            self.toast.show(t("msg_diff_same"), "warn")
             return
         try:
             import annotate
             from PIL import Image
-            im1, im2 = Image.open(path), Image.open(other)
-            out = annotate.diff_images(im1, im2)
-            out_path = path.replace(os.path.splitext(path)[1], "_diff.png")
+            with Image.open(path) as first, Image.open(other) as second:
+                first.load()
+                second.load()
+                size1, size2 = first.size, second.size
+                out = annotate.diff_images(first, second)
+            # 输出名按扩展名派生：以前是 `path.replace(ext, "_diff.png")`，
+            # 目录名里带 ".png" 会把目录也替换掉（写进不存在的路径），
+            # 没有扩展名时 replace("") 会在每个字符之间塞后缀——两种都只报「对比失败」。
+            out_path = os.path.splitext(path)[0] + "_diff.png"
             out.save(out_path)
             self._hist_add("shot", out_path)
             self._load_gallery()
             self._show_gal(out_path)
-            if im1.size != im2.size:
+            if size1 != size2:
                 # 尺寸不同只能等比缩放后比：说清楚，免得把「整体错位」当成真差异
                 self.toast.show(t("msg_diff_resized") % (
-                    im1.size[0], im1.size[1], im2.size[0], im2.size[1]), "warn")
+                    size1[0], size1[1], size2[0], size2[1]), "warn")
             else:
                 self.toast.show(tr("差异图已生成：%s") % os.path.basename(out_path), "ok")
         except Exception as e:

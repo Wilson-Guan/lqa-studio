@@ -11426,3 +11426,76 @@ def test_backup_row_fits_with_long_text_in_every_language(studio_app, tmp_path):
     finally:
         set_lang("zh")
     root.update()
+
+
+def test_diff_output_follows_extension_not_string_replace(studio_app, monkeypatch, tmp_path):
+    """差异图的落点按扩展名派生：目录名里带 .png、或截图没有扩展名，都不能把路径弄坏。
+
+    以前是 `path.replace(os.path.splitext(path)[1], "_diff.png")`：
+    目录叫 `v1.png` 时连目录一起换掉（写进不存在的路径），没有扩展名时
+    `replace("")` 会在每个字符之间塞后缀——两种都只报一句「对比失败」。
+    """
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_shot = str(tmp_path)
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_show_gal", lambda self, path: None)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    sub = tmp_path / "v1.png"
+    sub.mkdir()
+    current = sub / "a.png"
+    Image.new("RGB", (120, 90), (10, 10, 10)).save(current)
+    other = tmp_path / "other.png"
+    Image.new("RGB", (120, 90), (200, 40, 40)).save(other)
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(other))
+
+    studio._gal_cur = str(current)
+    studio._do_diff()
+    made = sorted(p.name for p in sub.iterdir())
+    assert made == ["a.png", "a_diff.png"], made
+    assert shown[-1][1] == "ok", shown[-1]
+
+    bare = tmp_path / "shot"
+    Image.new("RGB", (120, 90), (10, 10, 10)).save(bare, format="PNG")
+    studio._gal_cur = str(bare)
+    studio._do_diff()
+    assert (tmp_path / "shot_diff.png").exists()
+    assert not [p.name for p in tmp_path.iterdir() if "_diff.png" in p.name and p.name != "shot_diff.png"]
+    root.update()
+
+
+def test_diff_refuses_same_image(studio_app, monkeypatch, tmp_path):
+    """拿同一张图跟自己比只会得到一张全黑图：直接说清楚，别生成文件。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_shot = str(tmp_path)
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (60, 40), (5, 5, 5)).save(shot)
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(shot))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._gal_cur = str(shot)
+    studio._do_diff()
+
+    assert shown and shown[-1][1] == "warn", shown
+    assert sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".png") == ["shot.png"]
+    root.update()
+
+
+def test_diff_button_label_matches_what_it_does():
+    """它比的是两张截图，标签不能再写「与语言包比对」。"""
+    import i18n
+
+    for lang in ("zh", "en", "ja", "ko"):
+        label = i18n.STRINGS[lang]["btn_diff"]
+        assert "语言包" not in label and "lang pack" not in label.lower(), (lang, label)
+    assert "差异" in i18n.STRINGS["zh"]["btn_diff"]
