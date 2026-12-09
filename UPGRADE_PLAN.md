@@ -131,6 +131,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 设置文件读坏不再静默回默认值，v1.8.430）
+
+- `load_settings()` 过去只有一句 `except Exception: raw = {}`：settings.json 被写坏（断电、同步盘半截、手工改漏引号）时界面一切正常、实际全是默认值，而且关窗必调 `save_settings()` 把坏文件直接覆盖——原始内容彻底消失。工作区里那份 `settings.json.bak-20261204_212206` 说明这事真发生过，但程序既不留坏文件、也不留好副本。
+- 现在读不出来时：① 原文件逐字节另存 `settings.json.bad-<时间戳>`；② 按时间从新到旧找 `settings.json.bak-*`，用最近一份能读成对象的恢复（坏备份跳过），恢复成功才回写，否则保持默认值、**不写盘**；③ 原因进 `LAST_LOAD_ERROR`，启动后状态栏 + toast 明说用的是什么、原文件存哪了。`save_settings()` 改为替换成功后才把旧内容留成 `settings.json.bak-*`（只留 3 份、内容相同不重复、坏文件不当备份），顺手把临时文件改二进制写（文本模式在 Windows 换 CRLF，导致「旧==新」永不成立、每次保存都白留一份）。
+- 基线 `3a4835a` 对照：坏文件后不报错、下次保存即覆盖、有备份也不恢复；修后留证、报错、从备份恢复并回写。编译 35 个文件；`test_utils` 117 项、`test_i18n_source` 18、`test_end_to_end` 88、`test_gui_smoke` 相关 11 项通过；独立 Windows 桌面全量 **1,091 项：1,090 通过、1 项失败**，失败项 `test_cli_actions_set_failure_exit_code` 是隐藏桌面上真实截屏失败所致（可见桌面单项通过，未碰该代码）。证据 `tmp/verification/settings-corruption-2bb8eee/README.md`。
+
 ## 最新一次升级（2026-12-10 · 选语言包时当场验库，v1.8.429）
 
 - `pick_langdb()` 过去只要文件选得中就直接写设置：点到普通 `.db`、空文件或别的 sqlite 也会被保存，之后语言包页永远「搜不到台词」，而设置页看起来一切正常。
