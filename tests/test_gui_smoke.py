@@ -8441,7 +8441,7 @@ def test_self_update_saves_pending_transcript_before_launch(
                         lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
     monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
     monkeypatch.setattr(studio_module, "download_release", download)
-    monkeypatch.setattr(studio_module, "apply_update", lambda *_: (True, str(tmp_path / "helper")))
+    monkeypatch.setattr(studio_module, "apply_update", lambda *_, **__: (True, str(tmp_path / "helper")))
     monkeypatch.setattr(studio_module, "subprocess", SimpleNamespace(Popen=helper))
 
     with ThreadPoolExecutor(max_workers=1) as workers:

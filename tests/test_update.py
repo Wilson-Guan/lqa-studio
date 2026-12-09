@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """自动更新替换脚本 apply_update 的隔离测试（临时目录，不碰真实安装）。"""
 import os
+from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 import zipfile
@@ -10,46 +12,69 @@ import zipfile
 import utils
 
 
-def _make_zip(tmp_path):
-    zip_path = str(tmp_path / "upd.zip")
-    with zipfile.ZipFile(zip_path, "w") as z:
-        z.writestr("LQA Studio/LQA Studio.exe", b"fake-exe")
-        z.writestr("LQA Studio/_internal/data.txt", b"data")
-    return zip_path
+def _make_zip(path, name):
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr(f"{name}/{name}.exe", b"fake-exe")
+        package.writestr(f"{name}/_internal/data.txt", b"data")
+    return path
 
 
-def _make_app(tmp_path):
-    app_dir = str(tmp_path / "app")
-    os.makedirs(os.path.join(app_dir, "_internal"))
-    with open(os.path.join(app_dir, "LQA Studio.exe"), "wb") as fh:
-        fh.write(b"old-exe")
-    with open(os.path.join(app_dir, "_internal", "old.txt"), "wb") as fh:
-        fh.write(b"x")
-    return app_dir
+@pytest.mark.skipif(sys.platform != "win32", reason="update.bat only runs on Windows")
+@pytest.mark.parametrize("lite,name", [(False, "LQA Studio"), (True, "LQA Studio Lite")],
+                         ids=["pro", "lite"])
+def test_apply_update_replaces_and_restarts_requested_edition(tmp_path, lite, name):
+    app_dir = tmp_path / "installed app"
+    internal = app_dir / "_internal"
+    internal.mkdir(parents=True)
+    (internal / "old.txt").write_bytes(b"x")
+    exe = app_dir / f"{name}.exe"
+    exe.write_bytes(b"old-exe")
+    other = app_dir / ("LQA Studio.exe" if lite else "LQA Studio Lite.exe")
+    other.write_bytes(b"not part of this update")
+    package = _make_zip(tmp_path / "upd.zip", name)
 
-
-def test_apply_update_generates_bat(tmp_path):
-    if sys.platform != "win32":
-        pytest.skip("update.bat 只在 Windows 生成；macOS 走 update.sh")
-    app_dir = _make_app(tmp_path)
-    ok, bat = utils.apply_update(_make_zip(tmp_path), app_dir)
+    ok, result = utils.apply_update(package, app_dir, lite=lite)
     assert ok
-    assert os.path.exists(bat)
-    content = open(bat, encoding="utf-8").read()
-    assert "LQA Studio.exe" in content
-    assert app_dir in content
+    helper = Path(result)
+    lines = helper.read_text(encoding="utf-8").splitlines()
+    restart = f'start "" "{exe}"'
+    assert [line for line in lines if line.startswith("start ")] == [restart]
+    assert f'del /q "{exe}" 2>nul' in lines
+    source = tmp_path / "_update_tmp" / name
+    assert f'xcopy /e /y /q "{source}\\*" "{app_dir}\\" >nul' in lines
+    lines[lines.index(restart)] = "rem synthetic executable"
+    helper.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    subprocess.run(["cmd", "/c", str(helper)], timeout=60)
+
+    assert exe.read_bytes() == b"fake-exe"
+    assert other.read_bytes() == b"not part of this update"
+    assert (internal / "data.txt").read_bytes() == b"data"
+    assert not (internal / "old.txt").exists()
+    assert not (app_dir / name).exists()
 
 
-def test_apply_update_replaces(tmp_path):
-    if sys.platform != "win32":
-        return  # bat 只在 Windows 有意义
-    app_dir = _make_app(tmp_path)
-    ok, bat = utils.apply_update(_make_zip(tmp_path), app_dir)
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_apply_update_does_not_generate_helper_without_app(tmp_path, monkeypatch, platform):
+    monkeypatch.setattr(utils, "sys", SimpleNamespace(platform=platform))
+    package = tmp_path / "upd.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("notes.txt", b"no app bundle")
+    assert utils.apply_update(package, tmp_path / "installed app") == (False, "missing_app")
+    assert not list((tmp_path / "_update_tmp").glob("_update.*"))
+
+
+def test_apply_update_keeps_macos_bundle_layout(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="darwin"))
+    package = tmp_path / "upd.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("release/LQA Studio.app/Contents/Info.plist", b"synthetic bundle")
+    app_dir = tmp_path / "installed app"
+    ok, result = utils.apply_update(package, app_dir)
     assert ok
-    subprocess.run(["cmd", "/c", bat], timeout=60)
-    assert open(os.path.join(app_dir, "LQA Studio.exe"), "rb").read() == b"fake-exe"
-    assert os.path.exists(os.path.join(app_dir, "_internal", "data.txt"))
-    assert not os.path.exists(os.path.join(app_dir, "_internal", "old.txt"))
+    bundle = tmp_path / "_update_tmp" / "release" / "LQA Studio.app"
+    lines = Path(result).read_text(encoding="utf-8").replace("\\", "/").splitlines()
+    assert f'cp -R "{bundle.as_posix()}" "{app_dir.as_posix()}/"' in lines
+    assert f'open "{app_dir.as_posix()}/LQA Studio.app"' in lines
 
 
 def test_pick_release_asset_matches_edition():
@@ -150,9 +175,8 @@ def test_download_release_publishes_only_complete_package(tmp_path, monkeypatch,
     import io
     import json
     import urllib.request
-    from pathlib import Path
 
-    source = Path(_make_zip(tmp_path)).read_bytes()
+    source = _make_zip(tmp_path / "upd.zip", "LQA Studio").read_bytes()
     dest = tmp_path / "_update.zip"
     previous = b"previous package" if existing else None
     if previous is not None:
@@ -279,7 +303,6 @@ def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatc
 @pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
 def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, monkeypatch, language, lite):
     import queue
-    from types import SimpleNamespace
     from unittest.mock import Mock, call
 
     import i18n
@@ -298,7 +321,8 @@ def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, m
     monkeypatch.setattr(studio_module, "check_update",
                         lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
     monkeypatch.setattr(studio_module, "download_release", lambda *args, **kwargs: (True, str(package)))
-    monkeypatch.setattr(studio_module, "apply_update", lambda *args: (True, script))
+    prepare = Mock(return_value=(True, script))
+    monkeypatch.setattr(studio_module, "apply_update", prepare)
     monkeypatch.setattr(studio_module, "subprocess", SimpleNamespace(Popen=launch))
 
     def handle_events():
@@ -311,6 +335,7 @@ def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, m
         studio._update_busy = True
         studio._update_worker()
         assert studio._update_busy
+        prepare.assert_called_once_with(str(package), str(tmp_path), lite=lite)
         launch.assert_not_called()
         handle_events()
         assert not studio._update_busy
@@ -335,6 +360,48 @@ def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, m
         studio.root.destroy.assert_called_once()
     finally:
         i18n.set_lang(previous)
+
+
+@pytest.mark.parametrize("language", ["zh", "en", "ja", "ko"])
+@pytest.mark.parametrize("lite", [False, True], ids=["pro", "lite"])
+def test_update_rejects_package_with_wrong_edition(tmp_path, monkeypatch, language, lite):
+    import queue
+    from unittest.mock import Mock
+
+    import i18n
+    import lqa_studio as studio_module
+
+    studio = studio_module.Studio.__new__(studio_module.Studio)
+    studio.st, studio.q, studio.is_lite = {}, queue.Queue(), not lite
+    studio._update_busy = True
+    opposite = "LQA Studio" if lite else "LQA Studio Lite"
+    installed_name = "LQA Studio Lite.EXE" if lite else "LQA Studio.EXE"
+    package = _make_zip(tmp_path / "_update.zip", opposite)
+    monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(studio_module, "sys", SimpleNamespace(
+        platform="win32", frozen=True, executable=str(tmp_path / installed_name)))
+    monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
+    monkeypatch.setattr(studio_module, "check_update",
+                        lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
+    download = Mock(return_value=(True, str(package)))
+    monkeypatch.setattr(studio_module, "download_release", download)
+    previous = i18n.get_lang()
+    try:
+        i18n.set_lang(language)
+        studio._update_worker()
+        assert download.call_args.kwargs["lite"] is lite
+        reason = i18n.STRINGS[language]["msg_apply_missing_app"]
+        assert list(studio.q.queue) == [
+            ("status", i18n.t("msg_downloading") % "v9.9.9"),
+            ("status", i18n.t("msg_applying")),
+            ("toast", (i18n.t("msg_apply_fail") % reason, "err")),
+            ("status", i18n.t("msg_ready")),
+        ]
+        assert not studio._update_busy
+    finally:
+        i18n.set_lang(previous)
+    assert not list((tmp_path / "_update_tmp").glob("_update.*"))
 
 
 @pytest.mark.parametrize("configured_repo", [None, "", "tester/alternate-releases"])

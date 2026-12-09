@@ -28,7 +28,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.398"
+APP_VER = "1.8.399"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -478,7 +478,7 @@ def clean_update_leftovers(app_dir, tmp_age_hours=1):
     return removed
 
 
-def apply_update(zip_path, app_dir):
+def apply_update(zip_path, app_dir, *, lite=False):
     """解压 zip，生成替换脚本（Windows update.bat / Mac update.sh）。返回 (True, 脚本路径) 或 (False, 错误)。"""
     import shutil as _shutil
     import zipfile as _zipfile
@@ -489,6 +489,7 @@ def apply_update(zip_path, app_dir):
         with _zipfile.ZipFile(zip_path) as z:
             z.extractall(tmp)
         is_mac = sys.platform == "darwin"
+        exe_name = "LQA Studio Lite.exe" if lite else "LQA Studio.exe"
         new_dir = None
         if is_mac:
             for root, dirs, _files in os.walk(tmp):
@@ -497,11 +498,11 @@ def apply_update(zip_path, app_dir):
                     break
         else:
             for root, _dirs, files in os.walk(tmp):
-                if "LQA Studio.exe" in files:
+                if exe_name in files:
                     new_dir = root
                     break
-        if not new_dir:
-            new_dir = tmp
+        if new_dir is None:
+            return False, "missing_app"
         if is_mac:
             sh = os.path.join(tmp, "_update.sh")
             lines = [
@@ -517,14 +518,15 @@ def apply_update(zip_path, app_dir):
             os.chmod(sh, 0o755)
             return True, sh
         bat = os.path.join(tmp, "_update.bat")
+        app_exe = "%s\\%s" % (app_dir, exe_name)
         lines = [
             "@echo off",
             "chcp 65001 >nul",
             "timeout /t 2 /nobreak >nul",
             'rd /s /q "%s\\_internal" 2>nul' % app_dir,
-            'del /q "%s\\LQA Studio.exe" 2>nul' % app_dir,
+            'del /q "%s" 2>nul' % app_exe,
             'xcopy /e /y /q "%s\\*" "%s\\" >nul' % (new_dir, app_dir),
-            'start "" "%s\\LQA Studio.exe"' % app_dir,
+            'start "" "%s"' % app_exe,
             'del "%%~f0"',
         ]
         with open(bat, "w", encoding="utf-8") as fh:

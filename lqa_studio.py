@@ -4646,6 +4646,10 @@ class Studio:
 
     def _update_worker_inner(self):
         repo = self.st.get("update_repo") or None
+        lite = bool(getattr(self, "is_lite", False))
+        if sys.platform == "win32" and getattr(sys, "frozen", False):
+            executable = os.path.basename(sys.executable).casefold()
+            lite = {"lqa studio.exe": False, "lqa studio lite.exe": True}.get(executable, lite)
         r = check_update(APP_VER, repo)
         if not r.get("ok"):
             # 查不到 ≠ 已是最新：把原因说出来，否则用户会以为检查过了
@@ -4671,7 +4675,7 @@ class Studio:
             self.q.put(("status", t("msg_downloading") % ("%.0f%% · %.0fMB" % (pct, done / 1048576.0))))
         # 传 lite：release 里同时有 Pro/Lite 两个 zip，别把 Pro 用户换成 Lite
         ok, res = download_release(latest, zip_path, repo=repo, progress=prog,
-                                   lite=bool(getattr(self, "is_lite", False)))
+                                    lite=lite)
         if not ok:
             code, detail = res
             if detail:
@@ -4688,9 +4692,10 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
             return
         self.q.put(("status", t("msg_applying")))
-        ok, script = apply_update(zip_path, HERE)
+        ok, script = apply_update(zip_path, HERE, lite=lite)
         if not ok:
-            self.q.put(("toast", (t("msg_apply_fail") % script, "err")))
+            reason = t("msg_apply_missing_app") if script == "missing_app" else script
+            self.q.put(("toast", (t("msg_apply_fail") % reason, "err")))
             self.q.put(("status", t("msg_ready")))
             return
         return script
