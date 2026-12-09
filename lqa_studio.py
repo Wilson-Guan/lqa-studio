@@ -5301,7 +5301,7 @@ class Studio:
         init = "transcript_%s.txt" % time.strftime("%Y%m%d_%H%M%S")
         path = filedialog.asksaveasfilename(
             defaultextension=".txt", initialfile=init,
-            filetypes=[("Text", "*.txt"), ("全部", "*.*")], title=t("btn_save_as"))
+            filetypes=[("Text", "*.txt"), (t("filetype_all"), "*.*")], title=t("btn_save_as"))
         if not path:
             return
         try:
@@ -5430,7 +5430,7 @@ class Studio:
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv",
                                             filetypes=[("CSV", "*.csv")],
-                                            title="导出转写结果")
+                                            title=t("dlg_export_transcript"))
         if not path:
             return
         try:
@@ -7019,9 +7019,9 @@ class Studio:
 
     def pick_file(self):
         path = filedialog.askopenfilename(
-            title="选择音频或视频",
-            filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
-                       ("全部文件", "*.*")])
+            title=t("dlg_pick_media"),
+            filetypes=[(t("filetype_media"), "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
+                       (t("filetype_all"), "*.*")])
         if path:
             self._start_single_transcribe(path)
 
@@ -7051,9 +7051,9 @@ class Studio:
         files = ()
         try:
             files = filedialog.askopenfilenames(
-                title="选择多个音频或视频",
-                filetypes=[("媒体文件", "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
-                           ("全部文件", "*.*")])
+                title=t("dlg_pick_media_multi"),
+                filetypes=[(t("filetype_media"), "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
+                           (t("filetype_all"), "*.*")])
         except tk.TclError as error:
             self.toast.show(t("msg_batch_picker_fail") % error, "err")
         finally:
@@ -7997,7 +7997,7 @@ class Studio:
 
     def pick_langdb(self):
         path = filedialog.askopenfilename(title=t("btn_pick_langdb"),
-                                          filetypes=[("SQLite", "*.db *.sqlite"), ("全部", "*.*")])
+                                          filetypes=[("SQLite", "*.db *.sqlite"), (t("filetype_all"), "*.*")])
         if path:
             rows, error = langpack_probe(path)
             if error:

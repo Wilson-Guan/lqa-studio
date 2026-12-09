@@ -296,3 +296,22 @@ def test_feature_list_is_not_a_one_liner_in_ja_ko():
             if len(have) < max(20, int(len(text) * 0.6)):
                 thin.append((key, len(have), len(text)))
         assert not thin, "%s 的功能介绍太短（key, 译文长度, 中文长度）：%r" % (lang, thin)
+
+
+DIALOG_LITERAL = re.compile(r'(?:title|filename|initialfile)\s*=\s*"([^"]*[\u4e00-\u9fff][^"]*)"')
+FILETYPE_LABEL = re.compile(r'\(\s*"([^"]*[\u4e00-\u9fff][^"]*)"\s*,\s*"\*')
+
+
+def test_no_raw_chinese_in_file_dialogs():
+    """文件选择/另存对话框的标题与筛选名也不许写死中文。
+
+    英文/日文/韩文界面下这些是操作系统级别的窗口，最容易漏：
+    「选择音频或视频」曾经在英文界面里照样弹中文标题。
+    """
+    bad = []
+    for lineno, line in enumerate(_src().splitlines(), 1):
+        for m in DIALOG_LITERAL.finditer(line):
+            bad.append((lineno, "title", m.group(1)))
+        for m in FILETYPE_LABEL.finditer(line):
+            bad.append((lineno, "filetype", m.group(1)))
+    assert not bad, "这些对话框文案没走 i18n：%r" % bad[:5]

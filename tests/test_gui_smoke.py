@@ -11499,3 +11499,36 @@ def test_diff_button_label_matches_what_it_does():
         label = i18n.STRINGS[lang]["btn_diff"]
         assert "语言包" not in label and "lang pack" not in label.lower(), (lang, label)
     assert "差异" in i18n.STRINGS["zh"]["btn_diff"]
+
+
+def test_file_picker_titles_follow_ui_language(studio_app, monkeypatch):
+    """英文界面里点「选择音频」不该弹出中文标题的窗口。"""
+    import lqa_studio as L
+    from i18n import set_lang
+
+    studio, root = studio_app
+    seen = []
+
+    def fake_open(**kwargs):
+        seen.append(kwargs)
+        return ""
+
+    monkeypatch.setattr(L.filedialog, "askopenfilename", fake_open)
+    monkeypatch.setattr(L.filedialog, "askopenfilenames", lambda **k: (seen.append(k) or ()))
+    try:
+        set_lang("en")
+        studio.pick_file()
+        studio._batch_transcribe()
+        assert seen, "没有真的打开文件选择窗口"
+        assert seen[0]["title"] == "Pick an audio or video file", seen[0]
+        assert seen[1]["title"] == "Pick several audio or video files", seen[1]
+        assert any(label == "Media files" for label, _pat in seen[0]["filetypes"]), seen[0]
+        assert any(label == "All files" for label, _pat in seen[0]["filetypes"]), seen[0]
+        assert studio._trans_busy is False, "取消选择后不该一直卡在忙碌状态"
+
+        set_lang("ja")
+        studio.pick_file()
+        assert seen[-1]["title"] == "音声・動画を選択", seen[-1]
+    finally:
+        set_lang("zh")
+    root.update()
