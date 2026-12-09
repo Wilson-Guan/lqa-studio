@@ -38,7 +38,7 @@ from utils import (HERE, APP_NAME, APP_VER, SETTINGS_PATH, FFMPEG, SR, SR16, OCR
                    clean_path, shorten, human_size, disk_free, dir_size, unique_path,
                    parse_date_range, like_literal, can_write_dir, clean_update_leftovers,
                    crash_log_summary, rotate_log, append_failure_log, read_failure_log,
-                   sibling_with_suffix, text_out_target, to_srt, make_icon, check_update,
+                   sibling_with_suffix, text_out_target, iter_transcript_rows, to_srt, make_icon, check_update,
                    download_release, apply_update, DEFAULT_UPDATE_REPO, overlay_clicks, map_clicks_to_frame,
                    normalize_quotes, segment_quotes, score_quotes, word_diff, plan_windows,
                    grade_translation, check_placeholders, self_check_report, self_check_items,
@@ -5305,11 +5305,7 @@ class Studio:
         if not text:
             self.toast.show(tr("没有可导出的转写结果"), "warn")
             return
-        rows = []
-        for line in text.splitlines():
-            m = re.match(r"\[\s*(\d+\.\d+)\s*-\s*(\d+\.\d+)\]\s*(.*)", line)
-            if m:
-                rows.append((float(m.group(1)), float(m.group(2)), m.group(3).strip()))
+        rows = list(iter_transcript_rows(text))
         if not rows:
             self.toast.show(tr("没解析到带时间戳的行"), "warn")
             return

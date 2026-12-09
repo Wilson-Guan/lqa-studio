@@ -29,7 +29,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.401"
+APP_VER = "1.8.402"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -935,6 +935,17 @@ def srt_timestamp(seconds):
     return "%02d:%02d:%02d,%03d" % (hours, minutes, secs, ms)
 
 
+def iter_transcript_rows(text):
+    """解析转写的 `[起-止]` 行，产出 (起始秒, 结束秒, 正文)。"""
+    for raw in str(text or "").splitlines():
+        match = re.match(r"\s*\[\s*([\d:.,]+)\s*[-–]\s*([\d:.,]+)\s*\]\s*(.*)", raw)
+        if not match:
+            continue
+        start, end = _ts_seconds(match.group(1)), _ts_seconds(match.group(2))
+        if start is not None and end is not None:
+            yield start, end, match.group(3).strip()
+
+
 def to_srt(text):
     """带 `[起-止]` 标记的转写文本 → SRT 字幕。
 
@@ -942,16 +953,8 @@ def to_srt(text):
     没有时间标记的行（手打的备注）不生成字幕。
     结束时间不大于开始时间、或正文为空的行同样跳过。
     """
-    cues = []
-    for raw in str(text or "").splitlines():
-        m = re.match(r"\s*\[\s*([\d:.,]+)\s*[-–]\s*([\d:.,]+)\s*\]\s*(.*)", raw)
-        if not m:
-            continue
-        start, end = _ts_seconds(m.group(1)), _ts_seconds(m.group(2))
-        body = m.group(3).strip()
-        if start is None or end is None or end <= start or not body:
-            continue
-        cues.append((start, end, body))
+    cues = ((start, end, body) for start, end, body in iter_transcript_rows(text)
+            if end > start and body)
     blocks = ["%d\n%s --> %s\n%s\n" % (i, srt_timestamp(a), srt_timestamp(b), body)
               for i, (a, b, body) in enumerate(cues, 1)]
     return "\n".join(blocks)

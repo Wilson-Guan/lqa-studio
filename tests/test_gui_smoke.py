@@ -9721,6 +9721,45 @@ def test_judgment_export_does_not_create_header_only_csv(studio_app, tmp_path, m
     root.update()
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+@pytest.mark.parametrize("page", ["text", "audio"])
+def test_transcript_csv_keeps_manual_timestamps(studio_root, tmp_path, monkeypatch, mode, page):
+    import csv
+    import lqa_studio as studio_module
+
+    studio = _open_settings(studio_root, tmp_path, mode=mode)
+    assert studio.is_lite == (mode == "lite")
+    studio.select(page)
+    widget = studio.txt_t if page == "text" else studio.txt_a
+    widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    widget.insert("1.0", "[0.12575-2.00] original, line\n"
+                  "translator note\n"
+                  "  [00:00:03,250 - 00:00:04,125] 校正台词\n"
+                  "[01:02.50–01:03.25] minute range\n"
+                  "[00::01-3.0] invalid timestamp\n"
+                  "[65.00-65.00]\n")
+    target = tmp_path / "transcript.csv"
+    show = Mock()
+    monkeypatch.setattr(studio_module.filedialog, "asksaveasfilename", lambda **options: str(target))
+    monkeypatch.setattr(studio.toast, "show", show)
+
+    if page == "text":
+        studio._export_csv()
+    else:
+        studio._export_csv_from(widget)
+
+    with target.open(encoding="utf-8-sig", newline="") as stream:
+        assert list(csv.reader(stream)) == [
+            ["start", "end", "text"],
+            ["0.12575", "2.0", "original, line"],
+            ["3.25", "4.125", "校正台词"],
+            ["62.5", "63.25", "minute range"],
+            ["65.0", "65.0", ""],
+        ]
+    show.assert_called_once_with(studio_module.t("msg_exported") % 4, "ok")
+
+
 @pytest.mark.parametrize("scope", ["match", "update", "transcribe", "audio"])
 @pytest.mark.parametrize("scenario", ["new-write", "replace-write", "replace-publish", "replace-success"])
 def test_save_as_csv_preserves_existing_report_until_publish(
