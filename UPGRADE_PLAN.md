@@ -115,6 +115,7 @@
 | 7 | 历史列表行内可读性（`aesthetic/history-list-reading`） | 美学线交付，工程线合入 | **已完成**：原候选 `c657954` 合入 `8ff4c3d`，未改版本或标签 | 基于 `22cd207`，四语×深浅×Pro/Lite 小窗与高缩放 32 组、全量 1,019 项通过；证据 `tmp/verification/history-list-integration-22cd207/README.md` |
 | 8 | 录音页稿件阅读（`aesthetic/audio-result-reading`） | 美学线交付，工程线合入 | **已完成**：原候选 `475a75a` 合入 `43328ad`，未改版本或标签 | 实际主线 `0b7733c` 上，四语×深浅×Pro/Lite 小窗／短窗／168% 共 48 组，全量 1,037 项（含 32 组伸缩）通过；证据 `tmp/verification/audio-result-integration-0b7733c/README.md` |
 | 9 | 截图页当前文件名（`aesthetic/screenshot-current-file`） | 美学线交付，工程线合入 | **已完成**：原候选 `2cd744d` 合入 `c5da41a`，未改版本或标签 | 实际主线 `7ff001b` 上两侧各 48 组、240 对状态，专项 47 项、全量 1,044 项（含 32 组伸缩）通过；证据 `tmp/verification/screenshot-current-file-integration-7ff001b/README.md` |
+| 10 | 截图页窗口选择（`aesthetic/screenshot-window-selector`） | 美学线交付，工程线合入 | **已完成**：原候选 `1421ad3` 合入 `f8a7c69`，未改版本或标签 | 基线 `fba095f`，合入时 main `7c09e39`；1000×700 下拉框 167→334 px、`_layout_offenders` 为空；专项 54 项、全量 1,070 项通过；证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md` |
 
 - 合入规则（工程线执行）：美学分支只在 `aesthetic/*`，不合 main、不动 `APP_VER`；合前查四项——四语不裁字、1000×700 不压扁、i18n 不缺键、业务逻辑没动。
 - 量测归工程线、像素归美学线：量测发现视觉问题，只写进队列交给美学线改，工程线不顺手改像素。
@@ -125,6 +126,11 @@
 **合并状态复核（2026-12-05）**：13 条 `aesthetic/*` 分支逐条比对，改动都已在 main——以 main 上的同主题提交为准（`aesthetic/screenshot-gallery` 的 `8a9e42e` → `6515d90`；`empty-state-polish` 的 `c146225` → `d883945`；`workbench-visual-system` 的 `78662c2` → `40b5029`）。注意 `git cherry` 会把 rebase 时行号变过的两条误标成未合入，判断以「main 上有没有这一改」为准，不看分支名、不看 `git branch --merged`（合入都是普通提交，不是 merge commit）。
 
 **现测（2026-12-05）**：`test_lite_pages_fit_min_window` 在 1000×700 通过（12 秒）；录屏页短屏已改为滚动（见下一条升级记录），等美学线在 768 高真机复测。
+
+## 上一轮升级（2026-12-10 · 合入美学分线：截图页窗口选择）
+
+- 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
+- 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
 ## 最近一次升级（2026-12-10 · 录音撞 4GB 上限时停下并保住文件，v1.8.425）
 
