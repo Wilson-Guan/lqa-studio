@@ -132,6 +132,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 「恢复默认设置」保留凭证与位置，v1.8.428）
+
+- `reset_settings()` 原来把 `default_settings()` 整份写回：`feishu_token` / `llm_api_key` / `hf_token` 一并清空，`out_root` / `langpack_db` / `watch_dir` / `txt_out_dir` 也回到安装目录——点一次「恢复默认」就得重找 token、重选语言包，`out_root` 变了还会让人以为截图不见了；确认框只写「当前配置会被覆盖」。
+- 新增 `RESET_KEEPS`（凭证 + 四个位置/库设置）：重置时保留这几项，其余外观、录制、判读、监听开关回初始值；四语确认文案写明「token、输出目录与语言包会保留」。
+- 新增用例守住保留项；既有「写失败不动运行配置」用例按新契约更新。编译通过；`test_gui_smoke` 3 项、`test_i18n_source` 18 项、隔离 Windows 全量 **1,079 项**（19m33s）通过。证据 `tmp/verification/reset-keeps-secrets-9f89f3f/README.md`。
+
 ## 最新一次升级（2026-12-10 · 安装冒烟也核对程序自报版本）
 
 - 上一轮的 `DisplayVersion` 核对已在真机跑通：`install-smoke` #48387194252 对 `v1.8.426` 两版安装、`--version`、静默卸载全部通过。

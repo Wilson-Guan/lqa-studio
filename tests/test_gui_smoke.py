@@ -598,7 +598,12 @@ def test_reset_settings_keeps_running_configuration_if_save_fails(
             fault.setattr(studio_module.os, "replace", reject_write)
             studio.reset_settings()
 
-        stage.assert_called_once_with(defaults)
+        # 恢复默认时保留凭证与位置类设置，其余回初始值
+        expected_settings = dict(defaults)
+        for key in studio_module.RESET_KEEPS:
+            if saved_settings.get(key):
+                expected_settings[key] = saved_settings[key]
+        stage.assert_called_once_with(expected_settings)
         assert target.read_bytes() == previous
         assert studio.st is config and get_lang() == "en"
         assert studio.cb_model is model_control and model_control.get() == "small"
@@ -608,10 +613,12 @@ def test_reset_settings_keeps_running_configuration_if_save_fails(
         shown.assert_called_once_with(expected, "err")
 
         studio.reset_settings()
-        assert json.loads(target.read_text(encoding="utf-8")) == defaults
+        assert json.loads(target.read_text(encoding="utf-8")) == expected_settings
         assert studio.st["model"] == studio.cb_model.get() == defaults["model"]
-        assert get_lang() == defaults["ui_lang"] and studio.out_root == defaults["out_root"]
-        assert watcher.is_set() and studio._watch_stop is None
+        assert get_lang() == defaults["ui_lang"]
+        assert studio.out_root == saved_settings["out_root"], "输出目录保留"
+        assert studio.st["watch_dir"] == str(watched), "监听目录保留"
+        assert watcher.is_set() and studio._watch_stop is None, "监听开关回默认关闭"
     finally:
         set_lang(previous_lang)
 
@@ -11060,4 +11067,38 @@ def test_audio_error_text_covers_disk_and_size(studio_app):
     assert "disk_full" not in disk and "size_full" not in size
     assert "4GB" in size or "4 GB" in size
     assert studio._audio_error_text("device gone") == "device gone"
+    root.update()
+
+
+def test_reset_settings_keeps_tokens_and_locations(studio_app, monkeypatch, tmp_path):
+    """「恢复默认设置」不能把凭证和用户选定的位置一起抹掉。"""
+    import lqa_studio as L
+    import utils as U
+
+    studio, root = studio_app
+    monkeypatch.setattr("tkinter.messagebox.askyesno", lambda *a, **k: True)
+    written = []
+    monkeypatch.setattr(L, "save_settings", lambda st: (written.append(dict(st)), True)[1])
+    out = str(tmp_path / "out")
+    studio.out_root = out
+    studio.st["out_root"] = out
+    studio.st["feishu_token"] = "FAKEtoken0001"
+    studio.st["llm_api_key"] = "sk-fake-123456"
+    studio.st["langpack_db"] = "D:/lp/langpack.db"
+    studio.st["theme"] = "light"
+    studio.st["ui_lang"] = "en"
+    root.update()
+
+    studio.reset_settings()
+
+    assert studio.st["theme"] == U.default_settings()["theme"], "外观该回默认"
+    assert studio.st["ui_lang"] == U.default_settings()["ui_lang"], "界面语言该回默认"
+    assert studio.st["feishu_token"] == "FAKEtoken0001", "token 不能被清掉"
+    assert studio.st["llm_api_key"] == "sk-fake-123456"
+    assert studio.st["out_root"] == out, "输出目录该保留"
+    assert studio.st["langpack_db"] == "D:/lp/langpack.db", "语言包路径该保留"
+
+    assert written, "恢复默认要写回设置"
+    assert written[-1]["feishu_token"] == "FAKEtoken0001"
+    assert written[-1]["theme"] == U.default_settings()["theme"]
     root.update()

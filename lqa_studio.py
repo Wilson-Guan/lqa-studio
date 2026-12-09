@@ -76,6 +76,9 @@ HIST_MISSING_SYNC = 400       # 超过这个条数就挪后台扫，别冻住界
 # 不进导出文件/诊断包的敏感项（导出是「剔除」，诊断包是「打码」：
 # 打码文件如果再被导入，会把真 token 覆盖成 sk-a***）
 SECRET_KEYS = ("feishu_token", "llm_api_key", "hf_token")
+# 「恢复默认设置」时保留的东西：凭证（丢了不好补）与用户选定的位置/库
+# （清掉会让人以为历史没了、语言包也没了，而它们其实只是设置项）
+RESET_KEEPS = SECRET_KEYS + ("out_root", "langpack_db", "watch_dir", "txt_out_dir")
 VID_MIN_FREE = 3 * GB
 VID_WARN_FREE = 8 * GB
 VID_CRIT_FREE = int(1.5 * GB)
@@ -8189,6 +8192,9 @@ class Studio:
         if not messagebox.askyesno(APP_NAME, t("msg_reset_confirm")):
             return
         defaults = default_settings()
+        kept = [k for k in RESET_KEEPS if self.st.get(k)]
+        for key in kept:
+            defaults[key] = self.st[key]
         if save_settings(defaults) is False:
             self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
             return
