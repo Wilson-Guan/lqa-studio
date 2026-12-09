@@ -915,12 +915,14 @@ class Studio:
         action(capture, "btn_shot_window", after_closing(self.shot_window),
                height=32, keyboard=True).pack(side="left", padx=(gap, gutter))
 
-        def section(parent, row):
-            line = tk.Frame(parent, bg=T.surface)
-            line.grid(row=row, column=0, sticky="ew", pady=(0, gap))
+        settings.grid_configure(pady=(0, px(9)))
+
+        def capture_row(row, top=0):
+            line = tk.Frame(settings, bg=T.surface)
+            line.grid(row=row, column=0, sticky="ew", pady=(top, 0))
             return line
 
-        timing = section(settings, 0)
+        timing = capture_row(0)
         action(timing, "btn_shot_delay", after_closing(self.shot_delay),
                keyboard=True).pack(side="left")
         self.cb_delay = ttk.Combobox(timing, values=["1", "3", "5", "10"],
@@ -930,41 +932,43 @@ class Studio:
         label(timing, "label_delay_sec").pack(side="left", padx=(gap, gutter))
         action(timing, "btn_burst", after_closing(self._do_burst),
                keyboard=True).pack(side="left")
-        formats = section(settings, 1)
-        label(formats, "label_format").pack(side="left", padx=(0, gap))
-        self.cb_shot_fmt = ttk.Combobox(formats, values=["PNG", "JPG"], state="readonly", width=6)
+        fields = capture_row(1, gap)
+        fields.grid_columnconfigure(1, weight=1)
+        field_gap = px(3)
+        label(fields, "label_format").grid(row=0, column=0, sticky="w",
+                                           padx=(0, gap), pady=(0, field_gap))
+        self.cb_shot_fmt = ttk.Combobox(fields, values=["PNG", "JPG"], state="readonly", width=6)
         self.cb_shot_fmt.set(self.st.get("shot_format", "png").upper())
-        self.cb_shot_fmt.pack(side="left")
+        self.cb_shot_fmt.grid(row=0, column=1, sticky="w", pady=(0, field_gap))
         self.cb_shot_fmt.bind("<<ComboboxSelected>>",
                               lambda e: self.st.__setitem__("shot_format", self.cb_shot_fmt.get().lower()))
-        module = section(settings, 2)
-        label(module, "label_module").pack(side="left", padx=(0, gap))
-        self.en_module = tk.Entry(module, width=21, bg=T.surface2, fg=T.text, insertbackground=T.text,
+        label(fields, "label_module").grid(row=1, column=0, sticky="w", padx=(0, gap))
+        self.en_module = tk.Entry(fields, width=21, bg=T.surface2, fg=T.text, insertbackground=T.text,
                                   relief="flat", font=(T.f_ui, T.fs_body), highlightthickness=1,
                                   highlightbackground=T.border)
-        self.en_module.pack(side="left", fill="x", expand=True, ipady=3)
+        self.en_module.grid(row=1, column=1, sticky="ew", ipady=3)
         self.en_module.insert(0, self.st.get("shot_module", ""))
         self.en_module.bind("<KeyRelease>",
                             lambda e: self.st.__setitem__("shot_module", self.en_module.get().strip()))
         tk.Frame(settings, height=px(1), bg=T.border).grid(
-            row=3, column=0, sticky="ew", pady=(gap, gap))
+            row=2, column=0, sticky="ew", pady=(gap, 0))
 
         def option(index, key, value, cmd):
-            row = section(settings, index)
+            row = capture_row(index, gap if index == 3 else field_gap)
             switch = Switch(row, value, command=cmd, bg=T.surface)
             switch.pack(side="left", padx=(0, gap))
             label(row, key).pack(side="left")
             return switch
 
-        self.sw_watermark = option(4, "label_watermark", self.st.get("shot_watermark", True),
+        self.sw_watermark = option(3, "label_watermark", self.st.get("shot_watermark", True),
                                    lambda v: self.st.__setitem__("shot_watermark", v))
-        self.sw_after = option(5, "label_auto_copy", bool(self.st.get("shot_copy_after", True)),
+        self.sw_after = option(4, "label_auto_copy", bool(self.st.get("shot_copy_after", True)),
                                lambda v: (self.st.__setitem__("shot_copy_after", v), self._save_now()))
         if not self.is_lite:
-            self.sw_ocr_after = option(6, "label_auto_ocr", bool(self.st.get("auto_ocr", False)),
+            self.sw_ocr_after = option(5, "label_auto_ocr", bool(self.st.get("auto_ocr", False)),
                                        lambda v: (self.st.__setitem__("auto_ocr", v), self._save_now()))
 
-        refresh = section(settings, 7)
+        refresh = capture_row(6, gap)
         action(refresh, "shot_refresh_windows", self._refresh_windows,
                height=26, keyboard=True).pack(side="left")
 
