@@ -68,6 +68,21 @@ def test_check_placeholders_counts_repeats(source, translation, expected):
     assert check_placeholders(source, translation) == expected
 
 
+@pytest.mark.parametrize("source,translation,expected", [
+    ("Literal %%s, number %d", "Literal s, number %d", ([], [])),
+    ("Pick %s", "Pick %%s", (["%s"], [])),
+    ("Rank %%1$s", "Rank %1$s", ([], ["%1$s"])),
+    ("%%%%02d", "digits", ([], [])),
+    ("%%%s", "%s", ([], [])),
+    ("%%%%%02d", "%02d", ([], [])),
+    ("100%% fast", "100%!", ([], [])),
+    ("%%s %s %s", "%s", (["%s"], [])),
+], ids=["literal", "missing", "extra", "even-run", "odd-run", "odd-width",
+        "literal-before-flag", "remaining-repeats"])
+def test_check_placeholders_accepts_escaped_percent(source, translation, expected):
+    assert check_placeholders(source, translation) == expected
+
+
 def test_plan_windows():
     sr = 16000
     short = np.zeros(sr * 10, dtype="float32")

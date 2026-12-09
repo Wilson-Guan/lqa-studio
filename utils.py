@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.422"
+APP_VER = "1.8.423"
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
@@ -1572,7 +1572,8 @@ def _iter_placeholders(text):
     if not text:
         return
     # C 风格：%s / %d / %1$s / %-5.2f / %02d
-    yield from re.findall(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifxXeEgGc]", text)
+    printf_pattern = r"%%|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifxXeEgGc]"
+    yield from (token for token in re.findall(printf_pattern, text) if token != "%%")
     # 花括号：{0} / {name} / {0:F1} / { name }（内部空白归一到无空格）
     for token in re.findall(r"\{\s*[A-Za-z0-9_]+\s*(?::[^{}]*)?\}", text):
         yield re.sub(r"\s+", "", token)

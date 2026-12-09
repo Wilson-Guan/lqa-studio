@@ -5390,6 +5390,34 @@ def test_format_check_records_repeated_placeholders(studio_app, tmp_path):
     assert database.read_bytes() == contents
 
 
+def test_format_check_distinguishes_literal_percent_from_placeholder(studio_app, tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    studio, _root = studio_app
+    database = tmp_path / "langpack.db"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("610011", "missing-printf", "Name %s", "Name %%s"),
+            ("610012", "literal-printf", "Show %%s", "Show s"),
+            ("610013", "keep-printf", "Total %%%02d", "Total %02d"),
+        ])
+    contents = database.read_bytes()
+
+    studio._ph_worker(str(database))
+    while not studio.q.empty():
+        studio._handle(studio.q.get_nowait())
+
+    report = studio.txt_lang.get("1.0", "end-1c")
+    assert "610011 |" in report and "610012 |" not in report and "610013 |" not in report
+    assert [(idx, issue, detail) for idx, issue, detail, _created
+            in studio_module.history.judgment_rows()] == [("610011", "占位符", "zh缺: en缺:%s")]
+    assert database.read_bytes() == contents
+
+
 def test_gallery_arrow_keys_step_images(studio_app, monkeypatch):
     """截图页 ←/→ 切换画廊图片；在输入框里或别的页面不抢键。"""
     studio, root = studio_app
