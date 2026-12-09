@@ -1028,9 +1028,13 @@ class Studio:
         label(header, "hint_preview", size=T.fs_caption).pack(side="right", padx=(gutter, gap))
         label(header, "card_preview", size=T.fs_heading, bold=True, fg=T.text).pack(
             side="left", padx=(0, gutter))
+        self._shot_caption_font = tkfont.Font(root=self.root, family=T.f_ui, size=T.fs_label)
+        self._shot_caption = ("", None, False)
         self.lb_shot = tk.Label(header, text="\u2014", bg=T.surface, fg=T.dim,
-                                font=(T.f_ui, T.fs_caption), width=1, anchor="w", padx=0, pady=0)
+                                font=self._shot_caption_font, width=1, anchor="w",
+                                padx=0, pady=0, bd=0, highlightthickness=0)
         self.lb_shot.pack(side="left", fill="x", expand=True)
+        self.lb_shot.bind("<Configure>", self._layout_shot_caption)
 
         body = tk.Frame(workspace, bg=T.surface)
         body.pack(fill="both", expand=True, padx=gutter)
@@ -5404,8 +5408,7 @@ class Studio:
         # 但先指好当前截图，否则「存完自动 OCR」会去读上一张
         self._set_current_shot(path)
         self.root.after(150, self._load_gallery)
-        base_text = ("%s" % shorten(os.path.basename(path), 30)) if self.is_lite else             ("%s · %dx%d" % (shorten(os.path.basename(path), 26), img.size[0], img.size[1]))
-        self.lb_shot.configure(text=base_text)
+        self._set_shot_caption(path, img.size)
         try:
             want_copy = bool(self.sw_after.get())
         except Exception:
@@ -5417,7 +5420,8 @@ class Studio:
                 # 记下来：150ms 后的画廊刷新会重设这行文字，得让它知道这张已复制
                 self._shot_copied_path = path
                 try:
-                    self.lb_shot.configure(text=base_text + " · 已复制")
+                    if getattr(self, "_gal_cur", None) == path:
+                        self._set_shot_caption(path, img.size, copied=True)
                 except Exception:
                     pass
             self.root.after(80, _copy)
@@ -5661,11 +5665,8 @@ class Studio:
             from PIL import Image
             with Image.open(path) as im:
                 orig_w, orig_h = im.size
-                note = " · 已复制" if getattr(self, "_shot_copied_path", None) == path else ""
-                name = os.path.basename(path)
-                label = ("%s%s" % (shorten(name, 30), note) if self.is_lite else
-                         "%s · %dx%d%s" % (shorten(name, 26), orig_w, orig_h, note))
-                self.lb_shot.configure(text=label)
+                self._set_shot_caption(path, (orig_w, orig_h),
+                                       copied=getattr(self, "_shot_copied_path", None) == path)
                 z = getattr(self, "_gal_zoom", 1.0)
                 # 缩略图行和底部文件名都可能改变预览区高度，等布局后再按画布大小适配。
                 # 在别的页面用热键截图时画布可能还没布局，先用工作区尺寸估算。
@@ -5682,7 +5683,46 @@ class Studio:
         except Exception as e:
             self.shot_prev.delete("all")
             self.shot_prev.create_text(20, 20, anchor="nw", text=tr("无法预览：%s") % e, fill=T.dim2)
-            self.lb_shot.configure(text=shorten(os.path.basename(path), 26))
+            self._set_shot_caption(path)
+
+    def _set_shot_caption(self, path, size=None, *, copied=False):
+        self._shot_caption = (os.path.basename(path), size, copied)
+        self._layout_shot_caption()
+
+    def _layout_shot_caption(self, _event=None):
+        name, size, copied = self._shot_caption
+        width = self.lb_shot.winfo_width()
+        if not name or width <= 1:
+            return
+        measure = self._shot_caption_font.measure
+        details = []
+        if size and not self.is_lite:
+            details.append("%d×%d" % size)
+        if copied:
+            details.append(t("shot_image_copied"))
+        separator, mark = " · ", "…"
+        suffix = "".join(separator + part for part in details)
+        text = name + suffix
+        if measure(text) > width:
+            # Keep the filename's differentiating tail and extension, using actual glyph widths.
+            tail = name[max(1, len(name) - 11):]
+            while details and measure(mark + tail + suffix) > width:
+                details.pop(0)
+                suffix = "".join(separator + part for part in details)
+            text = name + suffix
+            if measure(text) > width:
+                while tail and measure(mark + tail + suffix) > width:
+                    tail = tail[1:]
+                lo, hi = 0, max(0, len(name) - len(tail) - 1)
+                fixed = mark + tail + suffix
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if measure(name[:mid] + fixed) <= width:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                text = name[:lo] + fixed if measure(fixed) <= width else ""
+        self.lb_shot.configure(text=text, fg=T.text)
 
     def _paint_gallery_stage(self, im, area, zoom, center, *, refit=False):
         from PIL import ImageTk
