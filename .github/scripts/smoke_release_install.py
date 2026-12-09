@@ -116,6 +116,41 @@ def uninstall_entries(edition, install_dir):
     return results
 
 
+def installed_versions(edition, install_dir):
+    """读「应用和功能」里这一版的 DisplayVersion。
+
+    安装包版本号曾经写死在 installer.iss 里（1.8.23），装完显示的是几个月前的
+    版本；只在注册表里看「有没有装」查不出来，这里直接读版本值。
+    """
+    import winreg
+
+    versions = []
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+            access = winreg.KEY_READ | view
+            try:
+                parent = winreg.OpenKey(hive, UNINSTALL_KEY, 0, access)
+            except FileNotFoundError:
+                continue
+            with parent:
+                for position in range(winreg.QueryInfoKey(parent)[0]):
+                    name = winreg.EnumKey(parent, position)
+                    try:
+                        key = winreg.OpenKey(parent, name, 0, access)
+                    except FileNotFoundError:
+                        continue
+                    with key:
+                        display = registry_value(winreg, key, "DisplayName")
+                        path = registry_value(winreg, key, "InstallLocation")
+                        version = registry_value(winreg, key, "DisplayVersion")
+                    owned = (name.casefold() == (edition + "_is1").casefold()
+                             or display == edition or display.startswith(edition + " ")
+                             or (path and Path(path) == install_dir))
+                    if owned and version:
+                        versions.append(version)
+    return versions
+
+
 def installer_state(edition, install_dir, groups):
     leftovers = [str(path) for path in (install_dir, *groups) if path.exists()]
     return leftovers + uninstall_entries(edition, install_dir)
@@ -129,7 +164,7 @@ def wait_clean(edition, install_dir, groups, timeout=20):
         time.sleep(0.25)
 
 
-def smoke_install(edition, stem, directory, logs):
+def smoke_install(edition, stem, directory, logs, expected_version=""):
     install_dir = Path(os.environ["LOCALAPPDATA"], "Programs", edition)
     groups = tuple(Path(os.environ[root], PROGRAMS, edition) for root in ("APPDATA", "PROGRAMDATA"))
     if existing := installer_state(edition, install_dir, groups):
@@ -150,6 +185,11 @@ def smoke_install(edition, stem, directory, logs):
             raise RuntimeError(f"{edition}: installer did not create a Start menu shortcut")
         if not uninstall_entries(edition, install_dir):
             raise RuntimeError(f"{edition}: installer did not register the uninstaller")
+        if expected_version:
+            found = installed_versions(edition, install_dir)
+            if expected_version not in found:
+                raise RuntimeError(f"{edition}: installed version {found or 'missing'} "
+                                   f"does not match release {expected_version}")
         run([str(executable), "--version"], timeout=30, env=environment)
     finally:
         if uninstaller.is_file():
@@ -170,7 +210,8 @@ def main():
     failures = []
     for edition, stem in EDITIONS.items():
         try:
-            smoke_install(edition, stem, assets, logs)
+            smoke_install(edition, stem, assets, logs,
+                          expected_version=tag.lstrip("vV"))
         except (RuntimeError, OSError, subprocess.SubprocessError):
             print(f"{edition}: installer smoke failed", file=sys.stderr, flush=True)
             traceback.print_exc()

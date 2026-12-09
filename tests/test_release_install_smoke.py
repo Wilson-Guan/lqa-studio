@@ -137,6 +137,7 @@ def test_silent_lifecycle_uninstalls_even_on_version_failure(tmp_path, monkeypat
             registered.clear()
 
     monkeypatch.setattr(smoke, "run", process)
+    monkeypatch.setattr(smoke, "installed_versions", lambda *args: ["1.8.378"])
     if app_fails:
         with pytest.raises(subprocess.CalledProcessError):
             smoke.smoke_install(edition, stem, tmp_path, tmp_path)
@@ -144,6 +145,42 @@ def test_silent_lifecycle_uninstalls_even_on_version_failure(tmp_path, monkeypat
         smoke.smoke_install(edition, stem, tmp_path, tmp_path)
     assert cmds == [stem + "-Setup.exe", edition + ".exe", "unins000.exe"]
     assert not home.exists() and not menu.exists() and not registered
+
+
+@pytest.mark.parametrize(("found", "ok"), [(["1.8.378"], True),
+                                           (["1.8.23"], False),
+                                           ([], False)])
+def test_install_smoke_checks_displayed_version(tmp_path, monkeypatch, found, ok):
+    """装完要核对「应用和功能」里的版本号：写死安装包版本时这里才会红。"""
+    edition, stem = "LQA Studio", "LQA-Studio"
+    for name in ("LOCALAPPDATA", "APPDATA", "PROGRAMDATA"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    home = tmp_path / "LOCALAPPDATA" / "Programs" / edition
+    menu = tmp_path / "APPDATA" / smoke.PROGRAMS / edition
+    registered = []          # 安装前必须干净，装完才有卸载登记
+    monkeypatch.setattr(smoke, "uninstall_entries", lambda *a: list(registered))
+    monkeypatch.setattr(smoke, "installed_versions", lambda *a: list(found))
+
+    def process(command, *, timeout, env):
+        filename = Path(command[0]).name
+        if filename.endswith("-Setup.exe"):
+            registered.append("key")
+            home.mkdir(parents=True)
+            (home / (edition + ".exe")).touch()
+            (home / "unins000.exe").touch()
+            menu.mkdir(parents=True)
+            (menu / (edition + ".lnk")).touch()
+        elif filename == "unins000.exe":
+            home.rename(tmp_path / "old-install")
+            menu.rename(tmp_path / "old-group")
+            registered.clear()
+
+    monkeypatch.setattr(smoke, "run", process)
+    if ok:
+        smoke.smoke_install(edition, stem, tmp_path, tmp_path, expected_version="1.8.378")
+    else:
+        with pytest.raises(RuntimeError, match="does not match release 1.8.378"):
+            smoke.smoke_install(edition, stem, tmp_path, tmp_path, expected_version="1.8.378")
 
 
 def test_residual_install_state_fails_the_gate(monkeypatch, tmp_path):
