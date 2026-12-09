@@ -60,7 +60,7 @@ from widgets import (Button, NavItem, LevelMeter, Switch, ThinScroll, Progress,
                      Card, Toast, ScrollArea)
 
 
-from audio import AudioCapture, DISK_FULL
+from audio import AudioCapture, DISK_FULL, SIZE_FULL
 from i18n import t, tr, set_lang
 from osutil import IS_MAC, is_path_confirmed_missing, publish_new_file
 import index as history
@@ -3618,6 +3618,15 @@ class Studio:
             return
         self._open_any(path, reveal=True)
 
+    def _audio_error_text(self, reason):
+        """录音中途停下的原因换成用户看得懂的一句（界面语言）。"""
+        if reason == DISK_FULL:
+            return t("msg_audio_disk_stop")
+        if reason == SIZE_FULL:
+            # 不是磁盘满，是 WAV 头 32 位长度到顶（48kHz 立体声约 6 小时）
+            return t("msg_audio_size_stop")
+        return reason
+
     def _copy_hist_name(self, path=None):
         """只复制文件名：报 bug 时常常只要这个，不用把整条路径贴进去。"""
         if path is None:
@@ -4896,7 +4905,7 @@ class Studio:
             self._cancel_audio_stop_timer()
             # 录制中途出错（设备被拔/被独占/磁盘写满）：已录部分已落盘，交给转写流水线
             # 磁盘那条别把 "disk_full" 直接摆给用户看
-            shown = t("msg_audio_disk_stop") if reason == DISK_FULL else reason
+            shown = self._audio_error_text(reason)
             self._draw_rec_button(False)
             self.lb_adev.configure(text=t("msg_audio_interrupted") % shown)
             self.status(t("status_rec_failed"))

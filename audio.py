@@ -16,6 +16,10 @@ IS_MAC = sys.platform == "darwin"
 DISK_FLOOR_BYTES = 200 * 1024 * 1024
 # 磁盘剩余不足时发给界面的标记：文案由界面按当前语言渲染
 DISK_FULL = "disk_full"
+# WAV（RIFF）头里长度字段是 32 位：数据超过这个数就写不回去了
+RIFF_MAX_BYTES = 0xFFFFFFFF
+# 录音文件写满 RIFF 上限时发给界面的标记
+SIZE_FULL = "size_full"
 
 
 class WavSink:
@@ -29,7 +33,8 @@ class WavSink:
 
     HEADER_BYTES = 44
 
-    def __init__(self, path, rate=SR, channels=2, sampwidth=2, patch_every=15.0):
+    def __init__(self, path, rate=SR, channels=2, sampwidth=2, patch_every=15.0,
+                 max_data_bytes=None):
         self.path = path
         self.rate = int(rate)
         self.channels = int(channels)
@@ -37,6 +42,10 @@ class WavSink:
         self.patch_every = float(patch_every)
         self.frames = 0
         self.closed = False
+        # 留 128 字节余量：RIFF 头里还要放 fmt/data 块本身
+        self.max_data_bytes = int(max_data_bytes if max_data_bytes is not None
+                                  else RIFF_MAX_BYTES - 128)
+        self.full = False          # 到了 RIFF 上限：不再写入，头部保持有效
         self._last_patch = 0.0
         self._fh = open(path, "wb")
         try:
@@ -66,17 +75,36 @@ class WavSink:
         self._fh.seek(0, os.SEEK_END)
 
     def write(self, payload):
-        """追加 PCM 数据；到时间就把长度回写一次（崩溃时文件仍是可播的）。"""
+        """追加 PCM 数据；到时间就把长度回写一次（崩溃时文件仍是可播的）。
+
+        返回 False 表示这次没写进去（已到 RIFF 上限）。48kHz 立体声 16bit
+        每秒 192KB，这个上限约在 6 小时后到；超过后头部写不回去，文件会变成
+        「有数据但长度错」的半坏档，所以宁可停下并明确告诉用户。
+        """
         if self.closed or self._fh is None:
-            return
+            return None
+        block = self.channels * self.sampwidth
+        if self.frames * block + len(payload) > self.max_data_bytes:
+            # 先把已有部分的长度最后写一次（保证已录的可播），再标记写满
+            try:
+                self._write_header(self.frames)
+                self._fh.flush()
+            except Exception:
+                pass
+            self.full = True
+            return False
         self._fh.write(payload)
-        self.frames += len(payload) // (self.channels * self.sampwidth)
+        self.frames += len(payload) // block
         if time.time() - self._last_patch >= self.patch_every:
             self.patch()
+        return True
 
     def patch(self):
         """把当前长度写回头里（不关闭文件）。"""
         if self.closed or self._fh is None:
+            return
+        if self.frames * self.channels * self.sampwidth > self.max_data_bytes:
+            self.full = True
             return
         self._write_header(self.frames)
         self._fh.flush()
@@ -116,6 +144,7 @@ class AudioCapture:
         self.patch_every = patch_every
         self._sink = None
         self._wav_lock = threading.Lock()
+        self._size_full = False     # WAV 到了 RIFF 上限（约 6 小时 48kHz 立体声）
 
     def _write(self, payload):
         """边录边写盘：长录音不能全塞内存。
@@ -127,7 +156,11 @@ class AudioCapture:
         with self._wav_lock:
             if self._sink is None:
                 return
-            self._sink.write(payload)
+            ok = self._sink.write(payload)
+            if ok is False:
+                # 头部已经写不回去了：到此为止，已录部分是完整可播的
+                self._size_full = True
+                self.stop_evt.set()
 
     def _open_wav(self):
         with self._wav_lock:
@@ -193,6 +226,7 @@ class AudioCapture:
             return None
 
         self.error_kind = ""
+        self._size_full = False
         try:
             self._open_wav()
         except Exception as e:
@@ -241,8 +275,15 @@ class AudioCapture:
                     self._close_wav()
                 except Exception as e:
                     close_err = str(e) or e.__class__.__name__
+            if self._size_full and not err:
+                err = SIZE_FULL
             if err or close_err:
-                self.error_kind = "disk" if err == DISK_FULL else "device"
+                if err == DISK_FULL:
+                    self.error_kind = "disk"
+                elif err == SIZE_FULL:
+                    self.error_kind = "size"
+                else:
+                    self.error_kind = "device"
                 self._fail(err or close_err)
             else:
                 self.capturing = False

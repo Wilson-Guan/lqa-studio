@@ -216,3 +216,43 @@ def test_capture_partial_file_readable_after_hard_stop(fake_soundcard, tmp_path)
         assert readable_frames() <= cap.frames
     finally:
         cap.stop()      # 测试收尾，别留线程
+
+
+def test_wav_sink_stops_at_riff_limit_and_keeps_file_valid(tmp_path):
+    """WAV 头上限（32 位）到了要停下：已录部分仍是可播的完整文件。"""
+    path = str(tmp_path / "long.wav")
+    block = 2 * 2                        # 双声道 16bit
+    sink = audio.WavSink(path, rate=48000, channels=2, sampwidth=2,
+                         max_data_bytes=block * 10)
+    chunk = b"\x01\x00\x02\x00" * 4      # 每块 4 帧
+    assert sink.write(chunk) is True     # 4 帧
+    assert sink.write(chunk) is True     # 8 帧
+    assert sink.write(chunk) is False    # 12 帧 > 10 帧上限
+    assert sink.full is True
+    assert sink.frames == 8, "超限那次不能写进去"
+    # 之后继续写也一律拒绝，头部不再变得不可读
+    assert sink.write(chunk) is False
+    sink.close()
+
+    with wave.open(path) as fh:
+        assert fh.getnframes() == 8, "头部长度必须等于真正写入的帧数"
+        assert fh.getframerate() == 48000
+        assert fh.readframes(8)
+
+
+def test_audio_capture_reports_size_full(tmp_path):
+    """采集中撞到 WAV 上限：收手并标记 size（界面按这个换文案）。"""
+    errors = []
+    cap = audio.AudioCapture(on_level=lambda v: None, on_tick=lambda t: None,
+                             on_error=lambda m: errors.append(m),
+                             min_free_bytes=0)
+    # 直接验证写满分支：把 sink 上限压到极小，再走一次写入
+    cap.path = str(tmp_path / "cap.wav")
+    cap._open_wav()
+    cap._sink.max_data_bytes = 4 * 2 * 2      # 只放得下 4 帧
+    cap._write(b"\x00\x00\x00\x00" * 8)        # 8 帧 → 触发已满
+    assert cap._size_full is True
+    assert cap.stop_evt.is_set(), "满了要主动收手"
+    cap._close_wav()
+    with wave.open(cap.path) as fh:
+        assert fh.getnframes() == 0

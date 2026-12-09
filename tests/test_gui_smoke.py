@@ -11047,3 +11047,17 @@ def test_cli_say_keeps_worst_code_and_prints(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "ok-line" in out and "worse-line" in out
     L.CLI_EXIT["code"] = 0
+
+
+def test_audio_error_text_covers_disk_and_size(studio_app):
+    """录音中途停下：磁盘满、WAV 上限各有各的说法，别把内部标记摆给用户。"""
+    from audio import DISK_FULL, SIZE_FULL
+
+    studio, root = studio_app
+    disk = studio._audio_error_text(DISK_FULL)
+    size = studio._audio_error_text(SIZE_FULL)
+    assert disk and size and disk != size
+    assert "disk_full" not in disk and "size_full" not in size
+    assert "4GB" in size or "4 GB" in size
+    assert studio._audio_error_text("device gone") == "device gone"
+    root.update()
