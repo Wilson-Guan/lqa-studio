@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 from contextlib import closing
 
@@ -128,14 +129,13 @@ def load_local_terms():
 
 
 def _write_json_atomic(path, data):
-    """先写 .tmp 再 os.replace：中途断电/被杀进程不会留下半份 JSON。
-
-    本地术语是用户一条条攒出来的，写一半的残文件在下次读取时解析失败、
-    被备份成 .bad 之后就等于全部作废——不值得为一个写文件的动作冒这个险。
-    """
-    tmp = path + ".tmp"
+    """在目标目录独占暂存文件，完整关闭后再替换；交错写入不会共享暂存路径。"""
+    tmp = None
     try:
-        with io.open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", newline="\n", delete=False,
+                dir=os.path.dirname(os.path.abspath(path)), prefix=".lqa-terms-", suffix=".tmp") as fh:
+            tmp = fh.name
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.flush()
             try:
@@ -144,11 +144,11 @@ def _write_json_atomic(path, data):
                 pass
         os.replace(tmp, path)
     except Exception:
-        # 失败就把半成品的 .tmp 清掉，别在目录里留个看不懂的残留
-        try:
-            os.remove(tmp)
-        except Exception:
-            pass
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
         raise
 
 

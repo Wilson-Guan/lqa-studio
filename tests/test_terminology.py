@@ -296,9 +296,6 @@ def test_scan_all_terms_optimized_matches_naive_reference(tmp_path):
 
 def test_local_terms_write_is_atomic(tmp_path, monkeypatch):
     """写本地术语必须是「先写 .tmp 再替换」：中途失败时原文件仍完整。"""
-    import json
-    import os
-
     path = tmp_path / "local_terms.json"
     monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(path))
     monkeypatch.setattr(terminology, "LAST_LOAD_ERROR", "", raising=False)
@@ -307,25 +304,70 @@ def test_local_terms_write_is_atomic(tmp_path, monkeypatch):
     terminology.add_local_term("联合矿业", "United Mining")
     assert json.loads(path.read_text(encoding="utf-8")) == {
         "金融城": "Financial District", "联合矿业": "United Mining"}
-    assert not os.path.exists(str(path) + ".tmp"), "写完不该留下 .tmp"
+    assert set(tmp_path.iterdir()) == {path}
+    original = path.read_bytes()
 
-    # 替换那一步失败：旧内容必须原样还在，而不是变成半份 JSON
-    real_replace = terminology.os.replace
-
-    def boom(src, dst):
+    def boom(_source, _destination):
         raise OSError("磁盘满了")
 
-    monkeypatch.setattr(terminology.os, "replace", boom)
-    try:
-        terminology.add_local_term("新词", "New Term")
-    except OSError:
-        pass
-    finally:
-        monkeypatch.setattr(terminology.os, "replace", real_replace)
+    with monkeypatch.context() as failed_replace:
+        failed_replace.setattr(terminology.os, "replace", boom)
+        with pytest.raises(OSError, match="磁盘满了"):
+            terminology.add_local_term("新词", "New Term")
 
-    assert json.loads(path.read_text(encoding="utf-8"))["金融城"] == "Financial District"
-    assert terminology.load_local_terms().get("新词") is None
-    assert not os.path.exists(str(path) + ".tmp"), "失败后要清掉半成品的 .tmp"
+    assert path.read_bytes() == original
+    assert set(tmp_path.iterdir()) == {path}
+
+
+def test_overlapping_term_cache_writes_have_distinct_staging_files(tmp_path, monkeypatch):
+    path = tmp_path / "terms_cache.json"
+    outer = {"城堡": "Castle"}
+    inner = {"金币": "Gold Coin"}
+    stages = []
+    original_replace = terminology.os.replace
+
+    def interleave(source, destination):
+        stages.append(Path(source))
+        assert Path(destination) == path
+        assert Path(source).parent == tmp_path
+        if len(stages) == 1:
+            terminology._write_json_atomic(str(path), inner)
+            assert json.loads(path.read_text(encoding="utf-8")) == inner
+        original_replace(source, destination)
+
+    monkeypatch.setattr(terminology.os, "replace", interleave)
+    terminology._write_json_atomic(str(path), outer)
+
+    assert len(set(stages)) == 2
+    assert json.loads(path.read_text(encoding="utf-8")) == outer
+    assert set(tmp_path.iterdir()) == {path}
+
+
+@pytest.mark.parametrize("fail_write", [False, True], ids=["complete", "partial"])
+def test_term_write_preserves_existing_tmp_file(tmp_path, monkeypatch, fail_write):
+    path = tmp_path / "local_terms.json"
+    tmp_file = path.with_suffix(".json.tmp")
+    tmp_file.write_bytes(b"existing file")
+    original = '{"旧词": "Old Term"}'.encode("utf-8")
+    path.write_bytes(original)
+    replacement = {"新词": "New Term"}
+
+    def interrupted(_data, stream, **_options):
+        stream.write("{")
+        raise OSError("simulated write failure")
+
+    if fail_write:
+        with monkeypatch.context() as failed_write:
+            failed_write.setattr(terminology.json, "dump", interrupted)
+            with pytest.raises(OSError, match="simulated write failure"):
+                terminology._write_json_atomic(str(path), replacement)
+        assert path.read_bytes() == original
+    else:
+        terminology._write_json_atomic(str(path), replacement)
+        assert json.loads(path.read_text(encoding="utf-8")) == replacement
+
+    assert tmp_file.read_bytes() == b"existing file"
+    assert set(tmp_path.iterdir()) == {path, tmp_file}
 
 
 def test_clear_local_terms_leaves_valid_empty_file(tmp_path, monkeypatch):
