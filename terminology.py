@@ -186,36 +186,37 @@ def clear_local_terms():
 
 
 def load_terms(force_refresh=False):
-    """读本地缓存；无缓存或强制刷新时从飞书拉并写缓存；再合并本地自定义术语。"""
+    """优先用有效缓存，刷新未取到术语时沿用缓存，再合并本地自定义术语。"""
+    global LAST_FETCH_ERROR, LAST_FETCH_ERROR_CODE
+    error = error_code = ""
     terms = {}
-    if not force_refresh and os.path.exists(CACHE_PATH):
-        try:
-            terms = _read_terms_json(CACHE_PATH)
-        except Exception:
-            terms = {}
+    try:
+        terms = _read_terms_json(CACHE_PATH)
+    except Exception:
+        pass
     if force_refresh or not terms:
-        global LAST_FETCH_ERROR, LAST_FETCH_ERROR_CODE
-        LAST_FETCH_ERROR = ""
-        LAST_FETCH_ERROR_CODE = ""
         try:
             fresh = fetch_terms()
-        except Exception as e:
-            LAST_FETCH_ERROR = "拉取术语表失败：%s" % str(e)[:160]
-            LAST_FETCH_ERROR_CODE = getattr(e, "code", "") or "fetch_failed"
-            fresh = {}
-        if fresh:
-            terms = fresh
-            try:
-                _write_json_atomic(CACHE_PATH, terms)
-            except Exception:
-                pass
+        except Exception as exc:
+            error = "拉取术语表失败：%s" % str(exc)[:160]
+            error_code = getattr(exc, "code", "") or "fetch_failed"
+        else:
+            if fresh:
+                terms = fresh
+                try:
+                    _write_json_atomic(CACHE_PATH, terms)
+                except Exception:
+                    pass
+            elif force_refresh:
+                error = "拉取术语表未返回有效条目"
+                error_code = "fetch_failed"
     local = load_local_terms()
     if local:
         terms.update(local)
-    if not terms:
-        LAST_FETCH_ERROR = LAST_FETCH_ERROR or (
-            "术语表为空（缓存与飞书都没读到），术语检查不会发现问题")
-        LAST_FETCH_ERROR_CODE = LAST_FETCH_ERROR_CODE or "empty"
+    if not terms and not error:
+        error = "术语表为空（缓存与飞书都没读到），术语检查不会发现问题"
+        error_code = "empty"
+    LAST_FETCH_ERROR, LAST_FETCH_ERROR_CODE = error, error_code
     return terms
 
 

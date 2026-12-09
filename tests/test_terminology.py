@@ -132,10 +132,62 @@ def test_load_terms_reuses_valid_cache_and_applies_local_override(monkeypatch):
     cache.write_text('{"金币": "Gold Coin", "城堡": "Castle"}', encoding="utf-8")
     local.write_text('{"金币": "Local Coin"}', encoding="utf-8")
     original_cache = cache.read_bytes()
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR", "previous refresh failed")
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR_CODE", "fetch_failed")
     monkeypatch.setattr(terminology, "fetch_terms", lambda: pytest.fail("unexpected refresh"))
 
     assert terminology.load_terms() == {"金币": "Local Coin", "城堡": "Castle"}
     assert cache.read_bytes() == original_cache
+    assert not terminology.LAST_FETCH_ERROR
+    assert not terminology.LAST_FETCH_ERROR_CODE
+
+
+@pytest.mark.parametrize(("error", "code"), [
+    (TimeoutError("offline"), "fetch_failed"),
+    (terminology.TermsError("need_token", "no token"), "need_token"),
+    (None, "fetch_failed"),
+])
+def test_force_refresh_falls_back_to_cache_and_keeps_warning(monkeypatch, error, code):
+    cache = Path(terminology.CACHE_PATH)
+    local = Path(terminology.LOCAL_TERMS_PATH)
+    cache.write_text('{"金币": "Gold Coin", "城堡": "Castle"}', encoding="utf-8")
+    local.write_text('{"金币": "Local Coin"}', encoding="utf-8")
+    original_cache = cache.read_bytes()
+    original_local = local.read_bytes()
+
+    def unavailable():
+        if error is not None:
+            raise error
+        return {}
+
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR_CODE", "")
+    monkeypatch.setattr(terminology, "fetch_terms", unavailable)
+
+    assert terminology.load_terms(force_refresh=True) == {"金币": "Local Coin", "城堡": "Castle"}
+    assert terminology.LAST_FETCH_ERROR
+    assert terminology.LAST_FETCH_ERROR_CODE == code
+    if error is not None:
+        assert str(error) in terminology.LAST_FETCH_ERROR
+    assert cache.read_bytes() == original_cache
+    assert local.read_bytes() == original_local
+
+
+def test_force_refresh_replaces_cache_but_not_local_overrides(monkeypatch):
+    cache = Path(terminology.CACHE_PATH)
+    local = Path(terminology.LOCAL_TERMS_PATH)
+    cache.write_text('{"金币": "Gold Coin", "城堡": "Castle"}', encoding="utf-8")
+    local.write_text('{"金币": "Local Coin"}', encoding="utf-8")
+    original_local = local.read_bytes()
+    fresh = {"金币": "New Coin", "桥": "Bridge"}
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR", "previous refresh failed")
+    monkeypatch.setattr(terminology, "LAST_FETCH_ERROR_CODE", "fetch_failed")
+    monkeypatch.setattr(terminology, "fetch_terms", lambda: dict(fresh))
+
+    assert terminology.load_terms(force_refresh=True) == {"金币": "Local Coin", "桥": "Bridge"}
+    assert json.loads(cache.read_text(encoding="utf-8")) == fresh
+    assert local.read_bytes() == original_local
+    assert not terminology.LAST_FETCH_ERROR
+    assert not terminology.LAST_FETCH_ERROR_CODE
 
 
 def test_fetch_failure_does_not_raise_and_is_reported(tmp_path, monkeypatch):
