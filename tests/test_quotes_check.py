@@ -29,6 +29,30 @@ def test_missing_explicit_db_returns_empty(tmp_path):
     assert mod.resolve_db(str(tmp_path / "nope.db")) == ""
 
 
+@pytest.mark.parametrize("configured_db_exists", [True, False], ids=["configured", "fallback"])
+def test_resolve_db_keeps_settings_file_unchanged(tmp_path, monkeypatch, configured_db_exists):
+    import json
+
+    import utils
+
+    mod = _load()
+    configured = tmp_path / "configured.db"
+    fallback = tmp_path / "default.db"
+    sqlite3.connect(str(fallback)).close()
+    if configured_db_exists:
+        sqlite3.connect(str(configured)).close()
+
+    settings = tmp_path / "settings.json"
+    original = json.dumps({"langpack_db": str(configured), "fps": "bad"}, indent=4).encode("utf-8")
+    settings.write_bytes(original)
+    monkeypatch.setattr(utils, "SETTINGS_PATH", str(settings))
+    monkeypatch.setattr(mod, "DB", str(fallback))
+    monkeypatch.setattr(mod.sys, "path", list(mod.sys.path))
+
+    assert mod.resolve_db() == str(configured if configured_db_exists else fallback)
+    assert settings.read_bytes() == original
+
+
 @pytest.mark.parametrize("mode", ["preview", "report"])
 def test_quote_cli_stops_before_segmenting_failed_decode(tmp_path, monkeypatch, mode):
     import sys

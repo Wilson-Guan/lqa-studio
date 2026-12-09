@@ -46,7 +46,7 @@ def resolve_db(explicit=None):
     try:
         sys.path.insert(0, HERE)
         import utils
-        cand = utils.load_settings().get("langpack_db", "")
+        cand = utils.load_settings(persist_repairs=False).get("langpack_db", "")
         if cand and os.path.isfile(cand):
             return cand
     except Exception:
