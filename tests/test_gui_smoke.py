@@ -8044,6 +8044,43 @@ def test_transcript_seek_does_not_tag_notes_or_invalid_timecodes(studio_app):
     assert not text.tag_ranges("ts")
 
 
+@pytest.mark.parametrize("mode", ["pro", "lite"])
+@pytest.mark.parametrize("autosave", [True, False], ids=["autosave", "manual-save"])
+def test_transcript_edit_refreshes_seek_links(studio_root, tmp_path, monkeypatch, mode, autosave):
+    studio = _open_settings(studio_root, tmp_path, mode=mode, autosave_transcript=autosave)
+    assert studio.is_lite == (mode == "lite")
+    studio.select("text")
+    studio._handle(("edit_t", None))
+    text = studio.txt_t
+    text.delete("1.0", "end")
+    text.insert("1.0", "[2.00-4.00] original transcript\n")
+    studio._tag_timestamps()
+    binding = text.tag_bind("ts", "<Button-1>", None)
+    assert binding and len(text.tag_ranges("ts")) == 2
+
+    refresh = Mock(wraps=studio._tag_timestamps)
+    monkeypatch.setattr(studio, "_tag_timestamps", refresh)
+    marker = "[00:01:02,500 - 00:01:04,125]"
+    updated = f"{marker} 校对台词\n"
+    for draft in ("[3.00-4.00] first correction\n", updated):
+        text.delete("1.0", "end")
+        text.insert("1.0", draft)
+        studio._on_txt_edited()
+    assert bool(getattr(studio, "_txt_autosave_job", None)) == autosave
+    assert not text.tag_ranges("ts")
+
+    deadline = time.monotonic() + 2.5
+    while not refresh.called and time.monotonic() < deadline:
+        studio_root.update()
+        time.sleep(0.01)
+    refresh.assert_called_once_with()
+    start, end = text.tag_ranges("ts")
+    assert text.get(start, end) == marker
+    assert text.tag_bind("ts", "<Button-1>", None) == binding
+    assert text.get("1.0", "end-1c") == updated
+    assert text.edit_modified()
+
+
 def test_list_empty_states_have_hierarchy_and_fit_short_results(studio_app):
     """历史与语言包空状态有主次层级，矮结果区优先保留完整标题。"""
     import i18n
@@ -8326,6 +8363,7 @@ def test_settings_rebuild_preserves_transcript(studio_root, tmp_path, monkeypatc
     state = old_widget.cget("state")
     modified = old_widget.edit_modified()
     old_job = getattr(studio, "_txt_autosave_job", None)
+    old_timing_job = getattr(studio, "_txt_timing_job", None)
     studio.select("settings")
     studio.cb_theme.set("light")
     studio.cb_ui_lang.set("en")
@@ -8352,6 +8390,7 @@ def test_settings_rebuild_preserves_transcript(studio_root, tmp_path, monkeypatc
     if scenario == "pending":
         active_jobs = studio_root.tk.call("after", "info")
         assert old_job and old_job not in active_jobs
+        assert old_timing_job and old_timing_job not in active_jobs
         new_job = studio._txt_autosave_job
         assert new_job in active_jobs
         assert studio._flush_txt_autosave()

@@ -5106,13 +5106,31 @@ class Studio:
                 pass
 
     def _on_txt_edited(self, _event=None):
-        """转写结果改了就排队写回 txt：1.5 秒防抖，别每敲一个字写一次盘。"""
-        if not self.st.get("autosave_transcript", True):
-            return
+        """编辑后防抖刷新点播时码，另按设置安排写回 TXT。"""
         if getattr(self, "_trans_busy", False):
             return                      # 还在往里追加，等它写完
+        widget = getattr(self, "txt_t", None)
+        if widget is not None and not getattr(widget, "_ph", False) and widget.edit_modified():
+            self._cancel_txt_timing()
+            self._txt_timing_job = self.root.after(250, self._refresh_txt_timing, widget)
+        if not self.st.get("autosave_transcript", True):
+            return
         self._cancel_txt_autosave()
         self._txt_autosave_job = self.root.after(1500, self._flush_txt_autosave)
+
+    def _refresh_txt_timing(self, widget):
+        self._txt_timing_job = None
+        if self.txt_t is widget and widget.winfo_exists() and not widget._ph:
+            self._tag_timestamps()
+
+    def _cancel_txt_timing(self):
+        job = getattr(self, "_txt_timing_job", None)
+        self._txt_timing_job = None
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
 
     def _cancel_txt_autosave(self):
         job = getattr(self, "_txt_autosave_job", None)
@@ -5259,6 +5277,8 @@ class Studio:
             # 连续汉字和假名允许在字间换行，避免时间戳落在单独一行。
             if cjk.match(line, end_column):
                 self.txt_t.tag_add("cjk_wrap", start + " linestart", end + " lineend")
+        if self.txt_t.tag_bind("ts", "<Button-1>", None):
+            return
         # Text 标签不支持 cursor 配置；用进出标签事件切换光标。
         # 指针停在时间戳上时关窗口，<Leave> 会在控件销毁后触发：
         # 直接 configure 会抛 TclError（全量用例里偶发一次），先探活。
@@ -7866,6 +7886,7 @@ class Studio:
                 bool(self.lb_txt_saved.cget("text")),
             )
         resume_autosave = bool(getattr(self, "_txt_autosave_job", None))
+        self._cancel_txt_timing()
         self._cancel_txt_autosave()
         try:                      # 旧 toast 的定时器要撤，不然 destroy 后回调报错
             if getattr(self.toast, "_job", None):
@@ -8501,6 +8522,7 @@ def main():
 
     def on_close():
         try:
+            app._cancel_txt_timing()
             app._cancel_txt_autosave()
             if not app._save_transcript_before_discard():
                 return
