@@ -7508,7 +7508,7 @@ class Studio:
             else:
                 self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
             if not cancelled and total > 1:
-                self._batch_summary(files, outputs)
+                self._batch_summary(files, outputs, failed, no_speech)
             # 记下没跑完的，界面可一键续跑（取消 / 失败都算）
             self._batch_pending = [
                 media for media in files if media not in outputs
@@ -7536,9 +7536,21 @@ class Studio:
             return
         self._start_batch(files, reuse_sidecars=False)
 
-    def _batch_summary(self, files, outputs):
+    def _batch_summary(self, files, outputs, failed=(), no_speech=()):
+        """把这一批的转写正文拼成一份汇总；有失败/无语音时先在开头写清是哪几个。
+
+        以前汇总只收成功的那几段：一批里失败两个、无语音一个，留下来的 txt 里
+        看不出少了谁（toast 一消失就查不到了）。
+        """
         try:
             parts = []
+            if failed or no_speech:
+                parts.append(t("msg_summary_counts") % (len(outputs), len(failed),
+                                                        len(no_speech)))
+                if failed:
+                    parts.append(t("msg_summary_failed") % "、".join(list(failed)[:20]))
+                if no_speech:
+                    parts.append(t("msg_summary_no_speech") % "、".join(list(no_speech)[:20]))
             for media in files:
                 path = outputs.get(media)
                 if not path:

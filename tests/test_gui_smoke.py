@@ -12369,3 +12369,46 @@ def test_push_single_shot_surfaces_reason_and_checks_column(studio_app, monkeypa
     assert calls, "合法列应该真的去插图"
     assert shown[-1][1] == "err" and "invalid token" in shown[-1][0], shown[-1]
     root.update()
+
+
+def test_batch_summary_lists_failed_and_no_speech(studio_app, tmp_path, monkeypatch):
+    """汇总文件里要写清这一批谁失败了、谁没识别出语音（toast 会消失，文件不会）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    good = tmp_path / "good.wav"
+    good.write_bytes(b"x")
+    (tmp_path / "good.txt").write_text("第一段", encoding="utf-8")
+    opened = Mock()
+    monkeypatch.setattr(studio, "_open_any", opened)
+
+    studio._batch_summary([str(good)], {str(good): str(tmp_path / "good.txt")},
+                          ["bad.wav"], ["quiet.wav"])
+
+    summaries = list(tmp_path.glob("batch_summary_*.txt"))
+    assert len(summaries) == 1, summaries
+    body = summaries[0].read_text(encoding="utf-8")
+    assert L.t("msg_summary_counts") % (1, 1, 1) in body, body
+    assert "bad.wav" in body and "quiet.wav" in body
+    assert "第一段" in body
+    opened.assert_called_once_with(str(summaries[0]))
+    root.update()
+
+
+def test_batch_summary_written_even_when_all_failed(studio_app, tmp_path, monkeypatch):
+    """全军覆没也要留一份汇总，写清失败名单（以前什么都没有）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media = tmp_path / "a.wav"
+    media.write_bytes(b"x")
+    monkeypatch.setattr(studio, "_open_any", Mock())
+
+    studio._batch_summary([str(media)], {}, ["a.wav"], [])
+
+    summaries = list(tmp_path.glob("batch_summary_*.txt"))
+    assert len(summaries) == 1, summaries
+    body = summaries[0].read_text(encoding="utf-8")
+    assert L.t("msg_summary_counts") % (0, 1, 0) in body, body
+    assert "a.wav" in body
+    root.update()
