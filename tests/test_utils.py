@@ -1419,3 +1419,44 @@ def test_self_check_reports_settings_backups_and_recent_failures(tmp_path, monke
     assert "3 条" in fail["value"] and "ocr×2" in fail["value"], fail
     assert "最近一条：ffmpeg missing" in fail["value"], fail
     assert fail["level"] == "warn"
+
+
+def test_langpack_summary_flags_tiny_and_temp_libraries(tmp_path, monkeypatch):
+    """选错的库（几行、躺在临时目录）要能被一眼看出来。"""
+    import sqlite3
+
+    tiny = tmp_path / "lp_small.db"
+    con = sqlite3.connect(str(tiny))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [("1", "k", "中", "Museum")] * 3)
+    con.commit()
+    con.close()
+
+    health = utils.langpack_summary(str(tiny))
+    assert health["rows"] == 3 and health["small"] is True and health["looks_wrong"] is True
+
+    # 不在临时目录的小库：只报「条数太少」，不报临时目录
+    monkeypatch.setattr(utils.tempfile, "gettempdir", lambda: str(tmp_path / "elsewhere"))
+    health = utils.langpack_summary(str(tiny))
+    assert health["temp"] is False and health["small"] is True
+
+    # 临时目录里的大库：条数够了，但仍会提醒「重启就没了」
+    monkeypatch.setattr(utils.tempfile, "gettempdir", lambda: str(tmp_path))
+    big = tmp_path / "lp_big.db"
+    con = sqlite3.connect(str(big))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("i%d" % i, "k", "中", "en") for i in range(utils.LANGPACK_MIN_ROWS + 5)])
+    con.commit()
+    con.close()
+    health = utils.langpack_summary(str(big))
+    assert health["rows"] > utils.LANGPACK_MIN_ROWS
+    assert health["small"] is False and health["temp"] is True and health["looks_wrong"] is True
+
+    # 不是语言包：报读不出来，而不是崩掉
+    junk = tmp_path / "junk.db"
+    junk.write_text("not a database", encoding="utf-8")
+    health = utils.langpack_summary(str(junk))
+    assert health["error"] and health["looks_wrong"] is True
+
+    assert utils.langpack_summary("")["looks_wrong"] is False

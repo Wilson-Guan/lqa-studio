@@ -8418,14 +8418,34 @@ class Studio:
         self._save_now()
 
     def _refresh_langdb_labels(self):
+        """语言包路径 + 体检结论：条目数、是否在临时目录、是不是少得不像真库。
+
+        选错库（比如测试留下的小库）时界面只会「搜不到台词」，设置页看起来一切正常；
+        把体检结论直接写在这行上，才看得出该重选。
+        """
         path = self.st.get("langpack_db", "")
+        health = utils_mod.langpack_summary(path) if path else None
         for attr, n in (("lb_langdb", 50), ("lb_langdb_lang", 60)):
             lb = getattr(self, attr, None)
             if lb is None:
                 continue
+            text = shorten(path, n) if path else t("none_selected")
+            level = None
+            if health is not None:
+                if health["error"]:
+                    text += " · " + t("msg_langdb_unreadable")
+                    level = "warn"
+                elif health["temp"]:
+                    text += " · " + t("msg_langdb_temp")
+                    level = "warn"
+                elif health["small"]:
+                    text += " · " + (t("msg_langdb_few") % health["rows"])
+                    level = "warn"
+                else:
+                    text += " · " + (t("msg_langdb_rows") % health["rows"])
             try:
-                lb.configure(text=shorten(path, n) if path else t("none_selected"),
-                             fg=T.text if path else T.dim2)
+                lb.configure(text=text, fg=(T.amber if level == "warn" else
+                                            (T.text if path else T.dim2)))
             except Exception:
                 pass
 

@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.456"
+APP_VER = "1.8.457"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -301,6 +301,36 @@ def settings_backups():
 
 def settings_broken():
     return settings_copies("bad")
+
+
+LANGPACK_MIN_ROWS = 100   # 少于这么多条几乎肯定是选错了库（真实语言包几万条）
+
+
+def langpack_summary(db):
+    """语言包库体检：{rows, error, temp, small, looks_wrong}。
+
+    「选错库」在界面上只是「搜不到台词」，而设置页看起来一切正常；这里给出
+    条目数、是否躺在临时目录（重启就没）、是否少得不像真库，供界面和自检提示。
+    """
+    out = {"rows": 0, "error": "", "temp": False, "small": False, "looks_wrong": False}
+    if not db:
+        return out
+    try:
+        folder = os.path.normcase(os.path.abspath(os.path.dirname(db)))
+        temp_root = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+        out["temp"] = folder == temp_root or folder.startswith(temp_root + os.sep)
+    except Exception:
+        pass
+    try:
+        import sqlite3
+        with closing(sqlite3.connect(db)) as con:
+            out["rows"] = int(con.execute("select count(*) from lp").fetchone()[0])
+    except Exception as error:
+        out["error"] = str(error) or error.__class__.__name__
+    else:
+        out["small"] = out["rows"] < LANGPACK_MIN_ROWS
+    out["looks_wrong"] = bool(out["error"] or out["small"] or out["temp"])
+    return out
 
 
 def read_settings_copy(path):
@@ -1600,7 +1630,14 @@ def self_check_items(st, out_dirs=None, logs_dir=None):
         elif not os.path.exists(db):
             add("语言包库", "不存在：%s" % shorten(db, 48), "missing")
         else:
-            add("语言包库", shorten(db, 48))
+            health = langpack_summary(db)
+            note = "（%d 条）" % health["rows"] if not health["error"] else "（读不出 lp 表）"
+            if health["temp"]:
+                note += "（在临时目录里，重启可能就没了）"
+            elif health["small"]:
+                note += "（少得不像真库，可能选错了）"
+            add("语言包库", shorten(db, 48) + note,
+                "warn" if health["looks_wrong"] else "ok")
     try:
         os.makedirs(root, exist_ok=True)
         _probe_dir_write(root)

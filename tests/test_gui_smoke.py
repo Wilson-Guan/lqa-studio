@@ -12542,3 +12542,42 @@ def test_quick_controls_persist_without_closing_the_app(studio_app, monkeypatch)
     assert saved[-1]["click_highlight"] is True
     assert studio._save_soon_job is None
     root.update()
+
+
+def test_langdb_label_warns_about_a_toy_library(studio_app, monkeypatch, tmp_path):
+    """语言包指向几行的小库/临时目录时，路径那一行要直接说清「可能选错了」。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    tiny = tmp_path / "lp.db"
+    con = sqlite3.connect(str(tiny))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [("1", "k", "中", "Museum")] * 3)
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L.utils_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+    studio.st["langpack_db"] = str(tiny)
+
+    studio._refresh_langdb_labels()
+    root.update()
+    text = studio.lb_langdb.cget("text")
+    assert "lp.db" in text and L.t("msg_langdb_temp") in text, text
+    assert studio.lb_langdb.cget("fg") == L.T.amber
+
+    # 正常大库：只写条数，不报怨
+    big = tmp_path / "lp_big.db"
+    con = sqlite3.connect(str(big))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("i%d" % i, "k", "中", "en") for i in range(200)])
+    con.commit()
+    con.close()
+    studio.st["langpack_db"] = str(big)
+    monkeypatch.setattr(L.utils_mod.tempfile, "gettempdir", lambda: str(tmp_path / "none"))
+    studio._refresh_langdb_labels()
+    root.update()
+    assert L.t("msg_langdb_rows") % 200 in studio.lb_langdb.cget("text")
+    assert studio.lb_langdb.cget("fg") == L.T.text
+    root.update()
