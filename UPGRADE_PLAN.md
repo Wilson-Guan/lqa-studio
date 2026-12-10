@@ -131,6 +131,14 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 用例不再写真实 logs/，自检补两行，v1.8.437）
+
+- 跑一次测试，仓库 `logs/failures.log` 就多几条 `synthetic OCR failure` / `tesseract 未找到`：`append_failure_log(os.path.join(HERE, "logs"), …)` 在用例打到 OCR/转写/更新/界面异常分支时也写进真实日志。真机自检与诊断包因此冒出 38 条假失败。
+- `lqa_studio` 新增 `LOG_DIR`/`log_dir()` 唯一出口（15 处改道，`HERE` 仍在调用时读取）；conftest 把日志指到 `tmp_path` 的兄弟目录（不污染「tmp_path 里只有我的文件」这类断言），需要读写 `tmp_path/logs` 的用例显式指回。
+- 自检新增 `配置备份`（几份、最近时间、bad-* 份数）与 `失败记录`（条数、最近时间、类别 top3）；`self_check_items(logs_dir=)` 可完全脱离真实日志。
+- 门禁：两个全量测试前后仓库 `logs/` 的 md5 与行数完全一致（585 / 38）；新增自检与日志隔离用例；独立 Windows 桌面全量 **1,105 项全绿**（11m42s）。
+- 翻车与处置：`v1.8.436` 只改了 conftest 没先跑全量就打了标签，预先创建的 `tmp_path/logs` 撞红 50 项「tmp_path 只应含我的文件」断言、CI 失败且未生成 release；改成兄弟目录并显式指回后确认全绿才发 `v1.8.437`。教训：动 conftest 必须当轮跑全量再打标签。证据 `tmp/verification/log-isolation-fix/README.md`。
+
 ## 最新一次升级（2026-12-10 · 文件对话框的标题与筛选名跟界面语言走，v1.8.435）
 
 - 英文/日韩界面下点「选择音频或视频」「批量转写」「导出转写结果」，弹出来的仍是中文窗口：`title="选择音频或视频"`、`title="选择多个音频或视频"`、`title="导出转写结果"` 与筛选名 `媒体文件` / `全部文件` / `全部` 都是硬编码。这些是操作系统级窗口，不在控件树里，原来的 toast/status/Button 检查一个都覆盖不到。
