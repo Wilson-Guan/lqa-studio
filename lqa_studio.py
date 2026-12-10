@@ -3188,6 +3188,14 @@ class Studio:
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=6)
         tk.Label(row2, text=t("hist_date_hint"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left")
+        # 查「今天的截图」要手敲两遍日期：给一个快捷下拉（当菜单用，选完回到首项）
+        self.cb_hist_quick = ttk.Combobox(
+            row2, values=[t("hist_quick_menu"), t("hist_quick_today"),
+                          t("hist_quick_yesterday"), t("hist_quick_week")],
+            state="readonly", width=9)
+        self.cb_hist_quick.current(0)
+        self.cb_hist_quick.pack(side="left", padx=(6, 0))
+        self.cb_hist_quick.bind("<<ComboboxSelected>>", self._on_hist_quick)
         # 只看失效：清理前先看清有哪些（清完就无从对照了）
         self.sw_hist_missing = Switch(row2, False, bg=T.surface,
                                       command=lambda v: self._do_history_search())
@@ -3612,6 +3620,37 @@ class Studio:
                     words = []
                 preview = "  |  " + mark_matches(one, words)
         self.lb_hist_sel.configure(text=shorten(path, 72) + mark + preview)
+
+    @staticmethod
+    def _hist_quick_range(label, today=None):
+        """快捷日期 → (起, 止)；认不出来返回 None。"""
+        from datetime import date as _date, timedelta as _td
+        today = today or _date.today()
+        if label == t("hist_quick_today"):
+            return today, today
+        if label == t("hist_quick_yesterday"):
+            day = today - _td(days=1)
+            return day, day
+        if label == t("hist_quick_week"):
+            return today - _td(days=6), today
+        return None
+
+    def _on_hist_quick(self, _event=None):
+        try:
+            label = self.cb_hist_quick.get()
+        except Exception:
+            return
+        rng = self._hist_quick_range(label)
+        try:
+            self.cb_hist_quick.current(0)     # 选完回到「快捷日期」，当菜单用
+        except Exception:
+            pass
+        if rng is None:
+            return
+        start, end = rng
+        self.var_hist_from.set(start.strftime("%Y-%m-%d"))
+        self.var_hist_to.set(end.strftime("%Y-%m-%d"))
+        self._do_history_search()
 
     def _hist_filters(self, quiet=False):
         """收集历史页当前筛选条件。日期不合法/区间反了就提示并返回 None。

@@ -12707,3 +12707,53 @@ def test_shot_report_includes_module_name(studio_app, monkeypatch, tmp_path):
     studio._copy_shot_report()
     assert L.t("rep_module").split("%")[0] not in copied[-1], copied[-1]
     root.update()
+
+
+def test_history_quick_date_presets(studio_app, monkeypatch):
+    """「今天 / 昨天 / 近 7 天」快捷日期：选完把两个日期框填好并重跑检索。"""
+    from datetime import date, timedelta
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    searches = []
+    monkeypatch.setattr(studio, "_do_history_search", lambda: searches.append(1))
+
+    today = date.today()
+    studio.cb_hist_quick.set(L.t("hist_quick_today"))
+    studio._on_hist_quick()
+    assert studio.var_hist_from.get() == today.strftime("%Y-%m-%d")
+    assert studio.var_hist_to.get() == today.strftime("%Y-%m-%d")
+    assert studio.cb_hist_quick.current() == 0, "选完该回到「快捷日期」"
+    assert len(searches) == 1
+
+    studio.cb_hist_quick.set(L.t("hist_quick_yesterday"))
+    studio._on_hist_quick()
+    yesterday = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+    assert studio.var_hist_from.get() == yesterday == studio.var_hist_to.get()
+
+    studio.cb_hist_quick.set(L.t("hist_quick_week"))
+    studio._on_hist_quick()
+    assert studio.var_hist_from.get() == (today - timedelta(days=6)).strftime("%Y-%m-%d")
+    assert studio.var_hist_to.get() == today.strftime("%Y-%m-%d")
+    assert len(searches) == 3
+
+    # 只选「快捷日期」本身不动筛选
+    studio.cb_hist_quick.current(0)
+    studio._on_hist_quick()
+    assert len(searches) == 3
+    root.update()
+
+
+def test_hist_quick_range_helper():
+    from datetime import date
+
+    import lqa_studio as L
+
+    d = date(2026, 12, 10)
+    assert L.Studio._hist_quick_range(L.t("hist_quick_today"), d) == (d, d)
+    assert L.Studio._hist_quick_range(L.t("hist_quick_yesterday"), d) == \
+        (date(2026, 12, 9), date(2026, 12, 9))
+    assert L.Studio._hist_quick_range(L.t("hist_quick_week"), d) == \
+        (date(2026, 12, 4), d)
+    assert L.Studio._hist_quick_range("bogus", d) is None
