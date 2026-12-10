@@ -6148,6 +6148,11 @@ class Studio:
         if not tok or not sheet:
             self.toast.show(t("msg_no_feishu"), "err")
             return
+        # 列也校验一下（批量插图那边本来就有这道检查）：列写错时 lark-cli 的报错
+        # 很难看懂，不如先说清「I、J 这种字母」
+        if not col.isalpha() or len(col) > 2:
+            self.toast.show(t("msg_bad_column") % col, "err")
+            return
         d = os.path.dirname(path)
         fn = os.path.basename(path)
         cmd = ('lark-cli sheets +cells-set-image --as user --spreadsheet-token %s '
@@ -6168,8 +6173,9 @@ class Studio:
             self.toast.show(tr("已插入 %s%s") % (col, row), "ok")
             self.status(tr("已插入 %s%s") % (col, row))
         else:
-            err = ((r.stdout or "") + (r.stderr or "")).strip()
-            self.toast.show(t("msg_push_failed"), "err")
+            # 原因写在状态栏里没人看得到：toast 也带上，token 过期/表 id 写错时才知道改哪
+            err = ((r.stderr or "").strip() or (r.stdout or "").strip() or "?")
+            self.toast.show("%s · %s" % (t("msg_push_failed"), err[:80]), "err")
             self.status(t("msg_push_fail") % err[:60])
 
     def _batch_push_feishu(self):

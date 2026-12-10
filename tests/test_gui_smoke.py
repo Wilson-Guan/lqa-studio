@@ -12334,3 +12334,38 @@ def test_watch_ocr_failure_writes_no_text_file(studio_app, monkeypatch, tmp_path
     assert not shot.with_suffix(".txt").exists()
     assert any("OCR 失败" in str(item) for item in logs), logs
     root.update()
+
+
+def test_push_single_shot_surfaces_reason_and_checks_column(studio_app, monkeypatch, tmp_path):
+    """单张插图：列写错先拦；lark-cli 失败的原因要进 toast，而不是只写状态栏。"""
+    import json as _json
+    from types import SimpleNamespace
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "a.png"
+    shot.write_bytes(b"x")
+    studio._gal_cur = str(shot)
+    studio.st["feishu_token"] = "tok"
+    studio.st["feishu_sheet"] = "sheet"
+    studio.var_feishu_row.set("7")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    calls = []
+    monkeypatch.setattr(L, "run_hidden", lambda cmd, **kw: (calls.append(cmd) or
+                                                            SimpleNamespace(
+                                                                stdout='{"ok": false}',
+                                                                stderr="invalid token")))
+
+    studio.st["feishu_col"] = "I; rm -rf"
+    studio._push_to_feishu()
+    assert calls == [], "列不合法时不该真去调 lark-cli"
+    assert shown and shown[-1][1] == "err", shown
+    assert shown[-1][0] == L.t("msg_bad_column") % "I; RM -RF", shown[-1]
+
+    studio.st["feishu_col"] = "I"
+    studio._push_to_feishu()
+    assert calls, "合法列应该真的去插图"
+    assert shown[-1][1] == "err" and "invalid token" in shown[-1][0], shown[-1]
+    root.update()
