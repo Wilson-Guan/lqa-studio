@@ -11166,9 +11166,14 @@ def test_corrupt_settings_file_is_reported_and_preserved(studio_root, monkeypatc
     monkeypatch.setattr(utils, "SETTINGS_PATH", str(path))
     monkeypatch.setattr(L, "SETTINGS_PATH", str(path))
 
+    # 启动提示是 after(500ms) 排的：这里先拦住定时器，免得提示在用例断言前就弹掉，
+    # 结果取决于 Studio 初始化花了多久
+    pending = []
+    monkeypatch.setattr(studio_root, "after", lambda ms, fn=None, *a: pending.append(fn))
     app = L.Studio(studio_root)
     studio_root.update()
-    assert app._settings_load_error, "读到坏设置却没记下原因，用户会以为一切正常"
+    assert app._settings_unreadable and app._settings_load_error, \
+        "读到坏设置却没记下原因，用户会以为一切正常"
 
     shown = []
     monkeypatch.setattr(app.toast, "show", lambda text, kind="ok": shown.append((text, kind)))

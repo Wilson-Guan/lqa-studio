@@ -526,6 +526,10 @@ class Studio:
                 self.is_lite = True
         self._settings_repaired = list(getattr(utils_mod, "LAST_REPAIRS", []))
         self._settings_load_error = str(getattr(utils_mod, "LAST_LOAD_ERROR", ""))
+        # 消息本身留作记录，单独用一个标记控制「只提示一次」：
+        # 以前提示完就把消息清空，既没法再显示（比如关于页想提），
+        # 也让「提示是否已经弹过」取决于 after() 的时机
+        self._settings_unreadable = bool(self._settings_load_error)
         self._settings_restored = str(getattr(utils_mod, "LAST_LOAD_RESTORED", ""))
         self._settings_kept = str(getattr(utils_mod, "LAST_LOAD_KEPT", ""))
         set_lang(self.st.get("ui_lang", "zh"))
@@ -4800,8 +4804,9 @@ class Studio:
     def _warn_unreadable_settings(self):
         """设置文件读不出来时明说一句：用的是默认值还是备份，原文件留哪了。"""
         why = getattr(self, "_settings_load_error", "")
-        if not why:
+        if not why or getattr(self, "_settings_warned", False):
             return
+        self._settings_warned = True
         try:
             if not self.root.winfo_exists():
                 return
@@ -4814,7 +4819,6 @@ class Studio:
                         % shorten(os.path.basename(self._settings_restored), 44))
         else:
             self.status(t("msg_settings_defaults"))
-        self._settings_load_error = ""
 
     def _langpack_health_reason(self, health):
         if not health:
