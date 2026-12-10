@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 正在录的段不接重转/删除，v1.8.471）
+
+- 录音一开始 WAV 就出现在「最近录音」列表里（头在被追写），右键可以「重新转写」或「删除文件」：前者读到半截、把残缺稿写进索引，后者被 Windows 拒绝（共享盘上甚至能删掉、随后录音继续写已删文件）。
+- 新增 `_recording_in_progress(path)`（`cap.capturing` 且路径 == `cap_path`），`_retranscribe_selected()` 与 `_del_audio()` 命中就提示「这段还在录，先停止再操作」并中止。四语新增 `msg_audio_recording_busy`。
+- 对照：基线重转开跑、删除执行并提示「已删除」；修后两者都被拦、提示 warn。
+- 新增 2 个用例；独立 Windows 桌面全量 **1,172 项全绿**（13m10s）。证据 `tmp/verification/audio-busy-guard-7dd74b2/README.md`。
+
 ## 最新一次升级（2026-12-10 · 捕获前确认输出目录还在，v1.8.470）
 
 - 输出目录只在启动时建一次：运行中把 `captures/` 删掉、挪走或网络盘重连后，截图 `_save_shot` 在目标目录开临时文件直接 `FileNotFoundError`，录音/录屏同样一开就失败，界面只报一句「失败」，只能重启。
