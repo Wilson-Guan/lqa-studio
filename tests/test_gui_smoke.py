@@ -12466,3 +12466,45 @@ def test_scan_and_annotate_reports_use_ui_language(studio_app, monkeypatch, tmp_
     finally:
         set_lang("zh")
     root.update()
+
+
+def test_rebuild_keeps_current_screenshot_and_history_filters(studio_app, monkeypatch, tmp_path):
+    """换主题/语言只是换外观：正在看的那张截图、历史页筛了什么都要留着。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_shot = str(tmp_path)
+    studio._thumb_cache = {}
+    for name, shade in (("newest.png", 10), ("older.png", 30), ("middle.png", 20)):
+        Image.new("RGB", (40, 30), (shade, shade, shade)).save(tmp_path / name)
+        import os
+        os.utime(tmp_path / name, (1_700_000_000 + shade, 1_700_000_000 + shade))
+    studio._load_gallery()
+    older = str(tmp_path / "older.png")
+    studio._show_gal(older)
+    assert studio._gal_cur == older
+
+    studio.select("history")
+    studio.var_hist.set("damage")
+    studio.var_hist_from.set("2026-12-01")
+    studio.cb_hist_kind.set(L.t("nav_audio"))
+    searches = []
+    monkeypatch.setattr(studio, "_do_history_search", lambda: searches.append(
+        (studio.var_hist.get(), studio.cb_hist_kind.get())))
+
+    studio.select("shot")
+    studio._rebuild_ui()
+    studio.select("shot")
+    studio._schedule_gallery()      # 懒加载：重建后由它载入画廊并选回原来那张
+    root.update()
+
+    assert studio._gal_cur == older, "重建后选中的截图被换掉了"
+    studio.select("history")
+    root.update()
+    assert studio.var_hist.get() == "damage"
+    assert studio.var_hist_from.get() == "2026-12-01"
+    assert studio.cb_hist_kind.get() == L.t("nav_audio")
+    assert searches, "恢复筛选后应该重跑一次历史检索"
+    root.update()

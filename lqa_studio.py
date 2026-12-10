@@ -5876,8 +5876,12 @@ class Studio:
         self._gal_strip_first = 0
         self.gal_frame.configure(height=height if self._gal_tiles or self._gal_has_more else 1)
         self._thumb_cache = new_cache
-        if self._gal_paths:
-            self._show_gal(self._gal_paths[0])
+        prefer = getattr(self, "_gal_prefer", None)
+        self._gal_prefer = None
+        target = prefer if prefer in self._gal_tiles else (
+            self._gal_paths[0] if self._gal_paths else None)
+        if target:
+            self._show_gal(target)
         else:
             self._layout_gallery_strip()
 
@@ -8557,6 +8561,25 @@ class Studio:
         old_factor = T.scale
         keep_path = self.var_path.get()
         keep_row = self.var_feishu_row.get()
+        # 换主题/语言只是换外观，不该把「正在看哪张图、历史筛了什么」清掉
+        keep_shot = getattr(self, "_gal_cur", None)
+        keep_hist = None
+        try:
+            keep_hist = (self.var_hist.get(), self.var_hist_from.get(), self.var_hist_to.get(),
+                         self.cb_hist_kind.get(), self.cb_hist_order.get(),
+                         bool(self.sw_hist_missing.get()))
+        except Exception:
+            keep_hist = None
+        keep_audio_q = ""
+        try:
+            keep_audio_q = self.var_audio_q.get()
+        except Exception:
+            pass
+        keep_lang = None
+        try:
+            keep_lang = (self.var_lang.get(), self.cb_lang_col.get())
+        except Exception:
+            pass
         transcript = self.txt_t
         keep_transcript = None
         if not transcript._ph:
@@ -8626,6 +8649,7 @@ class Studio:
             self.var_feishu_row.set(keep_row)
         except Exception:
             pass
+        self._restore_view_state(cur, keep_shot, keep_hist, keep_audio_q, keep_lang)
         # 画廊缩略图要解码 2K 截图（约 1.5s）、标题栏要跑一次全量布局，
         # 都别压在这条切换动作上：先让新界面出来，再补这两件。
         self._gal_loaded = False
@@ -8633,6 +8657,41 @@ class Studio:
             self.root.after(300, self._schedule_gallery)
         dark = self.st.get("theme", "dark") != "light"
         self.root.after(60, lambda: dark_titlebar(self.root, dark=dark))
+
+    def _restore_view_state(self, cur, keep_shot, keep_hist, keep_audio_q, keep_lang):
+        """界面重建后把「我在看什么」放回去：选中的截图、历史筛选、录音搜索、语言包查询。"""
+        if keep_shot and os.path.exists(keep_shot):
+            # 画廊是懒加载的，等它建好再选回那张（一次性，别影响之后新截的图）
+            self._gal_prefer = keep_shot
+        if keep_hist is not None:
+            try:
+                self.var_hist.set(keep_hist[0])
+                self.var_hist_from.set(keep_hist[1])
+                self.var_hist_to.set(keep_hist[2])
+                if keep_hist[3]:
+                    self.cb_hist_kind.set(keep_hist[3])
+                if keep_hist[4]:
+                    self.cb_hist_order.set(keep_hist[4])
+                self.sw_hist_missing.set(keep_hist[5])
+            except Exception:
+                pass
+        if keep_audio_q:
+            try:
+                self.var_audio_q.set(keep_audio_q)      # trace 会把列表重新载入
+            except Exception:
+                pass
+        if keep_lang is not None:
+            try:
+                self.var_lang.set(keep_lang[0])
+                if keep_lang[1]:
+                    self.cb_lang_col.set(keep_lang[1])
+            except Exception:
+                pass
+        if cur == "history":
+            try:
+                self._do_history_search()
+            except Exception:
+                pass
 
     def export_settings(self):
         path = filedialog.asksaveasfilename(
