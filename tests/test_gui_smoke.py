@@ -12026,3 +12026,68 @@ def test_burst_prompts_follow_ui_language(studio_app, monkeypatch):
         set_lang("zh")
     assert getattr(studio, "_burst_running", False) is False, "取消对话框不该开始连拍"
     root.update()
+
+
+def _delay_app(studio_app, monkeypatch, secs="5"):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.cb_delay.set(secs)
+    jobs = {}
+    cancelled = []
+
+    def fake_after(ms, fn=None, *args):
+        jobs["last"] = (ms, fn, args)
+        return "after#1"
+
+    def fake_cancel(job):
+        cancelled.append(job)
+        jobs["cancel"] = job
+
+    monkeypatch.setattr(studio.root, "after", fake_after)
+    monkeypatch.setattr(studio.root, "after_cancel", fake_cancel)
+    shots = []
+    monkeypatch.setattr(studio, "shot_full", lambda: shots.append(1))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    return studio, root, jobs, cancelled, shots, shown
+
+
+def test_delay_shot_can_be_cancelled_by_clicking_again(studio_app, monkeypatch):
+    """延时截图倒计时里再点一次就是取消（以前只会重新开始，点错了没法撤）。"""
+    import lqa_studio as L
+
+    studio, root, jobs, cancelled, shots, shown = _delay_app(studio_app, monkeypatch)
+
+    studio.shot_delay()
+    assert studio._delay_running is True
+    assert studio.btn_shot_delay._text == L.t("btn_delay_cancel")
+    assert jobs["last"][0] <= 1000, jobs["last"]
+
+    studio.shot_delay()          # 再点一次
+    assert studio._delay_running is False
+    assert studio._shot_delay_job is None
+    assert cancelled, "没有撤掉排着的倒计时"
+    assert shots == [], "取消后不该再截图"
+    assert shown and shown[-1] == (L.t("msg_delay_cancelled"), "warn"), shown
+    assert studio.btn_shot_delay._text == L.t("btn_shot_delay")
+    root.update()
+
+
+def test_delay_shot_fires_when_countdown_ends(studio_app, monkeypatch):
+    studio, root, _jobs, _cancelled, shots, _shown = _delay_app(studio_app, monkeypatch, secs="1")
+
+    studio.shot_delay()
+    assert studio._delay_running is True
+    studio._shot_delay_tick(time.monotonic() - 0.01)   # 时间到
+
+    assert shots == [1], shots
+    assert studio._delay_running is False
+    assert studio.btn_shot_delay._text == studio_module_text("btn_shot_delay")
+    root.update()
+
+
+def studio_module_text(key):
+    import lqa_studio as L
+
+    return L.t(key)

@@ -955,8 +955,9 @@ class Studio:
             return line
 
         timing = section(settings, 0)
-        action(timing, "btn_shot_delay", after_closing(self.shot_delay),
-               keyboard=True).pack(side="left")
+        self.btn_shot_delay = action(timing, "btn_shot_delay", after_closing(self.shot_delay),
+                                     keyboard=True)
+        self.btn_shot_delay.pack(side="left")
         self.cb_delay = ttk.Combobox(timing, values=["1", "3", "5", "10"],
                                      state="readonly", width=4)
         self.cb_delay.set("3")
@@ -6898,6 +6899,12 @@ class Studio:
                 self.root.deiconify()
 
     def shot_delay(self):
+        if getattr(self, "_delay_running", False):
+            # 倒计时里再点一次就是取消：以前这里只是重新开始，用户点错了没法撤
+            self._cancel_shot_delay()
+            self.toast.show(t("msg_delay_cancelled"), "warn")
+            self.status(t("msg_delay_cancelled"))
+            return
         try:
             secs = int(self.cb_delay.get())
         except Exception:
@@ -6905,12 +6912,35 @@ class Studio:
         secs = max(1, min(30, secs))
         if self._shot_delay_job is not None:
             self.root.after_cancel(self._shot_delay_job)
+        self._delay_running = True
+        self._set_delay_button(True)
         self._shot_delay_tick(time.monotonic() + secs)
+
+    def _set_delay_button(self, running):
+        btn = getattr(self, "btn_shot_delay", None)
+        if btn is None:
+            return
+        try:
+            btn.set_text(t("btn_delay_cancel") if running else t("btn_shot_delay"))
+        except Exception:
+            pass
+
+    def _cancel_shot_delay(self):
+        if self._shot_delay_job is not None:
+            try:
+                self.root.after_cancel(self._shot_delay_job)
+            except Exception:
+                pass
+        self._shot_delay_job = None
+        self._delay_running = False
+        self._set_delay_button(False)
 
     def _shot_delay_tick(self, deadline):
         self._shot_delay_job = None
         remaining = deadline - time.monotonic()
         if remaining <= 0:
+            self._delay_running = False
+            self._set_delay_button(False)
             self.shot_full()
             return
         self.status(tr("%d 秒后截图…") % math.ceil(remaining))
@@ -8458,6 +8488,7 @@ class Studio:
         resume_autosave = bool(getattr(self, "_txt_autosave_job", None))
         self._cancel_txt_timing()
         self._cancel_txt_autosave()
+        self._cancel_shot_delay()
         try:                      # 旧 toast 的定时器要撤，不然 destroy 后回调报错
             if getattr(self.toast, "_job", None):
                 self.toast.after_cancel(self.toast._job)
