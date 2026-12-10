@@ -408,6 +408,14 @@ TRANSCRIBE_NO_SPEECH = "no_speech"   # 一整段音频没识别出任何一行
 GRADE_KEYS = {"致命": "grade_fatal", "需修": "grade_fix",
               "可接受": "grade_ok", "可入库": "grade_ship"}
 
+# 语录体检的四档判定：库里/CSV 里存中文（数据稳定），界面日志按当前语言显示
+QUOTE_VERDICT_KEYS = {"一致": "verdict_same", "部分": "verdict_partial",
+                      "存疑": "verdict_doubt", "无匹配": "verdict_none"}
+
+
+def quote_verdict_label(value):
+    return t(QUOTE_VERDICT_KEYS.get(value, "verdict_doubt"))
+
 def grade_label(grade):
     return t(GRADE_KEYS.get(grade, "grade_fix"))
 
@@ -3074,8 +3082,9 @@ class Studio:
                     if verdict == "一致":
                         hit += 1
                     results.append((s, e, verdict, best[0], best[1] or "", text))
-                    self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %-6s %.2f %s | %s" %
-                                (k, s, e, verdict, best[0], best[1] or "-", text[:80])))
+                    self.q.put(("log_lang", "[%2d] %5.2f-%5.2f %s %.2f %s | %s" % (
+                        k, s, e, quote_verdict_label(verdict), best[0], best[1] or "-",
+                        text[:80])))
             finally:
                 if lock is not None:
                     try:

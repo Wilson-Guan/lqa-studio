@@ -12412,3 +12412,23 @@ def test_batch_summary_written_even_when_all_failed(studio_app, tmp_path, monkey
     assert L.t("msg_summary_counts") % (0, 1, 0) in body, body
     assert "a.wav" in body
     root.update()
+
+
+def test_quote_verdict_label_follows_ui_language():
+    """语录体检日志里的四档判定以前写死中文；数据（CSV/结果）仍存中文不动。"""
+    import lqa_studio as L
+    from i18n import set_lang
+
+    original = L.get_lang() if hasattr(L, "get_lang") else None
+    try:
+        set_lang("en")
+        assert L.quote_verdict_label("一致") == "match"
+        assert L.quote_verdict_label("无匹配") == "no match"
+        set_lang("ja")
+        assert L.quote_verdict_label("存疑") == "疑わしい"
+        set_lang("zh")
+        assert L.quote_verdict_label("部分") == "部分"
+        # 未知值按「存疑」显示，不能露出空串
+        assert L.quote_verdict_label("???") in ("存疑", "doubtful")
+    finally:
+        set_lang("zh")
