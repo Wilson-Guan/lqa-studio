@@ -8377,6 +8377,7 @@ class Studio:
         d = filedialog.askdirectory(title=t("btn_pick_root"))
         if not d:
             return
+        old_root = self.out_root
         self.st["out_root"] = d
         # 以前只改标签：out_shot/out_audio 还指向旧目录，截图继续落在老地方，
         # 用户以为没生效。这里真正切换目录并立刻保存。
@@ -8390,7 +8391,23 @@ class Studio:
             self._load_audio_list()
         except Exception:
             pass
-        self.toast.show(t("msg_out_dir_applied") % shorten(root_dir, 40), "ok")
+        changed = (os.path.normcase(os.path.abspath(old_root or ""))
+                   != os.path.normcase(os.path.abspath(root_dir)))
+        if changed:
+            # 画廊和「当前截图」还指着旧目录：切完立刻按新目录重载，
+            # 否则新截图进新目录、画廊还在翻旧的，两批文件混着看
+            self._gal_cur = None
+            self._gal_loaded = False
+            self._thumb_cache = {}
+            try:
+                if self.cur == "shot":
+                    self._load_gallery()
+            except Exception:
+                pass
+        msg = t("msg_out_dir_applied") % shorten(root_dir, 40)
+        if changed and old_root:
+            msg += t("msg_out_dir_old") % shorten(old_root, 40)
+        self.toast.show(msg, "ok")
 
     def _update_root_size(self):
         try:

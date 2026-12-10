@@ -12623,3 +12623,39 @@ def test_startup_warns_once_when_langpack_looks_wrong(studio_app, monkeypatch, t
     studio._warn_langpack_health()
     assert shown == [], shown
     root.update()
+
+
+def test_switching_output_folder_reloads_gallery_and_says_where_old_files_are(
+        studio_app, monkeypatch, tmp_path):
+    """换输出目录后，画廊要按新目录重载、旧选中被清掉；提示里说清旧文件还在原处。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    old_root = tmp_path / "old_root"
+    new_root = tmp_path / "new_root"
+    (old_root / "screenshots").mkdir(parents=True)
+    Image.new("RGB", (30, 20), (10, 10, 10)).save(old_root / "screenshots" / "old.png")
+    studio.st["out_root"] = str(old_root)
+    studio._dirs()
+    studio._gal_cur = str(old_root / "screenshots" / "old.png")
+    loads = []
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: loads.append(self.out_shot))
+    monkeypatch.setattr(L.filedialog, "askdirectory", lambda **k: str(new_root))
+    monkeypatch.setattr(studio, "_update_root_size", lambda: None)
+    monkeypatch.setattr(L, "save_settings", lambda st: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.select("shot")
+    studio.pick_root()
+    root.update()
+
+    assert studio.out_shot == str(new_root / "screenshots")
+    assert loads == [str(new_root / "screenshots")], loads
+    assert studio._gal_cur is None, "旧目录的选中项该清掉"
+    assert shown and shown[-1][1] == "ok"
+    assert L.t("msg_out_dir_old") % utils.shorten(str(old_root), 40) in shown[-1][0], shown[-1]
+    root.update()
+
