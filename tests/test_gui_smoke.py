@@ -11805,3 +11805,71 @@ def test_record_window_list_keeps_region_mode_reachable(studio_app, monkeypatch)
     studio.cb_win_vid.current(2)
     assert studio._selected_window_title() == "Chat Window"
     root.update()
+
+
+def test_window_shot_uses_live_rect(studio_app, monkeypatch):
+    """按窗口截图要按标题实时取位置：刷新完再挪窗口，不能还照旧坐标截。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._windows = [("Game Window", (10, 20, 300, 200))]
+    studio.cb_win["values"] = ["Game Window"]
+    studio.cb_win.current(0)
+    monkeypatch.setattr(L, "enum_windows",
+                        lambda: [("Game Window", (400, 300, 500, 260))])
+    captured = []
+    monkeypatch.setattr(studio, "_do_window_shot",
+                        lambda x, y, w, h, title: captured.append((x, y, w, h, title)))
+    monkeypatch.setattr(studio.root, "after", lambda _ms, fn, *a: fn(*a))
+    monkeypatch.setattr(studio.root, "withdraw", lambda: None)
+
+    studio.shot_window()
+
+    assert captured == [(400, 300, 500, 260, "Game Window")], captured
+    root.update()
+
+
+def test_window_shot_refuses_when_window_is_gone(studio_app, monkeypatch):
+    """窗口关了/改名了：宁可提示重选，也别截一块别的东西。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._windows = [("Gone Window", (10, 20, 300, 200))]
+    studio.cb_win["values"] = ["Gone Window"]
+    studio.cb_win.current(0)
+    monkeypatch.setattr(L, "enum_windows", lambda: [("Other Window", (0, 0, 10, 10))])
+    captured = []
+    monkeypatch.setattr(studio, "_do_window_shot", lambda *a: captured.append(a))
+    refreshed = []
+    monkeypatch.setattr(studio, "_refresh_windows", lambda: refreshed.append(1))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.shot_window()
+
+    assert captured == [], "窗口没了还去截了"
+    assert refreshed == [1], "该顺手刷新窗口列表"
+    assert shown and shown[-1][1] == "warn", shown
+    root.update()
+
+
+def test_window_shot_falls_back_when_enumeration_fails(studio_app, monkeypatch):
+    """枚举失败（不是窗口没了）时退回刷新时的位置，不能因此拍不了。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._windows = [("Game Window", (10, 20, 300, 200))]
+    studio.cb_win["values"] = ["Game Window"]
+    studio.cb_win.current(0)
+    monkeypatch.setattr(L, "enum_windows",
+                        lambda: (_ for _ in ()).throw(OSError("enum blew up")))
+    captured = []
+    monkeypatch.setattr(studio, "_do_window_shot",
+                        lambda x, y, w, h, title: captured.append((x, y, w, h, title)))
+    monkeypatch.setattr(studio.root, "after", lambda _ms, fn, *a: fn(*a))
+    monkeypatch.setattr(studio.root, "withdraw", lambda: None)
+
+    studio.shot_window()
+
+    assert captured == [(10, 20, 300, 200, "Game Window")], captured
+    root.update()

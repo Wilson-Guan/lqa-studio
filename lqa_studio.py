@@ -6802,6 +6802,21 @@ class Studio:
         if self._windows:
             self.cb_win.current(0)
 
+    def _live_window_rect(self, title, fallback=None):
+        """按标题实时取窗口位置。返回 (矩形, 枚举是否成功)。
+
+        窗口列表是手动刷新的，用户很可能刷新完才去移动/最大化窗口；
+        按刷新时的旧坐标去抓，会截到别的地方。
+        """
+        try:
+            windows = enum_windows()
+        except Exception:
+            return fallback, False
+        for name, rect in windows:
+            if name == title:
+                return rect, True
+        return None, True
+
     def shot_window(self):
         if not getattr(self, "_windows", None):
             self._refresh_windows()
@@ -6809,7 +6824,14 @@ class Studio:
         if sel < 0 or sel >= len(self._windows):
             self.toast.show(t("msg_no_window"), "warn")
             return
-        title, (x, y, w, h) = self._windows[sel]
+        title, stale = self._windows[sel]
+        rect, listed = self._live_window_rect(title, fallback=stale)
+        if rect is None and listed:
+            # 窗口关了或标题变了：宁可提示重选，也别截一块别的东西
+            self.toast.show(t("msg_window_gone") % shorten(title, 30), "warn")
+            self._refresh_windows()
+            return
+        x, y, w, h = rect or stale
         try:
             self.root.withdraw()
             self.root.after(200, self._do_window_shot, x, y, w, h, title)
