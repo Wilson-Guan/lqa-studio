@@ -12794,3 +12794,37 @@ def test_custom_txt_dir_is_used_for_marker_open_and_history(studio_app, monkeypa
     studio.var_path.set(str(wav))
     assert studio._current_txt() == str(txt_dir / "line_a.txt")
     root.update()
+
+
+def test_push_single_shot_advances_row_after_success(studio_app, monkeypatch, tmp_path):
+    """插好一张就把行号 +1：填 buglist 时一行一行往下填，不用每次手改。"""
+    from types import SimpleNamespace
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "a.png"
+    shot.write_bytes(b"x")
+    studio._gal_cur = str(shot)
+    studio.st["feishu_token"] = "tok"
+    studio.st["feishu_sheet"] = "sheet"
+    studio.st["feishu_col"] = "I"
+    studio.var_feishu_row.set("7")
+    monkeypatch.setattr(L, "run_hidden",
+                        lambda cmd, **kw: SimpleNamespace(stdout='{"ok": true}', stderr=""))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._push_to_feishu()
+
+    assert studio.var_feishu_row.get() == "8", studio.var_feishu_row.get()
+    assert shown and shown[-1][1] == "ok"
+
+    # 失败时不改行号：否则用户会以为那张已经插进去了
+    monkeypatch.setattr(L, "run_hidden",
+                        lambda cmd, **kw: SimpleNamespace(stdout='{"ok": false}',
+                                                          stderr="invalid token"))
+    studio._push_to_feishu()
+    assert studio.var_feishu_row.get() == "8"
+    assert shown[-1][1] == "err"
+    root.update()

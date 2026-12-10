@@ -6323,6 +6323,12 @@ class Studio:
         if ok:
             self.toast.show(tr("已插入 %s%s") % (col, row), "ok")
             self.status(tr("已插入 %s%s") % (col, row))
+            # 一张接一张往下填 buglist：成功后行号自动 +1，少敲一次、也少一次
+            # 「忘了改行号又把图贴到上一行」的返工
+            try:
+                self.var_feishu_row.set(str(int(row) + 1))
+            except Exception:
+                pass
         else:
             # 原因写在状态栏里没人看得到：toast 也带上，token 过期/表 id 写错时才知道改哪
             err = ((r.stderr or "").strip() or (r.stdout or "").strip() or "?")
