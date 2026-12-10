@@ -1552,12 +1552,27 @@ class Studio:
         finally:
             menu.grab_release()
 
+    def _recording_in_progress(self, path):
+        """这段还在录吗？WAV 头还在被追写：转写只会读到半截，删除会被系统拒绝。"""
+        cap = getattr(self, "cap", None)
+        cap_path = getattr(self, "cap_path", None)
+        if not cap or not cap_path or not getattr(cap, "capturing", False):
+            return False
+        try:
+            return (os.path.normcase(os.path.abspath(path))
+                    == os.path.normcase(os.path.abspath(cap_path)))
+        except Exception:
+            return False
+
     def _del_audio(self, path):
         """删除录音：先确认，再把同名派生物（转写 txt、切段 wav）一起清掉。
 
         转写稿可能落在「转写输出目录」里（自定义目录），按 `_txt_candidates` 找全，
         否则默认布局会删、自定义布局却留着——同一个按钮两种结果。
         """
+        if self._recording_in_progress(path):
+            self.toast.show(t("msg_audio_recording_busy"), "warn")
+            return
         stem = os.path.splitext(path)[0]
         candidates = [path] + self._txt_candidates(path) + [stem + "_seg.wav"]
         targets, seen = [], set()
@@ -1594,6 +1609,9 @@ class Studio:
             self.toast.show(tr("先选一条录音"), "warn")
             return
         path = self._audio_paths[sel[0]]
+        if self._recording_in_progress(path):
+            self.toast.show(t("msg_audio_recording_busy"), "warn")
+            return
         self.status(tr("重新转写中…"))
         self._audio_txt_path = None
         self.txt_a.configure(state="normal")

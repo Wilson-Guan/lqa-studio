@@ -12999,3 +12999,55 @@ def test_ensure_out_folder_reports_unusable_folder(studio_app, monkeypatch, tmp_
     assert shown and shown[-1][1] == "err"
     assert str(blocker)[:10] in shown[-1][0] or "not_a_dir" in shown[-1][0]
     root.update()
+
+
+def _busy_audio(studio, wav, tmp_path):
+    """把「这段正在录」的状态摆好：cap.capturing=True 且 cap_path 指向该文件。"""
+    from types import SimpleNamespace
+
+    studio.cap = SimpleNamespace(capturing=True)
+    studio.cap_path = str(wav)
+    studio._audio_paths = [str(wav)]
+    studio.audio_list = SimpleNamespace(
+        curselection=lambda: (0,),
+        delete=lambda *a: None, insert=lambda *a: None, size=lambda: 1, get=lambda i: "")
+
+
+def test_retranscribe_refuses_the_clip_being_recorded(studio_app, monkeypatch, tmp_path):
+    """正在录的那段不能转写：WAV 头还在追写，转写只会读到半截。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    wav = tmp_path / "recording.wav"
+    wav.write_bytes(b"RIFF")
+    _busy_audio(studio, wav, tmp_path)
+    started = []
+    monkeypatch.setattr(studio, "_transcribe", lambda *a, **k: started.append(a))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._retranscribe_selected()
+
+    assert started == [], "还在录的段不该被转写"
+    assert shown and shown[-1] == (L.t("msg_audio_recording_busy"), "warn")
+    root.update()
+
+
+def test_delete_refuses_the_clip_being_recorded(studio_app, monkeypatch, tmp_path):
+    """正在录的那段不能删：文件还被采集线程占着，删只会报系统错误。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    wav = tmp_path / "recording.wav"
+    wav.write_bytes(b"RIFF")
+    _busy_audio(studio, wav, tmp_path)
+    removed = []
+    monkeypatch.setattr(L.os, "remove", lambda path: removed.append(path))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._del_audio(str(wav))
+
+    assert removed == [] and wav.exists()
+    assert shown and shown[-1] == (L.t("msg_audio_recording_busy"), "warn")
+    root.update()
