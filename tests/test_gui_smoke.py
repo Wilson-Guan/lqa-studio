@@ -11715,3 +11715,49 @@ def test_prune_old_history_rejects_bad_days(studio_app, monkeypatch):
     assert studio._prune_days(" 30 ") == 30
     assert shown and all(kind == "warn" for _text, kind in shown), shown
     root.update()
+
+
+def test_clear_all_history_becomes_undoable(studio_app, monkeypatch, tmp_path):
+    """「清空全部」之后「恢复上次清理」要立刻变可点，并能把记录找回来。"""
+    import index
+    import lqa_studio as L
+
+    studio, root = studio_app
+    _age_index_rows(tmp_path, [("one.png", 0, "shot"), ("two.wav", 3, "audio")])
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._sync_hist_restore()
+    assert studio.btn_hist_restore._state == "disabled"
+
+    studio._clear_all_hist()
+    root.update()
+
+    assert index.count() == 0, "清空没生效"
+    assert shown and shown[-1][1] == "ok", shown
+    assert studio.btn_hist_restore._state == "normal", "清空后应该能撤销"
+
+    restored, used, before = index.restore_backup()
+    assert (restored, before) == (2, 0), (restored, before)
+    assert index.count() == 2
+    root.update()
+
+
+def test_clear_all_history_reports_backup_failure(studio_app, monkeypatch, tmp_path):
+    """备份失败时清空要中止并提示，不能把记录抹掉还没得撤。"""
+    import index
+    import lqa_studio as L
+
+    studio, root = studio_app
+    _age_index_rows(tmp_path, [("keep.png", 0, "shot")])
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(index, "_snapshot_before_prune",
+                        lambda: (_ for _ in ()).throw(OSError("disk full")))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._clear_all_hist()
+    root.update()
+
+    assert index.count() == 1, "备份失败还清了库"
+    assert shown and shown[-1][1] == "err", shown

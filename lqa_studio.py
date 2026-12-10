@@ -3363,6 +3363,8 @@ class Studio:
         self.toast.show(t("msg_clear_all_done") % removed, "ok")
         self._refresh_hist_stats()
         self._do_history_search()
+        # 清空也会先整库备份：按钮随之变成「可撤销」
+        self._sync_hist_restore()
 
     @staticmethod
     def _hist_kind_value(label):

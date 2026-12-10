@@ -1108,3 +1108,33 @@ def test_restore_backup_drops_stale_wal(db, tmp_path):
 def test_restore_backup_reports_missing_backup(db):
     with pytest.raises(index.RestoreError):
         index.restore_backup(str(db) + ".bak-20200101_000000")
+
+
+def test_delete_all_snapshots_first_and_can_be_undone(db, tmp_path):
+    """「清空全部」也要先整库备份：只删索引、不动文件，所以能整体撤回。"""
+    a = _mk(tmp_path, "clear_a.png")
+    b = _mk(tmp_path, "clear_b.wav", kind="audio")
+    assert index.delete_all() == 2
+    assert index.count() == 0
+
+    backups = [n for n in os.listdir(str(tmp_path)) if n.startswith("history.db.bak-")]
+    assert len(backups) == 1, backups
+
+    restored, _used, before = index.restore_backup()
+    assert (restored, before) == (2, 0)
+    assert {row[1] for row in index.search("")} == {a, b}
+
+
+def test_delete_all_aborts_when_backup_fails(db, tmp_path, monkeypatch):
+    """备份失败就不能清空：宁可让用户重试，也不要留下「清了且没得撤」。"""
+    _mk(tmp_path, "safe.png")
+
+    def boom():
+        raise OSError("disk full")
+
+    monkeypatch.setattr(index, "_snapshot_before_prune", boom)
+    with pytest.raises(index.PruneBackupError):
+        index.delete_all()
+
+    assert index.count() == 1
+    assert not [n for n in os.listdir(str(tmp_path)) if n.startswith("history.db.bak-")]

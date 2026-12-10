@@ -609,10 +609,21 @@ def delete_by_path(path, *, strict=False):
         return 0
 
 
-def delete_all():
-    """清空已有历史记录（不删文件或判读台账）；返回实际删除数。"""
+def delete_all(*, backup=True):
+    """清空已有历史记录（不删文件或判读台账）；返回实际删除数。
+
+    和按天清理一样先整库备份一份：「清空全部」是最容易误触的按钮，
+    而它只删索引、不动文件，有备份就能用「恢复上次清理」整体撤回。
+    备份失败就中止（不能既清空又没有退路）。
+    """
     if is_path_confirmed_missing(DB_PATH):
         return 0
+    if backup and count():
+        try:
+            _snapshot_before_prune()
+            trim_backups()
+        except (OSError, sqlite3.Error) as error:
+            raise PruneBackupError(str(error)) from error
     with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection, connection:
         removed = connection.execute("DELETE FROM items").rowcount
     if removed:
