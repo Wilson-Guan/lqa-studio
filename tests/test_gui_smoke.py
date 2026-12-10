@@ -13149,3 +13149,35 @@ def test_lang_total_shows_only_for_the_current_query(studio_app, monkeypatch):
     kind, payload = studio.q.get(timeout=5)
     assert kind == "lang_total" and payload == (key, 24600)
     root.update()
+
+
+def test_lang_total_survives_load_more_and_new_search(studio_app, monkeypatch):
+    """总数报出来以后，「加载更多」不能把它退回成「N 条匹配」；换查询要清掉旧总数。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = "C:/fake/lp.db"
+    key = (db, ("damage",), "all")
+    studio._lang_ok_key = key
+    studio._lang_rows = [("k", "v")] * 200
+    studio._lang_info()
+    assert "已加载" in studio.lb_lang_info.cget("text") or "loaded" in studio.lb_lang_info.cget("text")
+    assert L.t("msg_lang_total") not in studio.lb_lang_info.cget("text")
+
+    studio._apply_lang_total(key, 24600)
+    assert studio.lb_lang_info.cget("text") == L.t("msg_lang_total") % (24600, 200)
+
+    # 加载更多（200 → 400 行）：总数还在
+    studio._lang_rows = [("k", "v")] * 400
+    studio._lang_info()
+    assert studio.lb_lang_info.cget("text") == L.t("msg_lang_total") % (24600, 400)
+
+    # 结果区归零（换库/查询失败）：旧总数不能留
+    studio._lang_reset_results("x")
+    assert getattr(studio, "_lang_total", None) is None
+
+    # 换查询后先报「加载了多少」，不会被上一次的总数污染
+    studio._lang_rows = [("k", "v")] * 3
+    studio._lang_info()
+    assert "24600" not in studio.lb_lang_info.cget("text")
+    root.update()

@@ -2230,6 +2230,7 @@ class Studio:
             self.toast.show(msg, "err")
             return
         self._lang_ok_key = key
+        self._lang_total = None          # 换了查询：上一次的总数不能挂在新结果上
         self._lang_db, self._lang_words, self._lang_col = db, words, col
         self._lang_rows = rows
         self._lang_off = len(rows)
@@ -2318,6 +2319,7 @@ class Studio:
     def _lang_reset_results(self, message=None):
         """结果区归零：清掉 rows/正文，空状态和状态行一起改写，避免旧结果与新提示互相矛盾。"""
         self._lang_rows, self._lang_words, self._lang_off = [], [], 0
+        self._lang_total = None
         self.txt_lang.configure(state="normal")
         self.txt_lang.delete("1.0", "end")
         self.txt_lang.configure(state="disabled")
@@ -2464,7 +2466,12 @@ class Studio:
             self.txt_lang.insert("end", *spans)
 
     def _lang_info(self, total=None):
+        """状态行。总数由后台线程补上后记在 `_lang_total` 里：后面「加载更多」只加行，
+        不能把「共 N 条」又退回成「N 条匹配（已加载）」——那等于把刚问出来的答案丢了。"""
         n = len(getattr(self, "_lang_rows", []))
+        if total is not None:
+            self._lang_total = total
+        total = getattr(self, "_lang_total", None)
         if total is None:
             self.lb_lang_info.configure(text=t("msg_match_count") % n)
         else:
