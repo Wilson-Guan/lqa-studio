@@ -8682,9 +8682,9 @@ class Studio:
                 pass
         if keep_lang is not None:
             try:
+                # 只放回关键词：列选择由 `_lang_col_sel` 自己恢复成**新语言**的文案，
+                # 这里再塞旧文案会把「中文命中」塞进英文界面
                 self.var_lang.set(keep_lang[0])
-                if keep_lang[1]:
-                    self.cb_lang_col.set(keep_lang[1])
             except Exception:
                 pass
         if cur == "history":
