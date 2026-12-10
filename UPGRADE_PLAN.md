@@ -131,6 +131,14 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 单张插飞书先校验列、失败原因进 toast，v1.8.451）
+
+- 「单张插图」比「批量插图」少两道防线：列不校验（批量有 `isalpha/≤2`，单张直接把设置里的列拼进 `lark-cli --range %s%d`，误填成 `I; rm -rf` 也会执行）；失败原因只写状态栏，toast 只有一句「插图失败」，状态栏还把 `{"ok": false}` 和 stderr 拼在一起。
+- 现在先校验列（不合法直接提示「列号不对：…（应为 I、J 这种字母）」且不调 lark-cli）；失败时把原因（优先 stderr）带进 toast「插图失败 · invalid token」，状态栏只留原因。
+- 对照：基线列写错仍调用、失败 toast 无原因、status 混着 JSON；修后分别拦住、toast 带 `invalid token`、status 干净。
+- 未做：把 `lark-cli` 调用改成参数列表（文件名带引号更稳）——本机 `lark-cli` 是 npm 的 `.cmd` 包装，改成 `shell=False` 无法在「不写真实表格」的前提下验证，风险大于收益，记录在证据里。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,141 项全绿**（13m14s）。证据 `tmp/verification/push-single-reason-7fab85f/README.md`。
+
 ## 最新一次升级（2026-12-10 · 监听目录自动 OCR 也落同名 txt，v1.8.450）
 
 - 同一件事两条路不一致：手动「OCR 判读」会写 `x.txt`，监听目录自动 OCR 的 `_watch_ocr()` 只写历史索引和日志、**不落 txt**；把图丢进监听目录自动识别后，去截图页打开那张图结果框是空的，也没有可转交的 txt 文件。
