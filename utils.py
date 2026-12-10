@@ -1524,7 +1524,11 @@ def self_check_items(st, out_dirs=None, logs_dir=None):
         if rows:
             kinds = Counter(row[1] for row in rows)
             top = "、".join("%s×%d" % (kind, n) for kind, n in kinds.most_common(3))
-            add("失败记录", "%d 条，最近 %s（%s）" % (len(rows), rows[0][0], top), "warn")
+            # 带上最近一条的说明：「ocr×38」还要再点开日志才知道卡在哪一步
+            latest = (rows[0][2] or "").replace("\t", " ").strip()[:40]
+            add("失败记录", "%d 条，最近 %s（%s）%s" % (
+                len(rows), rows[0][0], top, "；最近一条：%s" % latest if latest else ""),
+                "warn")
         else:
             add("失败记录", "无")
     except Exception:

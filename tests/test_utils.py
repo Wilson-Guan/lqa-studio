@@ -1417,4 +1417,5 @@ def test_self_check_reports_settings_backups_and_recent_failures(tmp_path, monke
     assert backup["level"] == "warn"
     fail = items["失败记录"]
     assert "3 条" in fail["value"] and "ocr×2" in fail["value"], fail
+    assert "最近一条：ffmpeg missing" in fail["value"], fail
     assert fail["level"] == "warn"
