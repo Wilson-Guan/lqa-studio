@@ -105,3 +105,33 @@ def test_missing_iscc_explains_and_fails(monkeypatch):
                         lambda lite=False: ["ISCC.exe", "/DAppVer=1.2.3", "installer.iss"])
     monkeypatch.setattr(build.os.path, "exists", lambda p: False)
     assert build.build_installer() == 2
+
+
+def test_installer_missing_output_is_reported(monkeypatch, capsys):
+    """ISCC 说成功但没产物：不能报「Installer OK」——那会把空壳当成品发出去。"""
+    monkeypatch.setattr(build, "installer_command",
+                        lambda lite=False: ["ISCC.exe", "/DAppVer=1.2.3", "installer.iss"])
+    monkeypatch.setattr(build.subprocess, "run", lambda cmd, **kw: _R(0))
+    real_exists = os.path.exists
+    monkeypatch.setattr(build.os.path, "exists", lambda p: True if p == "ISCC.exe" else False)
+
+    assert build.build_installer() == 3
+    out = capsys.readouterr().out
+    assert "没找到安装包" in out and "OutputDir" in out
+
+
+def test_installer_reports_output_path_when_present(monkeypatch, tmp_path):
+    monkeypatch.setattr(build, "installer_command",
+                        lambda lite=False: ["ISCC.exe", "/DAppVer=1.2.3", "installer.iss"])
+    monkeypatch.setattr(build.subprocess, "run", lambda cmd, **kw: _R(0))
+    real_exists = os.path.exists
+    expected = build.installer_output(True)
+
+    def exists(path):
+        if path in ("ISCC.exe", expected):
+            return True
+        return real_exists(path)
+
+    monkeypatch.setattr(build.os.path, "exists", exists)
+    assert build.build_installer(lite=True) == 0
+    assert build.installer_output(True).endswith("LQA-Studio-Lite-Setup.exe")

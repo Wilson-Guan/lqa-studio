@@ -131,6 +131,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 工具链主题（2026-12-10 · 本地打安装包核对产物，不升版本）
+
+- `build.py --installers` 只看 ISCC 退出码：返回 0 就打印「Installer OK」，可 `.iss` 的 `OutputDir`/`OutputBaseFilename` 被改过时文件并不在本地，容易把空壳当成品。
+- 新增 `installer_output()`（与两份 `.iss` 对齐）并在 ISCC 成功后核对产物：缺失返回 3、打印绝对路径与「检查 .iss 的 OutputDir/OutputBaseFilename」；成功时打印绝对路径。
+- `tests/test_build` 新增 2 项（无产物 3 / 有产物 0），共 9 项通过。脚本不在应用产物里，不升 `APP_VER`、不打标签。证据 `tmp/verification/installer-output-check-c07e5cd/README.md`。
+
 ## 最新一次升级（2026-12-10 · 判读台账写库失败不再静默，v1.8.461）
 
 - `index.add_judgments()` 是「一次尝试 + `except: pass`」：库被另一个实例/杀毒/同步盘锁一下就整批静静丢掉，汇总里只写「记录 0 项」，分不清是没发现问题还是写库失败；同一时刻 `add()`（历史条目）走的却是 6 次重试的 `_write_with_retry`。另外「格式检查」失败只写日志框、不弹提示（其它长任务都弹）。

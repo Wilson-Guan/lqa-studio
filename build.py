@@ -35,14 +35,30 @@ def installer_command(lite=False, iscc=None):
     return [exe, "/DAppVer=%s" % (app_version() or "0.0.0"), script]
 
 
+def installer_output(lite=False):
+    """安装包应有的落点（与 .iss 里的 OutputDir / OutputBaseFilename 保持一致）。"""
+    name = "LQA-Studio-Lite-Setup.exe" if lite else "LQA-Studio-Setup.exe"
+    return os.path.join("installer", name)
+
+
 def build_installer(lite=False):
-    """用 Inno Setup 打安装包。返回退出码（找不到 ISCC 时返回 2 并说清楚）。"""
+    """用 Inno Setup 打安装包。返回退出码（找不到 ISCC 返回 2；没产物返回 3）。"""
     cmd = installer_command(lite)
     if not os.path.exists(cmd[0]) and cmd[0] == "ISCC.exe":
         print("找不到 Inno Setup（ISCC.exe）：请装 Inno Setup 6，或手动执行：")
         print("  " + " ".join('"%s"' % c if " " in c else c for c in cmd))
         return 2
-    return subprocess.run(cmd).returncode
+    rc = subprocess.run(cmd).returncode
+    if rc != 0:
+        return rc
+    # ISCC 返回 0 不代表文件在本地：OutputDir 被改过、或脚本里换了文件名时，
+    # build.py 会说「Installer OK」而安装包根本不存在
+    out = installer_output(lite)
+    if not os.path.exists(out):
+        print("ISCC 报告成功，但没找到安装包：%s（检查 .iss 的 OutputDir/OutputBaseFilename）"
+              % os.path.abspath(out))
+        return 3
+    return 0
 
 
 def run_tests():
@@ -95,8 +111,7 @@ def main(skip_tests=False, lite=False, installers=False):
         if rc != 0:
             print("安装包构建失败（%s）" % rc)
             return rc
-        print("Installer OK: installer/%s" % ("LQA-Studio-Lite-Setup.exe" if lite
-                                              else "LQA-Studio-Setup.exe"))
+        print("Installer OK: %s" % os.path.abspath(installer_output(lite)))
     return r.returncode
 
 
