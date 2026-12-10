@@ -4806,7 +4806,11 @@ class Studio:
         elif i == 2:
             self.shot_region()
         elif i == 3:
-            self.shot_delay()
+            # 热键用来「重新计时」：按错了想改秒数，再按一次就是新的倒计时
+            # （界面上的按钮才是开关：倒计时里它写着「取消延时」）
+            if getattr(self, "_delay_running", False):
+                self._cancel_shot_delay()
+            self.shot_delay(cancel_if_running=False)
         elif i == 4:
             self.toggle_audio()
         elif i == 5:
@@ -6898,8 +6902,8 @@ class Studio:
             else:
                 self.root.deiconify()
 
-    def shot_delay(self):
-        if getattr(self, "_delay_running", False):
+    def shot_delay(self, *, cancel_if_running=True):
+        if cancel_if_running and getattr(self, "_delay_running", False):
             # 倒计时里再点一次就是取消：以前这里只是重新开始，用户点错了没法撤
             self._cancel_shot_delay()
             self.toast.show(t("msg_delay_cancelled"), "warn")
