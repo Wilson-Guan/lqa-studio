@@ -13121,3 +13121,31 @@ def test_clearing_local_terms_asks_first(studio_app, monkeypatch):
     studio._clear_local_terms()
     assert asked == [] and shown[-1][1] == "warn"
     root.update()
+
+
+def test_lang_total_shows_only_for_the_current_query(studio_app, monkeypatch):
+    """语言包命中总数在后台数：结果晚到时，只有「当前这次查询」的总数能写进状态行。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = "C:/fake/lp.db"
+    key = (db, ("damage",), "all")
+    studio._lang_ok_key = key
+    studio._lang_rows = [("k1", "v1")] * 200
+
+    studio._apply_lang_total(key, 24600)
+    assert studio.lb_lang_info.cget("text") == L.t("msg_lang_total") % (24600, 200)
+
+    # 连点搜索：旧查询的总数晚到，不能改写当前状态行
+    before = studio.lb_lang_info.cget("text")
+    studio._apply_lang_total((db, ("heal",), "all"), 7)
+    assert studio.lb_lang_info.cget("text") == before
+
+    # 后台线程把总数塞进队列
+    monkeypatch.setattr(L, "langpack_count", lambda d, w, c: 24600)
+    import queue as _q
+    studio.q = _q.Queue()
+    studio._start_lang_total(key)
+    kind, payload = studio.q.get(timeout=5)
+    assert kind == "lang_total" and payload == (key, 24600)
+    root.update()

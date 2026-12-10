@@ -2246,6 +2246,32 @@ class Studio:
         self.txt_lang.configure(state="disabled", fg=T.text)
         self._style_lang_result_rows()
         self._lang_info()
+        self._start_lang_total(key)
+
+    def _start_lang_total(self, key):
+        """后台数一下总命中数：57k 行的常见词约 200ms，压在界面上会卡一下。"""
+        db, words, col = key
+
+        def work():
+            try:
+                total = langpack_count(db, words, col)
+            except Exception:
+                return
+            self.q.put(("lang_total", (key, total)))
+
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except Exception:
+            pass
+
+    def _apply_lang_total(self, key, total):
+        """只接受「当前这次查询」的总数：连点搜索时旧线程的结果晚到不能改写状态。"""
+        if key != getattr(self, "_lang_ok_key", None):
+            return
+        try:
+            self._lang_info(total)
+        except Exception:
+            pass
 
     def _lang_page(self, offset, limit=200):
         """按当前关键词取一页（offset 翻页）。"""
@@ -2437,9 +2463,12 @@ class Studio:
         if spans:
             self.txt_lang.insert("end", *spans)
 
-    def _lang_info(self):
+    def _lang_info(self, total=None):
         n = len(getattr(self, "_lang_rows", []))
-        self.lb_lang_info.configure(text=t("msg_match_count") % n)
+        if total is None:
+            self.lb_lang_info.configure(text=t("msg_match_count") % n)
+        else:
+            self.lb_lang_info.configure(text=t("msg_lang_total") % (total, n))
         # 这一页装满了 200 条就露出「加载更多」；没装满说明到底了
         last_page_full = n > 0 and n % 200 == 0
         if last_page_full:
@@ -5330,6 +5359,8 @@ class Studio:
             self._append(self.txt_t, val)
         elif kind == "log_lang":
             self._append(self.txt_lang, val)
+        elif kind == "lang_total":
+            self._apply_lang_total(*val)
         elif kind == "lang_report":
             head, rows, empty = val
             if not rows:
