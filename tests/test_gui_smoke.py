@@ -11780,3 +11780,28 @@ def test_prune_old_ignores_missing_only_switch(studio_app, monkeypatch, tmp_path
     assert index.count() == 1
     assert index.count_missing() == 1, "失效记录该留给「清理失效」"
     root.update()
+
+
+def test_record_window_list_keeps_region_mode_reachable(studio_app, monkeypatch):
+    """刷新窗口列表后默认仍是「按上方区域」：不然录屏就只剩窗口模式，回不去了。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    monkeypatch.setattr(L, "enum_windows",
+                        lambda: [("Game Window", (10, 20, 300, 200)),
+                                 ("Chat Window", (40, 50, 100, 80))])
+
+    studio._refresh_win_vid()
+    root.update()
+
+    values = list(studio.cb_win_vid["values"])
+    assert values[0] == L.t("win_region"), values
+    assert values[1:] == ["Game Window", "Chat Window"], values
+    assert studio.cb_win_vid.current() == 0
+    assert studio._selected_window_title() is None, "默认不该当成窗口模式"
+
+    studio.cb_win_vid.current(1)
+    assert studio._selected_window_title() == "Game Window"
+    studio.cb_win_vid.current(2)
+    assert studio._selected_window_title() == "Chat Window"
+    root.update()

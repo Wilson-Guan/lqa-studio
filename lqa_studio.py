@@ -7771,15 +7771,16 @@ class Studio:
             self.start_video()
 
     def _refresh_win_vid(self):
+        """刷新窗口列表。第 0 项是「按上方区域」——以前刷新后自动选中第一个窗口，
+        「不选窗口就按区域录」这条路就再也走不回去了（只读下拉没法清空选择）。"""
         self._win_vid = enum_windows()
-        self.cb_win_vid["values"] = [t for t, _ in self._win_vid]
-        if self._win_vid:
-            self.cb_win_vid.current(0)
+        self.cb_win_vid["values"] = [t("win_region")] + [title for title, _ in self._win_vid]
+        self.cb_win_vid.current(0)
 
     def _selected_window_title(self):
         try:
-            sel = self.cb_win_vid.current()
-            if sel >= 0 and sel < len(getattr(self, "_win_vid", [])):
+            sel = self.cb_win_vid.current() - 1      # 第 0 项是「按上方区域」
+            if 0 <= sel < len(getattr(self, "_win_vid", [])):
                 return self._win_vid[sel][0]
         except Exception:
             pass
@@ -7827,7 +7828,7 @@ class Studio:
                 ["-pix_fmt", "yuv420p", "-y", self.video_path]
             area_label = win_title
             try:
-                sel = self.cb_win_vid.current()
+                sel = self.cb_win_vid.current() - 1   # 第 0 项是「按上方区域」
                 self._rec_box = self._win_vid[sel][1]
             except Exception:
                 self._rec_box = None
