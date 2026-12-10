@@ -1383,3 +1383,16 @@ def test_cli_prune_preview_is_read_only(tmp_path, monkeypatch, capsys, valid_dat
     assert settings.read_bytes() == original_settings
     coordination = {database.with_name(database.name + suffix) for suffix in ("-wal", "-shm")}
     assert set(tmp_path.iterdir()) - coordination == originals - coordination
+
+
+def test_prune_kind_accepts_screen_as_video():
+    """录屏在索引里存的是 video：`--kind screen` 不能变成「一条都不删还成功退出」。"""
+    import lqa_studio as L
+
+    assert L.prune_kind_value("screen") == "video"
+    assert L.prune_kind_value(" SCREEN ") == "video"
+    assert L.prune_kind_value("video") == "video"
+    assert L.prune_kind_value("shot") == "shot"
+    assert L.prune_kind_value("audio") == "audio"
+    assert L.prune_kind_value("bogus") == ""
+    assert L.prune_kind_value("") == ""

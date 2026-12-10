@@ -325,6 +325,19 @@ def langpack_filter(words, col="all", idx_prefix=""):
     return where, args
 
 
+PRUNE_KIND_ALIASES = {"shot": "shot", "audio": "audio", "video": "video",
+                      "screen": "video"}
+
+
+def prune_kind_value(raw):
+    """`--prune-history --kind` 的取值归一：录屏在索引里存的是 video。
+
+    以前 `--kind screen` 原样传给 prune（where kind='screen'），而库里根本没有这个
+    kind——命令成功退出、一条也没删，用户以为清过了。
+    """
+    return PRUNE_KIND_ALIASES.get((raw or "").strip().lower(), "")
+
+
 def langpack_probe(db):
     """检查这个文件能不能当语言包用：返回 (条目数, 错误文本)。
 
@@ -9342,9 +9355,9 @@ def main():
         kind = ""
         if "--kind" in sys.argv:
             kpos = sys.argv.index("--kind")
-            if len(sys.argv) > kpos + 1:
-                kind = sys.argv[kpos + 1].strip().lower()
-            if kind not in ("shot", "audio", "screen", "video"):
+            raw_kind = sys.argv[kpos + 1] if len(sys.argv) > kpos + 1 else ""
+            kind = prune_kind_value(raw_kind)
+            if not kind:
                 _cli_print("--kind 只能是 shot / audio / screen / video")
                 raise SystemExit(2)
         with_missing = "--missing" in sys.argv
