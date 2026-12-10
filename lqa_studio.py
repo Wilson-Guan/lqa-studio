@@ -5244,7 +5244,36 @@ class Studio:
             except Exception:
                 pass
 
+    def _saved_ocr_text(self, path):
+        """这张截图以前 OCR 过的文本：先看同名 txt（用户可能改过），再看历史索引。
+
+        以前切到别的图再切回来结果框就空了——txt 明明躺在旁边，报告里却写
+        「尚未做 OCR」，只能再跑一遍。
+        """
+        if not path:
+            return ""
+        base = os.path.splitext(os.path.basename(path))[0]
+        stems = [os.path.splitext(path)[0]]
+        out_dir = (self.st.get("txt_out_dir") or "").strip()
+        if out_dir:
+            stems.insert(0, os.path.join(out_dir, base))
+        for stem in stems:
+            txt = stem + ".txt"
+            try:
+                if os.path.exists(txt):
+                    body = read_text(txt).strip()
+                    if body:
+                        return body
+            except Exception:
+                continue
+        try:
+            return (history.text_for(path) or "").strip()
+        except Exception:
+            return ""
+
     def _show_shot_ocr(self, text=None):
+        if text is None:
+            text = self._saved_ocr_text(getattr(self, "_gal_cur", "")) or None
         self.txt_ocr.configure(state="normal")
         self.txt_ocr.delete("1.0", "end")
         if text is None:

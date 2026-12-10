@@ -1138,3 +1138,11 @@ def test_delete_all_aborts_when_backup_fails(db, tmp_path, monkeypatch):
 
     assert index.count() == 1
     assert not [n for n in os.listdir(str(tmp_path)) if n.startswith("history.db.bak-")]
+
+
+def test_text_for_returns_stored_text(db, tmp_path):
+    """按路径取回识别文本：切图后要能把以前的 OCR 结果读回来。"""
+    a = _mk(tmp_path, "ocr_a.png", text="damage tooltip")
+    _mk(tmp_path, "ocr_b.png", text="")
+    assert index.text_for(a) == "damage tooltip"
+    assert index.text_for(str(tmp_path / "never.png")) == ""

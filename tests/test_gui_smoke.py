@@ -11873,3 +11873,67 @@ def test_window_shot_falls_back_when_enumeration_fails(studio_app, monkeypatch):
 
     assert captured == [(10, 20, 300, 200, "Game Window")], captured
     root.update()
+
+
+def test_switching_back_to_a_shot_shows_its_saved_ocr(studio_app, monkeypatch, tmp_path):
+    """切回已经 OCR 过的截图，结果框要把以前的文本读回来，而不是显示占位符。"""
+    from PIL import Image
+
+    import index
+
+    studio, root = studio_app
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    Image.new("RGB", (40, 30), (1, 2, 3)).save(first)
+    Image.new("RGB", (40, 30), (4, 5, 6)).save(second)
+    (tmp_path / "first.txt").write_text("Play  \nStart", encoding="utf-8")
+
+    studio._show_gal(str(first))
+    root.update()
+    assert studio.txt_ocr._ph is False
+    assert "Start" in studio.txt_ocr.get("1.0", "end")
+
+    studio._show_gal(str(second))
+    root.update()
+    assert studio.txt_ocr._ph is True, "没有 OCR 的图还是占位符"
+
+    studio._show_gal(str(first))
+    root.update()
+    assert studio.txt_ocr._ph is False, "切回来该显示以前的结果"
+    assert "Start" in studio.txt_ocr.get("1.0", "end")
+    assert studio.btn_ocr_read._state == "normal"
+    root.update()
+
+
+def test_shot_ocr_falls_back_to_history_text(studio_app, monkeypatch, tmp_path):
+    """没有同名 txt 时用索引里存的 OCR 文本（比如 txt 被挪走了）。"""
+    from PIL import Image
+
+    import index
+
+    studio, root = studio_app
+    shot = tmp_path / "indexed.png"
+    Image.new("RGB", (40, 30), (9, 9, 9)).save(shot)
+    index.init()
+    index.add("shot", str(shot), "indexed OCR body")
+    monkeypatch.setattr(studio, "_saved_ocr_text", studio._saved_ocr_text)
+
+    studio._show_gal(str(shot))
+    root.update()
+    assert studio.txt_ocr._ph is False
+    assert "indexed OCR body" in studio.txt_ocr.get("1.0", "end")
+    root.update()
+
+
+def test_shot_ocr_placeholder_when_nothing_saved(studio_app, tmp_path):
+    from PIL import Image
+
+    studio, root = studio_app
+    shot = tmp_path / "plain.png"
+    Image.new("RGB", (40, 30), (7, 7, 7)).save(shot)
+
+    studio._show_gal(str(shot))
+    root.update()
+    assert studio.txt_ocr._ph is True
+    assert studio.btn_ocr_read._state == "disabled"
+    root.update()

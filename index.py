@@ -234,6 +234,12 @@ def add(kind, path, text=""):
     return _write_with_retry(_do)
 
 
+def text_for(path):
+    """这个路径在索引里存的识别文本（OCR / 转写）；没有就返回空串。"""
+    return _read(lambda con: (con.execute(
+        "SELECT text FROM items WHERE path=?", (path,)).fetchone() or ("",))[0] or "", "")
+
+
 def update_text(path, text):
     return _write_with_retry(
         lambda con: con.execute("UPDATE items SET text=? WHERE path=?", (text, path)))
