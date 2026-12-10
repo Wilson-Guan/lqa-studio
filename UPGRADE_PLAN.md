@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 判读台账写库失败不再静默，v1.8.461）
+
+- `index.add_judgments()` 是「一次尝试 + `except: pass`」：库被另一个实例/杀毒/同步盘锁一下就整批静静丢掉，汇总里只写「记录 0 项」，分不清是没发现问题还是写库失败；同一时刻 `add()`（历史条目）走的却是 6 次重试的 `_write_with_retry`。另外「格式检查」失败只写日志框、不弹提示（其它长任务都弹）。
+- `add_judgments()` 改走 `_write_with_retry`（0.1/0.2/0.4/0.8/1.0s 重试），失败才返回 0 并把原因记进 `LAST_WRITE_ERROR`；全量扫描与格式检查写完调 `_hist_check_write()`，写库失败会弹一次「历史索引写入失败：…」；格式检查异常分支补 err toast。
+- 对照：只读库上写台账，基线返回 0 且原因为空、格式检查失败队列 `['log_lang','status']`；修后原因 `OperationalError: attempt to write a readonly database`、队列 `['log_lang','toast','status']`。
+- 新增 3 个用例；独立 Windows 桌面全量 **1,155 项全绿**（12m45s）。证据 `tmp/verification/judgments-write-111a0b0/README.md`。
+
 ## 最新一次升级（2026-12-10 · 命令行 `--kind screen` 归一成 video，v1.8.460）
 
 - README 写的是 `--kind shot|audio|screen|video`，但录屏记录在索引里的 kind 是 **`video`**：`--kind screen` 原样传给 `prune(where kind='screen')`，一条也匹配不到，命令照样成功退出——用户以为录屏记录清过了。
