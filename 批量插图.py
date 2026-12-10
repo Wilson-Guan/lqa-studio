@@ -35,10 +35,22 @@ def _settings():
         return {}
 
 
-# 表格 token / 页签从设置读，不写死在源码里（仓库是公开的）
-TOKEN = str(_settings().get("feishu_token") or "")
-SHEET = str(_settings().get("feishu_sheet") or "")
-COL = "I"
+def column_from(cfg):
+    """截图列也从设置读（和界面同一项）；非法值返回空串，调用方据此拒绝写入。
+
+    以前写死 "I"：设置里改成别的列之后，界面按新列写、这个脚本还往 I 写，
+    两边的图就分家了。列写错时往真实表格里写图很难擦，所以非干跑一律不写。
+    """
+    raw = str((cfg or {}).get("feishu_col") or "I").strip().upper()
+    return raw if raw.isalpha() and len(raw) <= 2 else ""
+
+
+# 表格 token / 页签 / 截图列从设置读，不写死在源码里（仓库是公开的）
+_CFG = _settings()
+TOKEN = str(_CFG.get("feishu_token") or "")
+SHEET = str(_CFG.get("feishu_sheet") or "")
+COL = column_from(_CFG) or "I"
+COL_VALID = bool(column_from(_CFG))
 CLI_TIMEOUT = 120      # 秒：单格插图超过这个时间基本就是卡住，不无限等
 
 
@@ -174,6 +186,9 @@ def main():
     if not dry and (not TOKEN or not SHEET):
         print("未配置飞书表格 token/页签：请在 LQA Studio 设置页填写后重试"
               "（--dry-run 不需要配置）")
+        return 2
+    if not dry and not COL_VALID:
+        print("设置里的截图列不对（应为 I、J 这种 1-2 个字母），未写入任何单元格")
         return 2
 
     items, problems = read_items(path)

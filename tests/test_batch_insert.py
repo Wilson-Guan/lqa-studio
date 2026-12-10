@@ -2,6 +2,7 @@
 """`批量插图.py` 的写入前自检（往真实表格写图，写错行很难擦）。"""
 import importlib.util
 import os
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -105,3 +106,34 @@ def test_without_skip_existing_still_writes_everything(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv)])
     assert mod.main() == 0
     assert written == [95]
+
+
+def test_column_comes_from_settings():
+    """截图列跟设置走（以前写死 I）：改成 J 的机器会被脚本写到 I。"""
+    mod = _load()
+    assert mod.column_from({"feishu_col": "J"}) == "J"
+    assert mod.column_from({"feishu_col": " ab "}) == "AB"
+    assert mod.column_from({}) == "I"
+    assert mod.column_from({"feishu_col": "i"}) == "I"
+    # 非法列：返回空串，main() 在真写时拒跑
+    assert mod.column_from({"feishu_col": "I; rm -rf"}) == ""
+    assert mod.column_from({"feishu_col": "ABC"}) == ""
+
+
+def test_invalid_column_refuses_to_write(tmp_path, monkeypatch, capsys):
+    mod = _load()
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+    tsv = tmp_path / "m.tsv"
+    tsv.write_text("95\t%s\n" % img, encoding="utf-8")
+    monkeypatch.setattr(mod, "TOKEN", "tok")
+    monkeypatch.setattr(mod, "SHEET", "sheet")
+    monkeypatch.setattr(mod, "COL_VALID", False)
+    monkeypatch.setattr(mod, "COL", "I")
+    monkeypatch.setattr(sys, "argv", ["批量插图.py", str(tsv)])
+    written = []
+    monkeypatch.setattr(mod, "set_image", lambda row, path: written.append(row) or {"ok": True})
+
+    assert mod.main() == 2
+    assert written == [], "列不合法时不该写任何一格"
+    assert "截图列不对" in capsys.readouterr().out
