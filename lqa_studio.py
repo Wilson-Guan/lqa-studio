@@ -3167,6 +3167,8 @@ class Studio:
                                        self._restore_history, width=110, height=30)
         self.btn_hist_restore.pack(side="right", padx=(8, 0))
         self._sync_hist_restore()
+        Button(brow, t("btn_prune_old"), "ghost", self._prune_old_history, width=100,
+               height=30).pack(side="right", padx=(8, 0))
         Button(brow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
@@ -3361,6 +3363,142 @@ class Studio:
         self.toast.show(t("msg_clear_all_done") % removed, "ok")
         self._refresh_hist_stats()
         self._do_history_search()
+
+    @staticmethod
+    def _hist_kind_value(label):
+        """历史页的类型下拉标签 → 索引里的 kind（「全部」返回 None）。"""
+        for kind, key in (("shot", "nav_shot"), ("audio", "nav_audio"),
+                          ("video", "nav_screen")):
+            if label == t(key):
+                return kind
+        return None
+
+    def _prune_days(self, raw):
+        """把输入框里的天数变成整数；不合法就提示并返回 None（0/空/字母都不算）。"""
+        try:
+            days = int(str(raw).strip())
+        except Exception:
+            days = 0
+        if days < 1:
+            self.toast.show(t("msg_prune_bad_days"), "warn")
+            return None
+        return days
+
+    def _prune_preview(self, days, kind):
+        """预览会清理多少条旧索引；出错返回 -1（已提示）。"""
+        try:
+            return history.prune(days, dry_run=True, kind=kind,
+                                 missing=self._hist_missing_on())
+        except Exception as exc:
+            self.toast.show(t("msg_prune_preview_failed") % exc, "err")
+            return -1
+
+    def _prune_apply(self, days, kind):
+        """真清理：只删索引、不动文件；清理前 prune() 会整库备份。返回条数或 -1。"""
+        try:
+            removed = history.prune(days, kind=kind, missing=self._hist_missing_on())
+        except Exception as exc:
+            self.toast.show(t("msg_prune_apply_failed") % exc, "err")
+            return -1
+        self._refresh_hist_stats()
+        self._do_history_search()
+        self._sync_hist_restore()
+        return removed
+
+    def _hist_missing_on(self):
+        try:
+            return bool(self.sw_hist_missing.get())
+        except Exception:
+            return False
+
+    def _prune_old_history(self):
+        """按「保留最近 N 天」清理旧索引。命令行 --prune-history 一直有，界面一直没有。"""
+        top = tk.Toplevel(self.root)
+        top.withdraw()
+        top.title(t("dlg_prune_title"))
+        top.configure(bg=T.bg)
+        box = tk.Frame(top, bg=T.bg)
+        box.pack(fill="both", expand=True, padx=16, pady=14)
+
+        row = tk.Frame(box, bg=T.bg)
+        row.pack(fill="x")
+        tk.Label(row, text=t("label_prune_keep"), bg=T.bg, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+        var_days = tk.StringVar(value="30")
+        ent = tk.Entry(row, textvariable=var_days, width=6, bg=T.surface2, fg=T.text,
+                       insertbackground=T.text, relief="flat", bd=0,
+                       font=(T.f_ui, T.fs_label), highlightthickness=1,
+                       highlightbackground=T.border)
+        ent.pack(side="left", padx=8, ipady=3)
+        tk.Label(row, text=t("label_prune_days"), bg=T.bg, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+
+        row2 = tk.Frame(box, bg=T.bg)
+        row2.pack(fill="x", pady=(10, 0))
+        tk.Label(row2, text=t("label_prune_kind"), bg=T.bg, fg=T.dim,
+                 font=(T.f_ui, T.fs_label)).pack(side="left")
+        kinds = [t("label_all"), t("nav_shot"), t("nav_audio"), t("nav_screen")]
+        cb = ttk.Combobox(row2, values=kinds, state="readonly")
+        cb.current(0)
+        cb.pack(side="left", padx=8)
+
+        hint = tk.Label(box, text=t("hint_prune_old"), bg=T.bg, fg=T.dim2,
+                        font=(T.f_ui, T.fs_caption), wraplength=380, justify="left")
+        hint.pack(fill="x", pady=(10, 0))
+        lb_preview = tk.Label(box, text="", bg=T.bg, fg=T.text,
+                              font=(T.f_ui, T.fs_label), anchor="w")
+        lb_preview.pack(fill="x", pady=(8, 0))
+
+        def read_days():
+            return self._prune_days(var_days.get())
+
+        def preview():
+            days = read_days()
+            if days is None:
+                return None
+            n = self._prune_preview(days, self._hist_kind_value(cb.get()))
+            if n >= 0:
+                lb_preview.configure(text=t("msg_prune_preview") % (days, n))
+            return n
+
+        def apply():
+            days = read_days()
+            if days is None:
+                return
+            kind = self._hist_kind_value(cb.get())
+            n = self._prune_preview(days, kind)
+            if n < 0:
+                return
+            if not n:
+                self.toast.show(t("msg_prune_none") % days, "warn")
+                lb_preview.configure(text=t("msg_prune_preview") % (days, 0))
+                return
+            if not messagebox.askyesno(APP_NAME, t("msg_prune_confirm") % (days, n)):
+                return
+            removed = self._prune_apply(days, kind)
+            if removed >= 0:
+                self.toast.show(t("msg_prune_done") % removed, "ok")
+                top.destroy()
+
+        foot = tk.Frame(box, bg=T.bg)
+        foot.pack(fill="x", pady=(14, 0))
+        Button(foot, t("btn_close"), "ghost", top.destroy, width=82, height=30).pack(side="right")
+        Button(foot, t("btn_prune_now"), "primary", apply, width=100, height=30).pack(
+            side="right", padx=(0, 8))
+        Button(foot, t("btn_preview"), "ghost", preview, width=82, height=30).pack(
+            side="right", padx=(0, 8))
+
+        ent.focus_set()
+        top.bind("<Escape>", lambda e: top.destroy())
+        top.transient(self.root)
+        top.resizable(False, False)
+        top.update_idletasks()
+        top.deiconify()
+        try:
+            top.grab_set()
+        except Exception:
+            pass
+        return top
 
     def _sync_hist_restore(self):
         """有备份才可点「恢复上次清理」：没有时置灰，别让人点了才发现没得退。"""

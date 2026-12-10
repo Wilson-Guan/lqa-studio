@@ -11638,3 +11638,80 @@ def test_hist_restore_failure_is_reported(studio_app, monkeypatch, tmp_path):
 
     assert shown and shown[-1][1] == "err" and "disk on fire" in shown[-1][0], shown
     root.update()
+
+
+def _age_index_rows(tmp_path, rows):
+    import sqlite3
+    import time
+
+    import index
+
+    index.init()
+    for name, days, kind in rows:
+        path = tmp_path / name
+        path.write_bytes(b"x")
+        index.add(kind, str(path))
+        if days:
+            con = sqlite3.connect(index.DB_PATH)
+            con.execute("UPDATE items SET created=? WHERE path=?",
+                        (time.time() - days * 86400, str(path)))
+            con.commit()
+            con.close()
+
+
+def test_prune_old_history_preview_and_apply(studio_app, monkeypatch, tmp_path):
+    """命令行一直有 --prune-history，界面现在也能按天数清理，且清理后可撤销。"""
+    import index
+
+    studio, root = studio_app
+    _age_index_rows(tmp_path, [("keep_new.png", 0, "shot"),
+                               ("gone_old.png", 90, "shot"),
+                               ("gone_audio.wav", 90, "audio")])
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    assert studio._prune_preview(30, None) == 2
+    assert studio._prune_preview(30, "audio") == 1
+    assert studio._prune_preview(365, None) == 0
+
+    assert studio._prune_apply(30, "audio") == 1
+    assert index.count() == 2
+    assert studio.btn_hist_restore._state == "normal", "清理之后应该能撤销"
+
+    assert studio._prune_apply(30, None) == 1
+    assert index.count() == 1
+    root.update()
+
+
+def test_prune_old_history_dialog_smoke(studio_app):
+    import tkinter as tk
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    top = studio._prune_old_history()
+    root.update()
+    try:
+        assert isinstance(top, tk.Toplevel)
+        assert top.title() == L.t("dlg_prune_title")
+        buttons = [w for w in _all_desc(top) if isinstance(w, L.Button)]
+        assert len(buttons) >= 3, "对话框缺按钮"
+        labels = " ".join(w._text for w in buttons)
+        assert L.t("btn_prune_now") in labels and L.t("btn_close") in labels, labels
+    finally:
+        top.destroy()
+    root.update()
+
+
+def test_prune_old_history_rejects_bad_days(studio_app, monkeypatch):
+    """天数填 0/空/字母都不能当成「清理全部」。"""
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    for bad in ("0", "", "  ", "abc", "-5"):
+        assert studio._prune_days(bad) is None, bad
+    assert studio._prune_days("7") == 7
+    assert studio._prune_days(" 30 ") == 30
+    assert shown and all(kind == "warn" for _text, kind in shown), shown
+    root.update()
