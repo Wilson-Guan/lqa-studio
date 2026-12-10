@@ -1062,3 +1062,49 @@ def test_prune_counts_old_and_missing_rows_only_once(db, tmp_path, dry_run):
         expected.update((old_present, old_missing, current_missing, undated_missing))
     assert {row[1] for row in index.search("")} == expected
     assert os.path.exists(old_present) and os.path.exists(current_present)
+
+
+def test_restore_backup_brings_records_back_and_snapshots_current(db, tmp_path):
+    """清理只删索引、不动文件：换回清理前的库，那些记录又能搜到。"""
+    a = _mk(tmp_path, "keep_a.png", text="before prune")
+    b = _mk(tmp_path, "keep_b.png", text="before prune")
+    old = _mk(tmp_path, "old_c.png", age=90 * 86400)
+    assert index.prune(30) == 1, "老记录该被清掉"
+    assert index.count() == 2
+
+    restored, used, before = index.restore_backup()
+
+    assert (restored, before) == (3, 2)
+    assert os.path.basename(used).startswith("history.db.bak-")
+    assert {row[1] for row in index.search("")} == {a, b, old}
+    # 撤销前那份（2 条）也要留成备份，撤销本身能再撤销
+    backups = [n for n in os.listdir(str(tmp_path)) if n.startswith("history.db.bak-")]
+    assert len(backups) >= 2, backups
+
+
+def test_restore_backup_drops_stale_wal(db, tmp_path):
+    """恢复前必须清掉当前库的 -wal/-shm：否则旧日志会被重放到换回来的库上。"""
+    import sqlite3
+
+    _mk(tmp_path, "wal_a.png")
+    snapshot = index._snapshot_before_prune()
+    con = sqlite3.connect(index.DB_PATH)
+    con.execute("DELETE FROM items")
+    con.commit()
+    con.close()
+    assert index.count() == 0
+    # 模拟上次异常退出留下的 WAL/SHM（正常关闭时 SQLite 会自己清掉）
+    for suffix in ("-wal", "-shm"):
+        with open(index.DB_PATH + suffix, "wb") as fh:
+            fh.write(b"stale")
+
+    restored, _used, _before = index.restore_backup(snapshot)
+
+    assert restored == 1
+    assert not os.path.exists(index.DB_PATH + "-wal"), "旧 WAL 没清掉"
+    assert not os.path.exists(index.DB_PATH + "-shm"), "旧 SHM 没清掉"
+
+
+def test_restore_backup_reports_missing_backup(db):
+    with pytest.raises(index.RestoreError):
+        index.restore_backup(str(db) + ".bak-20200101_000000")

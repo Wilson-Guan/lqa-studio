@@ -3162,6 +3162,11 @@ class Studio:
         self.btn_hist_clean = Button(brow, t("btn_clean_missing"), "ghost",
                                      self._clean_missing, width=96, height=30)
         self.btn_hist_clean.pack(side="right", padx=(8, 0))
+        # 清理只删索引、不动文件：换回清理前的库，那些截图/录音又能搜到
+        self.btn_hist_restore = Button(brow, t("btn_restore_history"), "ghost",
+                                       self._restore_history, width=110, height=30)
+        self.btn_hist_restore.pack(side="right", padx=(8, 0))
+        self._sync_hist_restore()
         Button(brow, t("btn_export_csv"), "ghost", self._export_hist_csv, width=96,
                height=30).pack(side="right", padx=(8, 0))
 
@@ -3356,6 +3361,42 @@ class Studio:
         self.toast.show(t("msg_clear_all_done") % removed, "ok")
         self._refresh_hist_stats()
         self._do_history_search()
+
+    def _sync_hist_restore(self):
+        """有备份才可点「恢复上次清理」：没有时置灰，别让人点了才发现没得退。"""
+        btn = getattr(self, "btn_hist_restore", None)
+        if btn is None:
+            return
+        try:
+            path, _stamp = history.last_backup()
+            btn.configure_state("normal" if path else "disabled")
+        except Exception:
+            pass
+
+    def _restore_history(self):
+        """撤销上一次历史清理：换回清理前那份 history.db 备份。"""
+        try:
+            path, stamp = history.last_backup()
+        except Exception as exc:
+            self.toast.show(t("msg_hist_restore_fail") % exc, "err")
+            return
+        if not path:
+            self.toast.show(t("msg_hist_restore_none"), "warn")
+            self._sync_hist_restore()
+            return
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp or 0))
+        if not messagebox.askyesno(APP_NAME, t("msg_hist_restore_confirm") % when):
+            return
+        try:
+            restored, used, before = history.restore_backup(path)
+        except Exception as exc:
+            self.toast.show(t("msg_hist_restore_fail") % exc, "err")
+            return
+        self._refresh_hist_stats()
+        self._do_history_search()
+        self._sync_hist_restore()
+        self.toast.show(t("msg_hist_restored") % (restored, before), "ok")
+        self.status(t("msg_hist_restored") % (restored, before))
 
     def _hist_selected_path(self, quiet=False):
         sel = self.lb_hist.curselection()

@@ -11564,3 +11564,77 @@ def test_logs_never_touch_the_repo_log_dir(studio_app, monkeypatch, tmp_path):
         after = len(open(real, encoding="utf-8", errors="replace").readlines())
     assert after == before, "失败记录又写进仓库 logs/ 了"
     root.update()
+
+
+def test_hist_restore_button_uses_latest_backup(studio_app, monkeypatch, tmp_path):
+    """「恢复上次清理」要真的拿最近一份历史库备份换回来，并刷新搜索与统计。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    backup = tmp_path / "history.db.bak-20260101_010101"
+    backup.write_bytes(b"x")
+    monkeypatch.setattr(L.history, "last_backup", lambda: (str(backup), 1.0))
+    studio._sync_hist_restore()
+    assert studio.btn_hist_restore._state == "normal"
+
+    calls = []
+
+    def fake_restore(path=None):
+        calls.append(path)
+        return 5, path, 2
+
+    monkeypatch.setattr(L.history, "restore_backup", fake_restore)
+    monkeypatch.setattr(studio, "_refresh_hist_stats", lambda: calls.append("stats"))
+    monkeypatch.setattr(studio, "_do_history_search", lambda: calls.append("search"))
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._restore_history()
+
+    assert calls[0] == str(backup), calls
+    assert "stats" in calls and "search" in calls, calls
+    assert shown and shown[-1][1] == "ok", shown[-1]
+    assert "5" in shown[-1][0] and "2" in shown[-1][0], shown[-1]
+    root.update()
+
+
+def test_hist_restore_without_backup_warns(studio_app, monkeypatch):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    monkeypatch.setattr(L.history, "last_backup", lambda: ("", 0.0))
+    studio._sync_hist_restore()
+    assert studio.btn_hist_restore._state == "disabled"
+    asked = []
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: asked.append(a) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._restore_history()
+
+    assert asked == [], "没有备份时不该弹确认框"
+    assert shown and shown[-1][1] == "warn"
+    root.update()
+
+
+def test_hist_restore_failure_is_reported(studio_app, monkeypatch, tmp_path):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    backup = tmp_path / "history.db.bak-20260101_010101"
+    backup.write_bytes(b"x")
+    monkeypatch.setattr(L.history, "last_backup", lambda: (str(backup), 1.0))
+
+    def boom(path=None):
+        raise L.history.RestoreError("disk on fire")
+
+    monkeypatch.setattr(L.history, "restore_backup", boom)
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._restore_history()
+
+    assert shown and shown[-1][1] == "err" and "disk on fire" in shown[-1][0], shown
+    root.update()

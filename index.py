@@ -2,6 +2,7 @@
 """产物历史索引：SQLite 记录截图/录音/录屏元数据，支持搜索回溯。"""
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
 import time
@@ -462,6 +463,50 @@ def last_backup():
         return full, os.path.getmtime(full)
     except Exception:
         return "", 0.0
+
+
+class RestoreError(RuntimeError):
+    """无法把历史索引换回备份。"""
+
+
+def restore_backup(path=None, *, strict=True):
+    """把 history.db 换回一份备份（默认最近一份）。返回 (恢复后条数, 备份路径, 换前条数)。
+
+    清理历史只删索引、不动文件，所以撤销是有意义的：换回清理前的库，那些
+    截图/录音又能搜到。换之前先把当前库也备份一份——撤销本身也能再撤销。
+    调用方负责刷新界面（搜索、统计、当前选中项）。
+    """
+    source = path or last_backup()[0]
+    if not source or not os.path.exists(source):
+        raise RestoreError("no backup")
+    try:
+        before = count()
+    except Exception:
+        before = 0
+    # 先把当前库留一份（失败不挡恢复：备份本身就是退路）
+    try:
+        _snapshot_before_prune()
+        trim_backups()
+    except Exception:
+        pass
+    try:
+        # 当前库的 WAL/SHM 绝不能跟备份混在一起：SQLite 会把旧日志重放到新库上
+        for suffix in ("-wal", "-shm"):
+            try:
+                os.remove(DB_PATH + suffix)
+            except OSError:
+                pass
+        shutil.copyfile(source, DB_PATH)
+        global _READY_PATH
+        _READY_PATH = None
+        if not init():
+            raise RestoreError("restored database is not usable")
+        restored = count()
+    except Exception as error:
+        if strict:
+            raise RestoreError(str(error)) from error
+        return 0, source, before
+    return restored, source, before
 
 
 def _snapshot_before_prune():
