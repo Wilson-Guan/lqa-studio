@@ -6164,15 +6164,35 @@ class Studio:
         except Exception as ex:
             self.toast.show(tr("读取信息失败：%s") % ex, "err")
 
+    SHOT_DERIVED_TAGS = ("_annotated", "_suspect", "_diff")
+
+    def _shot_derived(self, path):
+        """截图的同名派生物：OCR 文本、标注图、圈注图、差异图。"""
+        stem, ext = os.path.splitext(path)
+        names = [stem + ".txt"] + [stem + tag + ext for tag in self.SHOT_DERIVED_TAGS]
+        return [p for p in names if os.path.exists(p)]
+
     def _del_gal(self, path):
-        try:
-            os.remove(path)
-            self._shot_window_titles.pop(path, None)
-            history.delete_by_path(path)
-            self._load_gallery()
-            self.toast.show(t("msg_deleted"), "ok")
-        except Exception as ex:
-            self.toast.show(t("msg_delete_fail") % ex, "err")
+        """删除截图：先确认（不可恢复），连同名派生物一起删，并清掉历史索引。"""
+        derived = self._shot_derived(path)
+        if not messagebox.askyesno(
+                APP_NAME, t("msg_del_shot_confirm") % (os.path.basename(path), len(derived))):
+            return
+        gone = 0
+        for target in [path] + derived:
+            try:
+                os.remove(target)
+                self._shot_window_titles.pop(target, None)
+                history.delete_by_path(target)
+                gone += 1
+            except Exception as ex:
+                self.toast.show(t("msg_delete_fail") % ex, "err")
+                break
+        self._load_gallery()
+        if gone:
+            # 截图这边删的是「OCR 文本/标注图」而不是转写/切段，别套录音那句文案
+            self.toast.show(t("msg_deleted") if gone == 1
+                            else t("msg_deleted_files") % gone, "ok")
 
     def _gal_key(self, delta):
         """截图页按 ←/→ 翻画廊。焦点在输入类控件里时不动，避免抢走光标移动。"""

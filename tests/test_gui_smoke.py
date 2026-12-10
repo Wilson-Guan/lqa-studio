@@ -13051,3 +13051,41 @@ def test_delete_refuses_the_clip_being_recorded(studio_app, monkeypatch, tmp_pat
     assert removed == [] and wav.exists()
     assert shown and shown[-1] == (L.t("msg_audio_recording_busy"), "warn")
     root.update()
+
+
+def test_deleting_a_screenshot_asks_first_and_removes_derived(studio_app, monkeypatch, tmp_path):
+    """右键「删除文件」要确认（不可恢复），并把 OCR 文本/标注图等同名产物一起删。"""
+    import index
+    import lqa_studio as L
+    from PIL import Image
+
+    studio, root = studio_app
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (30, 20), (3, 3, 3)).save(shot)
+    (tmp_path / "shot.txt").write_text("ocr", encoding="utf-8")
+    Image.new("RGB", (30, 20), (9, 9, 9)).save(tmp_path / "shot_annotated.png")
+    others = [tmp_path / "keep.png"]
+    Image.new("RGB", (30, 20), (7, 7, 7)).save(others[0])
+    studio.out_shot = str(tmp_path)
+    studio._thumb_cache = {}
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
+    asked = []
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: asked.append(a) or False)
+    deleted_index = []
+    monkeypatch.setattr(index, "delete_by_path", lambda p, **k: deleted_index.append(p))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._del_gal(str(shot))
+    assert asked, "删除截图前应该先确认"
+    assert shot.exists() and (tmp_path / "shot.txt").exists(), "取消时不该删任何文件"
+
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    studio._del_gal(str(shot))
+
+    assert not shot.exists() and not (tmp_path / "shot.txt").exists()
+    assert not (tmp_path / "shot_annotated.png").exists()
+    assert others[0].exists(), "别的截图不能受牵连"
+    assert str(shot) in deleted_index and str(tmp_path / "shot.txt") in deleted_index
+    assert shown and shown[-1][1] == "ok" and "3" in shown[-1][0], shown[-1]
+    root.update()
