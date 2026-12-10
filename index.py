@@ -669,20 +669,19 @@ def add_judgments(rows):
     rows = list(rows)
     if not rows:
         return 0
-    try:
-        init()
-        con = sqlite3.connect(DB_PATH)
-        now = time.time()
-        try:
-            con.executemany(
-                "INSERT INTO judgments (idx, issue_type, detail, created) VALUES (?,?,?,?)",
-                [(idx, kind, detail, now) for idx, kind, detail in rows])
-            con.commit()
-        finally:
-            con.close()
-        return len(rows)
-    except Exception:
+    now = time.time()
+    payload = [(idx, kind, detail, now) for idx, kind, detail in rows]
+
+    def _do(con):
+        con.executemany(
+            "INSERT INTO judgments (idx, issue_type, detail, created) VALUES (?,?,?,?)",
+            payload)
+
+    # 走带重试的写入：以前只有一次尝试 + `except: pass`，被锁一下就整批静静地丢掉，
+    # 汇总里只写「记录 0 项」，用户看不出是写库失败还是本来就没问题
+    if not _write_with_retry(_do):
         return 0
+    return len(rows)
 
 
 def judgment_stats(limit=20):

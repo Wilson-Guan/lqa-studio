@@ -1146,3 +1146,40 @@ def test_text_for_returns_stored_text(db, tmp_path):
     _mk(tmp_path, "ocr_b.png", text="")
     assert index.text_for(a) == "damage tooltip"
     assert index.text_for(str(tmp_path / "never.png")) == ""
+
+
+def test_add_judgments_goes_through_the_retrying_writer(db, monkeypatch):
+    """判读台账整批写入要走带重试的写法：被锁一下不能整批静静丢掉。"""
+    calls = []
+    real = index._write_with_retry
+
+    def spy(fn, attempts=6):
+        calls.append(attempts)
+        return real(fn, attempts)
+
+    monkeypatch.setattr(index, "_write_with_retry", spy)
+
+    written = index.add_judgments([("idx_%d" % i, "术语", "detail") for i in range(5)])
+
+    assert written == 5
+    assert calls == [6], "应该交给 6 次重试的写法"
+    rows = index.judgment_rows()
+    assert len(rows) == 5
+    assert index.take_write_error() == ""
+
+
+def test_add_judgments_reports_write_failure(db, monkeypatch):
+    """确实写不进去时返回 0，并把原因留给界面提示（而不是假装成功）。"""
+    import os
+    import stat as stat_mod
+
+    monkeypatch.setattr(index.time, "sleep", lambda s: None)
+    target = str(db)
+    os.chmod(target, stat_mod.S_IREAD)
+    try:
+        assert index.add_judgments([("idx_1", "术语", "detail")]) == 0
+        error = index.take_write_error()
+        assert error, "写失败要把原因留下来"
+        assert "readonly" in error.lower() or "permission" in error.lower(), error
+    finally:
+        os.chmod(target, stat_mod.S_IWRITE | stat_mod.S_IREAD)

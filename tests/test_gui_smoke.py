@@ -12659,3 +12659,19 @@ def test_switching_output_folder_reloads_gallery_and_says_where_old_files_are(
     assert L.t("msg_out_dir_old") % utils.shorten(str(old_root), 40) in shown[-1][0], shown[-1]
     root.update()
 
+
+
+def test_format_check_failure_is_announced(studio_app, monkeypatch, tmp_path):
+    """格式检查失败也要弹提示：以前只写进日志框，用户以为「跑了但什么都没发现」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._items = []
+    monkeypatch.setattr(studio.q, "put", lambda item: studio._items.append(item))
+
+    studio._ph_worker(str(tmp_path / "missing_langpack.db"))
+
+    toasts = [item[1] for item in studio._items if item[0] == "toast"]
+    assert toasts and toasts[-1][1] == "err", studio._items[:4]
+    assert L.t("msg_ph_fail").split("%")[0] in toasts[-1][0]
+    root.update()

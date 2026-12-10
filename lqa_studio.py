@@ -2716,6 +2716,7 @@ class Studio:
                 lines.append((idx, "%s | %s" % (tr("；").join(parts), en[:36])))
             # 逐条写库实测 10ms/项，本机真实语言包一次就有上千项
             written = history.add_judgments(rows_j)
+            self._hist_check_write()
             shown = lines[:300]
             head = t("msg_ph_summary") % (len(bad), written, len(rows))
             if len(lines) > len(shown):
@@ -2725,6 +2726,7 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("log_lang", t("msg_ph_fail") % e))
+            self.q.put(("toast", (t("msg_ph_fail") % e, "err")))
             self.q.put(("status", t("msg_ready")))
         finally:
             self._finish_job("ph")
@@ -3018,6 +3020,7 @@ class Studio:
                     rows.append((idx, "术语", "%s→%s" % (w, z)))
             # 一次事务写完：逐条写要 10ms/条，上千条就是几十秒白等
             written = history.add_judgments(rows)
+            self._hist_check_write()
             shown = lines[:300]
             head = t("msg_scan_summary") % (len(results), written, len(terms))
             if len(lines) > len(shown):
