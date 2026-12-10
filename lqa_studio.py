@@ -8454,6 +8454,15 @@ class Studio:
             text = (result.stdout or "").strip()
             self._hist_add("shot", path, text)
             self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
+            # 手动 OCR 会落一份同名 txt，监听目录这条自动化路径以前不落：
+            # 之后在截图页打开这张图，结果框是空的（只有索引里还有文字）
+            if text:
+                txt_path, save_error = _save_generated_text(path, "", text)
+                if save_error is not None:
+                    self.q.put(("log_lang", t("msg_txt_save_fail")
+                                % (os.path.basename(txt_path), save_error)))
+                else:
+                    self.q.put(("log_lang", tr("OCR 结果已存：%s") % os.path.basename(txt_path)))
         except Exception as error:
             detail = str(error)
             append_failure_log(log_dir(), "ocr", detail)

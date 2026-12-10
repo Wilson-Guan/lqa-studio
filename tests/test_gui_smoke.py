@@ -12285,3 +12285,52 @@ def test_batch_counts_no_speech_separately_and_keeps_it_pending(
     assert L.t("msg_batch_no_speech") % (1, 1) == toasts[-1][0], toasts[-1]
     assert [p for p in app._batch_pending] == [str(silent)], app._batch_pending
     root.update()
+
+
+def test_watch_ocr_also_saves_the_text_file(studio_app, monkeypatch, tmp_path):
+    """监听目录自动 OCR 要和手动 OCR 产出一样：落一份同名 txt。"""
+    from types import SimpleNamespace
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "watched.png"
+    shot.write_bytes(b"png")
+    monkeypatch.setattr(L, "run_hidden",
+                        lambda *a, **k: SimpleNamespace(returncode=0, stdout="Play\nStart",
+                                                        stderr=""))
+    added = []
+    monkeypatch.setattr(studio, "_hist_add", lambda kind, path, text="": added.append(
+        (kind, path, text)))
+    logs = []
+    monkeypatch.setattr(studio.q, "put", lambda item: logs.append(item))
+
+    studio._watch_ocr(str(shot))
+
+    assert added and added[-1][2] == "Play\nStart"
+    assert shot.with_suffix(".txt").read_text(encoding="utf-8").strip() == "Play\nStart"
+    assert any("OCR 结果已存" in str(item) for item in logs), logs
+    root.update()
+
+
+def test_watch_ocr_failure_writes_no_text_file(studio_app, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "bad.png"
+    shot.write_bytes(b"png")
+    monkeypatch.setattr(L, "run_hidden",
+                        lambda *a, **k: SimpleNamespace(returncode=1, stdout="",
+                                                        stderr="boom"))
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: None)
+    monkeypatch.setattr(L, "append_failure_log", lambda *a, **k: None)
+    logs = []
+    monkeypatch.setattr(studio.q, "put", lambda item: logs.append(item))
+
+    studio._watch_ocr(str(shot))
+
+    assert not shot.with_suffix(".txt").exists()
+    assert any("OCR 失败" in str(item) for item in logs), logs
+    root.update()
