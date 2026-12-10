@@ -13089,3 +13089,35 @@ def test_deleting_a_screenshot_asks_first_and_removes_derived(studio_app, monkey
     assert str(shot) in deleted_index and str(tmp_path / "shot.txt") in deleted_index
     assert shown and shown[-1][1] == "ok" and "3" in shown[-1][0], shown[-1]
     root.update()
+
+
+def test_clearing_local_terms_asks_first(studio_app, monkeypatch):
+    """清空本地术语是不可恢复的：先确认并说清只动本地覆盖。"""
+    import lqa_studio as L
+    import terminology
+
+    studio, root = studio_app
+    monkeypatch.setattr(terminology, "load_local_terms", lambda: {"开始": "Start", "结束": "End"})
+    cleared = []
+    monkeypatch.setattr(terminology, "clear_local_terms", lambda: cleared.append(1) or True)
+    asked = []
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: asked.append(a) or False)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._clear_local_terms()
+    assert asked and asked[-1][1] == L.t("msg_clear_local_terms") % 2, asked
+    assert cleared == [], "取消时不该清空"
+
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(studio, "_refresh_local_terms", lambda: None)
+    studio._clear_local_terms()
+    assert cleared == [1]
+    assert shown and shown[-1][1] == "ok"
+
+    # 本来就没有本地术语：只提示，不弹确认
+    monkeypatch.setattr(terminology, "load_local_terms", lambda: {})
+    asked.clear()
+    studio._clear_local_terms()
+    assert asked == [] and shown[-1][1] == "warn"
+    root.update()

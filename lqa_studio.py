@@ -2720,6 +2720,18 @@ class Studio:
             pass
 
     def _clear_local_terms(self):
+        """清空本地术语：先确认，并说清只动本地覆盖（不碰飞书共享表与语言包）。"""
+        try:
+            import terminology
+            count = len(terminology.load_local_terms() or {})
+        except Exception as e:
+            self.toast.show(tr("清空失败：%s") % e, "err")
+            return
+        if not count:
+            self.toast.show(tr("没有本地术语"), "warn")
+            return
+        if not messagebox.askyesno(APP_NAME, t("msg_clear_local_terms") % count):
+            return
         try:
             import terminology
             if terminology.clear_local_terms():
