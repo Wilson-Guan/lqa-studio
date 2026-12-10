@@ -732,6 +732,7 @@ def test_thread_hook_installed_and_throttled(tmp_path, monkeypatch):
     import lqa_studio as L
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "LOG_DIR", str(tmp_path / "logs"))
     boxes = []
     monkeypatch.setattr(L, "message_box", lambda *a: boxes.append(a))
     original = threading.excepthook

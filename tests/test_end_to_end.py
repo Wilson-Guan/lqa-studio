@@ -398,6 +398,7 @@ def test_diagnostics_uses_one_self_check_for_text_json_and_totals(tmp_path, monk
         ]
 
     monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio, "self_check_items", collect)
     monkeypatch.setattr(utils, "self_check_items", collect)
     archive = tmp_path / "support.zip"
@@ -437,6 +438,7 @@ def test_diagnostics_write_failure_leaves_destination_intact(
     (logs / "error.log").write_text("synthetic log", encoding="utf-8")
     original_paths = set(tmp_path.iterdir())
     monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "LOG_DIR", str(logs))
     monkeypatch.setattr(studio, "self_check_items", lambda _settings: [])
     original_write = zipfile.ZipFile.writestr
 

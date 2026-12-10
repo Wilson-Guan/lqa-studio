@@ -1704,6 +1704,7 @@ def test_open_log_dir_reveals_error_log(monkeypatch, tmp_path, make_tk_root):
     import lqa_studio as L
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
     monkeypatch.setattr(L, "save_settings", lambda st: True)
     monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
@@ -1816,6 +1817,7 @@ def test_batch_push_guards_and_reports_failures(monkeypatch, tmp_path, make_tk_r
     app, root = _batch_app(monkeypatch, make_tk_root)
     L = __import__("lqa_studio")
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "LOG_DIR", str(tmp_path / "logs"))
     app.st["feishu_token"] = "tok"
     app.st["feishu_sheet"] = "sheet"
     app.st["feishu_col"] = "I"
@@ -2548,6 +2550,7 @@ def test_pump_survives_bad_message_and_logs_it(monkeypatch, tmp_path, make_tk_ro
     import lqa_studio as L
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "LOG_DIR", str(tmp_path / "logs"))
     real = app._handle
 
     def boom(item):
@@ -6961,6 +6964,7 @@ def test_diagnostics_zip_redacts_secrets_in_logs(studio_app, tmp_path, monkeypat
     studio.st["llm_api_key"] = "sk-secret-12345678"
 
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "LOG_DIR", str(tmp_path / "logs"))
     out = tmp_path / "diag.zip"
     monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out))
     monkeypatch.setattr(L, "self_check_items", lambda st: [])
@@ -8438,6 +8442,7 @@ def test_build_diagnostics_is_usable_without_a_window(tmp_path, monkeypatch):
     logs.mkdir(parents=True, exist_ok=True)
     (logs / "error.log").write_text("boom sk-secret-12345678\n", encoding="utf-8")
     monkeypatch.setattr(L, "HERE", str(tmp_path))
+    monkeypatch.setattr(L, "LOG_DIR", str(logs))
     monkeypatch.setattr(L, "self_check_items", lambda st: [])
 
     st = dict(U.default_settings())
@@ -11540,13 +11545,14 @@ def test_logs_never_touch_the_repo_log_dir(studio_app, monkeypatch, tmp_path):
     import utils as U
 
     studio, root = studio_app
-    repo_logs = os.path.join(U.HERE, "logs")
-    assert os.path.abspath(L.log_dir()) == os.path.abspath(str(tmp_path / "logs"))
-    assert os.path.abspath(L.log_dir()) != os.path.abspath(repo_logs)
+    repo_logs = os.path.abspath(os.path.join(U.HERE, "logs"))
+    target = os.path.abspath(L.log_dir())
+    assert target != repo_logs, "日志目录还指着仓库 logs/"
+    assert not target.startswith(repo_logs + os.sep), target
 
     U.append_failure_log(L.log_dir(), "ocr", "synthetic OCR failure")
-    assert "synthetic OCR failure" in (tmp_path / "logs" / "failures.log").read_text(
-        encoding="utf-8")
+    with open(os.path.join(target, "failures.log"), encoding="utf-8") as fh:
+        assert "synthetic OCR failure" in fh.read()
 
     before = 0
     real = os.path.join(repo_logs, "failures.log")

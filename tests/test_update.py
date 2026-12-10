@@ -436,6 +436,7 @@ def test_failed_update_download_does_not_start_installation(tmp_path, monkeypatc
     download = Mock(return_value=(False, (code, detail)))
     apply, log = Mock(), Mock()
     monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio_module, "check_update",
                         lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
     monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
@@ -479,6 +480,7 @@ def test_update_helper_launch_failure_returns_to_ready_and_can_retry(tmp_path, m
     error = "synthetic updater launch error"
     launch = Mock(side_effect=[OSError(error), None])
     monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
     monkeypatch.setattr(studio_module, "check_update",
                         lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
@@ -543,6 +545,7 @@ def test_update_rejects_package_with_wrong_edition(tmp_path, monkeypatch, langua
     monkeypatch.setattr(studio_module, "sys", SimpleNamespace(
         platform="win32", frozen=True, executable=str(tmp_path / installed_name)))
     monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
     monkeypatch.setattr(studio_module, "check_update",
                         lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
@@ -591,6 +594,7 @@ def test_update_does_not_reuse_locked_staging_files(tmp_path, monkeypatch, langu
 
     monkeypatch.setattr(utils, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
     monkeypatch.setattr(studio_module, "check_update",
                         lambda *_: {"ok": True, "newer": True, "latest": "v9.9.9"})
@@ -643,6 +647,7 @@ def test_update_download_uses_checked_repository(tmp_path, monkeypatch, configur
         return False, ("no_asset", "")
 
     monkeypatch.setattr(studio_module, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio_module, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio_module, "can_write_dir", lambda _: True)
     monkeypatch.setattr(studio_module, "check_update", check)
     monkeypatch.setattr(studio_module, "download_release", download)
@@ -699,6 +704,7 @@ def test_only_primary_startup_cleans_update_leftovers(tmp_path, monkeypatch, ent
     }
     monkeypatch.setattr(sys, "argv", ["lqa_studio.py", *options[entry]])
     monkeypatch.setattr(studio, "HERE", str(tmp_path))
+    monkeypatch.setattr(studio, "LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(studio, "load_settings", lambda: {})
     monkeypatch.setattr(studio, "self_check_report", lambda _settings: ["synthetic check"])
     monkeypatch.setattr(studio, "set_lang", lambda _language: None)

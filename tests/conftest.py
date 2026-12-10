@@ -126,7 +126,8 @@ def isolate_state_files(tmp_path, monkeypatch):
     # 直接写进仓库 logs/failures.log，真实自检里会看到一堆假失败。
     try:
         studio = importlib.import_module("lqa_studio")
-        logs = tmp_path / "logs"
+        # 放在 tmp_path 的兄弟目录：不少用例会断言 tmp_path 里「只有我自己生成的文件」
+        logs = tmp_path.parent / (tmp_path.name + "-logs")
         logs.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(studio, "LOG_DIR", str(logs))
         monkeypatch.setattr(utils, "LOGS_DIR", str(logs), raising=False)
