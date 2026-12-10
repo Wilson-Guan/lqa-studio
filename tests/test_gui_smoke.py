@@ -12941,3 +12941,25 @@ def test_deleting_a_recording_also_removes_custom_txt(studio_app, monkeypatch, t
     assert any(str(txt) == p for p in deleted_index), deleted_index
     assert shown and shown[-1][1] == "ok"
     root.update()
+
+
+def test_watch_folder_accepts_videos(studio_app, monkeypatch, tmp_path):
+    """监听目录丢进 mp4 也要自动转写：转写链路本来就是 ffmpeg 解码。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    started = []
+    monkeypatch.setattr(studio, "_watch_transcribe", lambda path: started.append(("audio", path)))
+    monkeypatch.setattr(studio, "_watch_ocr", lambda path: started.append(("ocr", path)))
+    monkeypatch.setattr(studio.q, "put", lambda item: None)
+
+    studio._on_watch_file(str(tmp_path / "clip.mp4"))
+    studio._on_watch_file(str(tmp_path / "clip.MOV"))
+    studio._on_watch_file(str(tmp_path / "line.wav"))
+    studio._on_watch_file(str(tmp_path / "shot.png"))
+    studio._on_watch_file(str(tmp_path / "notes.txt"))
+
+    kinds = [kind for kind, _ in started]
+    assert kinds == ["audio", "audio", "audio", "ocr"], kinds
+    assert not any(path.endswith("notes.txt") for _kind, path in started)
+    root.update()

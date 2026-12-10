@@ -8695,13 +8695,21 @@ class Studio:
             self._watch_stop = watch_directory(d, self._on_watch_file)
             self._watch_dir_current = d
 
+    WATCH_IMAGE_EXTS = (".png", ".jpg", ".jpeg")
+    WATCH_AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac")
+    # 转写链路本来就是 ffmpeg 解码，视频同样能转：以前监听目录里丢 mp4 什么都不会发生
+    WATCH_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".wmv")
+
     def _on_watch_file(self, path):
         ext = os.path.splitext(path)[1].lower()
-        if ext in (".png", ".jpg", ".jpeg"):
+        if ext in self.WATCH_IMAGE_EXTS:
             self.q.put(("log_lang", tr("监听：新图片 %s → OCR") % os.path.basename(path)))
             threading.Thread(target=self._watch_ocr, args=(path,), daemon=True).start()
-        elif ext in (".wav", ".mp3", ".m4a", ".flac"):
+        elif ext in self.WATCH_AUDIO_EXTS:
             self.q.put(("log_watch_t", tr("监听：新音频 %s → 转写") % os.path.basename(path)))
+            threading.Thread(target=self._watch_transcribe, args=(path,), daemon=True).start()
+        elif ext in self.WATCH_VIDEO_EXTS:
+            self.q.put(("log_watch_t", tr("监听：新视频 %s → 转写") % os.path.basename(path)))
             threading.Thread(target=self._watch_transcribe, args=(path,), daemon=True).start()
 
     def _preserve_manual_transcript(self):
