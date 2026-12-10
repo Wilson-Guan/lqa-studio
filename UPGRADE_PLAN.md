@@ -131,6 +131,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 门禁主题（2026-12-10 · 对话框文案与空状态动作，不升版本）
+
+- 最近两周修掉的两类问题都没有门禁盯着：①对话框文案写死中文（文件对话框 v1.8.435、连拍弹框 v1.8.445 各修一次）；②空状态下点按钮一声不响（这轮把 23 个动作逐个核对过）。
+- 新增 `test_no_raw_chinese_in_dialog_prompts`：扫 `simpledialog.ask*` 与 `messagebox.ask*` 的标题/正文，裸中文即失败（`t()/tr()` 包裹除外）；新增 `test_empty_state_actions_all_say_something`：空状态下调用 23 个动作，必须至少有 toast/状态栏/日志/队列消息之一，真正禁用态的 4 个显式列入 `SILENT_ALLOWED` 并注明原因。
+- `test_i18n_source` 20 项 + `test_gui_smoke` 全量共 **577 项通过**（15m05s）；纯测试改动，不动运行代码、不升版本。证据 `tmp/verification/gate-dialogs-silent-actions/README.md`。
+
 ## 最新一次升级（2026-12-10 · 关于页常驻显示更新状态，v1.8.448）
 
 - 启动后台查更新，查到新版只发一条会消失的 toast + 状态栏一行；关于页那行 `lb_update` 建出来就从没被填过（空摆设），检查完成/失败都不留痕。

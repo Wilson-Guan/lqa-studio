@@ -12132,3 +12132,78 @@ def test_about_page_shows_up_to_date_and_failure(studio_app, monkeypatch):
     assert studio.lb_update.cget("text") == "检查更新失败"
     assert studio.lb_update.cget("fg") == L.T.red
     root.update()
+
+
+SILENT_ALLOWED = {
+    # 这些在「没有可操作对象」时本来就该是禁用/不可达的，不属于「点了没反应」
+    "stop_audio", "stop_video", "enlarge_ocr", "enlarge_lang",
+}
+
+
+def test_empty_state_actions_all_say_something(studio_app, monkeypatch):
+    """空状态下点每个动作，都得有 toast / 状态栏 / 弹框 / 写日志中的至少一种反应。
+
+    这条盯的是「点了没反应」：用户分不清是程序卡住还是自己点错了。
+    新增动作时要顺手加进这张表——真是禁用态的，写进 SILENT_ALLOWED 并说明原因。
+    """
+    import lqa_studio as L
+
+    studio, root = studio_app
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: "")
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: "")
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: False)
+    monkeypatch.setattr(L.messagebox, "showinfo", lambda *a, **k: None)
+    monkeypatch.setattr(L.messagebox, "showerror", lambda *a, **k: None)
+
+    actions = {
+        "copy_report": studio._copy_shot_report,
+        "ocr": studio._do_ocr,
+        "full_check": studio._do_full_check,
+        "match_lang": studio._match_ocr_to_lang,
+        "copy_ocr": studio._copy_ocr_text,
+        "annotate": studio._do_annotate,
+        "export_match": studio._export_match_csv,
+        "export_lang_update": studio._export_lang_update_csv,
+        "diff": studio._do_diff,
+        "preview_hist": studio._preview_hist,
+        "open_hist": studio._open_hist_selected,
+        "open_hist_dir": studio._open_hist_dir,
+        "copy_hist_path": studio._copy_hist_path,
+        "copy_hist_text": studio._copy_hist_text,
+        "export_hist_csv": studio._export_hist_csv,
+        "push_feishu": studio._push_to_feishu,
+        "batch_push": studio._batch_push_feishu,
+        "clean_missing": studio._clean_missing,
+        "restore_history": studio._restore_history,
+        # 禁用态/无对象时本来就不该有动作
+        "stop_audio": studio.stop_audio,
+        "stop_video": studio.stop_video,
+        "enlarge_ocr": studio._enlarge_ocr,
+        "enlarge_lang": studio._enlarge_lang,
+    }
+    silent = []
+    for name, action in actions.items():
+        events = []
+
+        def note(kind):
+            return lambda *a, **k: events.append(kind)
+
+        monkeypatch.setattr(studio.toast, "show", note("toast"))
+        monkeypatch.setattr(studio, "status", note("status"))
+        monkeypatch.setattr(studio, "_append", note("append"))
+        while not studio.q.empty():
+            studio.q.get()
+        try:
+            action()
+            root.update()
+        except TypeError:
+            action(None)
+            root.update()
+        if not studio.q.empty():
+            events.append("queue")
+            while not studio.q.empty():
+                studio.q.get()
+        if not events and name not in SILENT_ALLOWED:
+            silent.append(name)
+    assert not silent, "这些动作在空状态下点了没反应：%r" % silent
+    root.update()

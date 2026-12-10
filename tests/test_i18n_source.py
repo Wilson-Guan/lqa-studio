@@ -315,3 +315,33 @@ def test_no_raw_chinese_in_file_dialogs():
         for m in FILETYPE_LABEL.finditer(line):
             bad.append((lineno, "filetype", m.group(1)))
     assert not bad, "这些对话框文案没走 i18n：%r" % bad[:5]
+
+
+DIALOG_PROMPT = re.compile(r'(?:askinteger|askstring|askfloat|messagebox\s*\.\s*ask\w+)\(')
+
+
+def test_no_raw_chinese_in_dialog_prompts():
+    """确认框/输入框的标题与正文也不许写死中文。
+
+    连拍弹框曾经就是「连拍」「拍几张？」写死中文，英日韩界面照样弹中文；
+    文件对话框那条门禁管不到 `simpledialog` / `messagebox`。
+    """
+    bad = []
+    lines = _src().splitlines()
+    for lineno, line in enumerate(lines, 1):
+        if not DIALOG_PROMPT.search(line):
+            continue
+        # 同一个调用可能跨行：把后面几行拼上再看中文
+        chunk = " ".join(l.strip() for l in lines[lineno - 1:lineno + 2])
+        for literal in re.findall(r'"([^"]*)"', chunk):
+            if CJK.search(literal) and not _is_translated_call(chunk, literal):
+                bad.append((lineno, literal))
+    assert not bad, "这些对话框文案没走 i18n：%r" % bad[:5]
+
+
+def _is_translated_call(chunk, literal):
+    """这条字面量是不是 t("…")/tr("…") 的参数（那就是走 i18n 的）。"""
+    for prefix in ('t("', 'tr("'):
+        if prefix + literal + '"' in chunk:
+            return True
+    return False
