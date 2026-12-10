@@ -402,6 +402,7 @@ def scale_value(label, default="auto"):
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
 SHOT_REPORT_WINDOW_LIMIT = 512
+TRANSCRIBE_NO_SPEECH = "no_speech"   # 一整段音频没识别出任何一行
 
 # 判读四档：utils.grade_translation() 保持纯函数（测试断言中文），界面再翻
 GRADE_KEYS = {"致命": "grade_fatal", "需修": "grade_fix",
@@ -7223,8 +7224,15 @@ class Studio:
                 self.q.put(("progress", sink, 0))
                 return None
             if not lines:
+                # 不写一份「(没识别出语音)」的 txt：批量转写按「有没有 txt」判断跳过，
+                # 写了就再也不会重跑（录到静音、设备选错时很常见）；文件正文以前还
+                # 写死中文，和界面语言对不上。
                 self.q.put((sink, tr("(没识别出语音)")))
-            body = "\n".join(lines) or "(没识别出语音)"
+                self.q.put(("progress", sink, 100))
+                if not quiet:
+                    self.q.put(("toast", (tr("(没识别出语音)"), "warn")))
+                return TRANSCRIBE_NO_SPEECH
+            body = "\n".join(lines)
             out_dir = self.st.get("txt_out_dir", "")
             default_name = os.path.splitext(os.path.basename(path))[0] + ".txt"
             out_txt, save_error = _save_generated_text(path, out_dir, body)
@@ -7429,6 +7437,7 @@ class Studio:
 
     def _batch_transcribe_worker(self, files, reuse_sidecars=True):
         total, done, failed, cancelled = len(files), 0, [], False
+        no_speech = []
         outputs = {}
 
         def has_nonempty_sidecar(path):
@@ -7473,7 +7482,10 @@ class Studio:
                 if res is None:          # 用户点了停止
                     cancelled = True
                     break
-                if res:
+                if res is TRANSCRIBE_NO_SPEECH:
+                    no_speech.append(name)
+                    self.q.put(("log_t", t("msg_no_speech_skip") % name))
+                elif res:
                     done += 1
                     outputs[media] = res
                 else:
@@ -7485,6 +7497,8 @@ class Studio:
             elif failed:
                 head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
                 self.q.put(("toast", (t("msg_batch_partial") % (done, len(failed), head), "err")))
+            elif no_speech:
+                self.q.put(("toast", (t("msg_batch_no_speech") % (done, len(no_speech)), "warn")))
             else:
                 self.q.put(("toast", (t("msg_batch_trans_done") % total, "ok")))
             if not cancelled and total > 1:
@@ -7493,7 +7507,7 @@ class Studio:
             self._batch_pending = [
                 media for media in files if media not in outputs
                 and (media not in sidecar_candidates or not sidecar_has_text(sidecar_candidates[media]))
-            ] if cancelled or failed else []
+            ] if cancelled or failed or no_speech else []
             self.q.put(("batch_pending", len(self._batch_pending)))
             self.q.put(("status", t("msg_ready")))
         finally:

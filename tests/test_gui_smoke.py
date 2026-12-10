@@ -3351,12 +3351,15 @@ def test_transcribe_window_setting_is_used(studio_app, monkeypatch, tmp_path):
 
     def fake_plan(audio, **kw):
         seen.update(kw)
-        return []
+        return [(0, len(audio))]
 
     monkeypatch.setattr(L, "plan_windows", fake_plan)
     monkeypatch.setattr(L, "decode_16k", lambda path, cancel=None: __import__("numpy").zeros(16000 * 10, "float32"))
+    from types import SimpleNamespace
+
     monkeypatch.setattr(app, "_get_model", lambda model=None: type("M", (), {
-        "transcribe": staticmethod(lambda chunk, **kw: ([], None))})())
+        "transcribe": staticmethod(lambda chunk, **kw: (
+            [SimpleNamespace(start=0.0, end=0.5, text="hello")], None))})())
     monkeypatch.setattr(L.history, "update_text", lambda *a, **k: None)
 
     media = tmp_path / "synthetic.wav"
@@ -12206,4 +12209,79 @@ def test_empty_state_actions_all_say_something(studio_app, monkeypatch):
         if not events and name not in SILENT_ALLOWED:
             silent.append(name)
     assert not silent, "这些动作在空状态下点了没反应：%r" % silent
+    root.update()
+
+
+def _no_speech_app(studio_app, monkeypatch, tmp_path):
+    import numpy as np
+
+    import lqa_studio as L
+
+    app, root = studio_app
+    monkeypatch.setattr(L, "decode_16k",
+                        lambda path, cancel=None: np.zeros(16000 * 3, "float32"))
+    fake = type("M", (), {"transcribe": staticmethod(lambda chunk, **kw: ([], None))})()
+    monkeypatch.setattr(app, "_get_model", lambda name=None: fake)
+    monkeypatch.setattr(L.history, "update_text", lambda *a, **k: None)
+    media = tmp_path / "silent.wav"
+    media.write_bytes(b"RIFF")
+    shown = []
+    monkeypatch.setattr(app.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    return app, root, media, shown
+
+
+def test_transcribe_without_speech_writes_no_sidecar(studio_app, monkeypatch, tmp_path):
+    """没识别出语音就不写 txt：写一份「(没识别出语音)」会让批量转写永远跳过他。"""
+    import lqa_studio as L
+
+    app, root, media, shown = _no_speech_app(studio_app, monkeypatch, tmp_path)
+
+    result = app._transcribe(str(media), "log_t")
+
+    messages = []
+    while not app.q.empty():
+        messages.append(app.q.get())
+    assert result == L.TRANSCRIBE_NO_SPEECH, [m for m in messages if m[0] in ("log_t", "toast")][-3:]
+    assert not media.with_suffix(".txt").exists(), "空结果不该落成 txt"
+    toasts = [item[1] for item in messages if item[0] == "toast"]
+    assert toasts and toasts[-1][1] == "warn", toasts
+    assert toasts[-1][0] == L.t("(没识别出语音)"), toasts[-1]
+    root.update()
+
+
+def test_batch_counts_no_speech_separately_and_keeps_it_pending(
+        studio_app, monkeypatch, tmp_path):
+    """批量里「没识别出语音」单独报，并留在待办里（修好音频能续跑）。"""
+    import numpy as np
+
+    import lqa_studio as L
+
+    app, root = studio_app
+    good = tmp_path / "good.wav"
+    silent = tmp_path / "silent.wav"
+    good.write_bytes(b"RIFF")
+    silent.write_bytes(b"RIFF")
+    calls = []
+
+    def fake_transcribe(path, sink, **kw):
+        calls.append(path)
+        if path.endswith("silent.wav"):
+            return L.TRANSCRIBE_NO_SPEECH
+        return str(tmp_path / "good.txt")
+
+    monkeypatch.setattr(app, "_transcribe", fake_transcribe)
+    monkeypatch.setattr(app, "_reset_transcript_output", lambda: True)
+    monkeypatch.setattr(app, "_batch_summary", lambda *a, **k: None)
+    app._trans_busy = True
+
+    app._batch_transcribe_worker([str(good), str(silent)])
+
+    toasts = []
+    while not app.q.empty():
+        item = app.q.get()
+        if item[0] == "toast":
+            toasts.append(item[1])
+    assert toasts and toasts[-1][1] == "warn", toasts
+    assert L.t("msg_batch_no_speech") % (1, 1) == toasts[-1][0], toasts[-1]
+    assert [p for p in app._batch_pending] == [str(silent)], app._batch_pending
     root.update()
