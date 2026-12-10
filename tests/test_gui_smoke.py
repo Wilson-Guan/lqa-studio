@@ -12963,3 +12963,39 @@ def test_watch_folder_accepts_videos(studio_app, monkeypatch, tmp_path):
     assert kinds == ["audio", "audio", "audio", "ocr"], kinds
     assert not any(path.endswith("notes.txt") for _kind, path in started)
     root.update()
+
+
+def test_shot_save_recreates_a_deleted_output_folder(studio_app, monkeypatch, tmp_path):
+    """运行中把输出目录删掉：下一次截图应该把目录建回来，而不是一直报错。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shots = tmp_path / "captures" / "screenshots"
+    shots.mkdir(parents=True)
+    studio.out_shot = str(shots)
+    monkeypatch.setattr(L, "foreground_window_title", lambda: "")
+    monkeypatch.setattr(studio, "_installed", None, raising=False)
+
+    shots.rmdir()
+    assert not shots.exists()
+    path = studio._save_shot(Image.new("RGB", (20, 10), (5, 5, 5)))
+
+    assert path and shots.is_dir() and os.path.exists(path), path
+    root.update()
+
+
+def test_ensure_out_folder_reports_unusable_folder(studio_app, monkeypatch, tmp_path):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    blocker = tmp_path / "not_a_dir.txt"
+    blocker.write_text("x", encoding="utf-8")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    assert studio._ensure_out_folder(str(blocker)) is False
+    assert shown and shown[-1][1] == "err"
+    assert str(blocker)[:10] in shown[-1][0] or "not_a_dir" in shown[-1][0]
+    root.update()

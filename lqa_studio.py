@@ -5875,7 +5875,22 @@ class Studio:
             self.toast.show(self._export_err(e), "err")
 
     # ---------- 截图 ----------
+    def _ensure_out_folder(self, folder):
+        """截图/录音/录屏前确认目录还在：运行中把 captures 删掉、挪走、盘符重连都很常见。
+
+        没有这一步时，目录一没，所有捕获都只报一句「截图失败/录制失败」，
+        用户得重启程序才会好。
+        """
+        try:
+            os.makedirs(folder, exist_ok=True)
+            return True
+        except Exception as exc:
+            self.toast.show(t("msg_out_dir_missing") % (shorten(folder, 40), exc), "err")
+            return False
+
     def _save_shot(self, img, tag="", *, window_title=None):
+        if not self._ensure_out_folder(self.out_shot):
+            return ""
         if self.st.get("shot_watermark", True):
             import annotate
             img = annotate.watermark(img, self.st.get("shot_module", ""))
@@ -7803,6 +7818,8 @@ class Studio:
             return
         if self.cap and self.cap.capturing:
             return
+        if not self._ensure_out_folder(self.out_audio):
+            return
         # 录音是边录边写盘的：先看一眼剩余空间。1 小时 48kHz 立体声约 690MB，
         # 写满了才发现就晚了（录到一半停、还占着盘）
         free = disk_free(self.out_audio)
@@ -8177,6 +8194,8 @@ class Studio:
 
     def start_video(self):
         if self._capture_conflict("video"):
+            return
+        if not self._ensure_out_folder(self.out_screen):
             return
         fps = int(self.cb_fps.get())
         try:
