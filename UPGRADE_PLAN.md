@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 命令行 `--kind screen` 归一成 video，v1.8.460）
+
+- README 写的是 `--kind shot|audio|screen|video`，但录屏记录在索引里的 kind 是 **`video`**：`--kind screen` 原样传给 `prune(where kind='screen')`，一条也匹配不到，命令照样成功退出——用户以为录屏记录清过了。
+- 新增 `PRUNE_KIND_ALIASES` + `prune_kind_value()`：`screen` → `video`，其它非法值仍按参数错误退出 2；命令行改用归一后的值，与 UI 类型下拉（「录屏」→ video）一致。
+- 对照：库里一条 90 天前的录屏记录——`kind='screen'` 预览 0 条、`kind='video'` 1 条；修后命令行把 `screen` 归一成 `video`。
+- 新增 1 个用例（映射表），既有 `--prune-history` CLI 用例继续通过；独立 Windows 桌面全量 **1,152 项全绿**（13m52s）。证据 `tmp/verification/prune-kind-screen-c44cd36/README.md`。
+
 ## 最新一次升级（2026-12-10 · 换输出目录后按新目录重载画廊，v1.8.459）
 
 - 换「输出目录」时 `pick_root()` 只切目录、刷标签：截图页画廊还翻着旧目录（新截图进新目录，两批混着看）、当前选中的截图仍在旧目录（接着圈注/插图会作用在上一目录的图上）、提示只有「输出目录已切换：<新路径>」，用户第一反应是文件丢了。
