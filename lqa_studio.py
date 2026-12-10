@@ -981,7 +981,9 @@ class Studio:
         self.cb_shot_fmt.set(self.st.get("shot_format", "png").upper())
         self.cb_shot_fmt.pack(side="left")
         self.cb_shot_fmt.bind("<<ComboboxSelected>>",
-                              lambda e: self.st.__setitem__("shot_format", self.cb_shot_fmt.get().lower()))
+                              lambda e: (self.st.__setitem__("shot_format",
+                                                             self.cb_shot_fmt.get().lower()),
+                                         self._save_soon()))
         module = section(settings, 2)
         label(module, "label_module").pack(side="left", padx=(0, gap))
         self.en_module = tk.Entry(module, width=21, bg=T.surface2, fg=T.text, insertbackground=T.text,
@@ -990,7 +992,9 @@ class Studio:
         self.en_module.pack(side="left", fill="x", expand=True, ipady=3)
         self.en_module.insert(0, self.st.get("shot_module", ""))
         self.en_module.bind("<KeyRelease>",
-                            lambda e: self.st.__setitem__("shot_module", self.en_module.get().strip()))
+                            lambda e: (self.st.__setitem__("shot_module",
+                                                           self.en_module.get().strip()),
+                                       self._save_soon()))
         tk.Frame(settings, height=px(1), bg=T.border).grid(
             row=3, column=0, sticky="ew", pady=(gap, gap))
 
@@ -1002,7 +1006,8 @@ class Studio:
             return switch
 
         self.sw_watermark = option(4, "label_watermark", self.st.get("shot_watermark", True),
-                                   lambda v: self.st.__setitem__("shot_watermark", v))
+                                   lambda v: (self.st.__setitem__("shot_watermark", v),
+                                              self._save_soon()))
         self.sw_after = option(5, "label_auto_copy", bool(self.st.get("shot_copy_after", True)),
                                lambda v: (self.st.__setitem__("shot_copy_after", v), self._save_now()))
         if not self.is_lite:
@@ -1161,7 +1166,9 @@ class Studio:
             self.cb_ocr_lang.set(self.st.get("ocr_lang", OCR_DEFAULT_LANG))
             self.cb_ocr_lang.pack(side="right")
             self.cb_ocr_lang.bind("<<ComboboxSelected>>",
-                                  lambda e: self.st.__setitem__("ocr_lang", self.cb_ocr_lang.get()))
+                                  lambda e: (self.st.__setitem__("ocr_lang",
+                                                                 self.cb_ocr_lang.get()),
+                                             self._save_soon()))
             results_header = tk.Frame(panel, bg=T.surface)
             results_header.pack(fill="x", pady=(0, gap))
             label(results_header, "card_result", bold=True, fg=T.text).pack(side="left")
@@ -1616,7 +1623,8 @@ class Studio:
         tk.Label(row, text=t("label_capture_audio"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left", padx=(8, 0))
         self.sw_hl = Switch(row, self.st.get("click_highlight", False),
-                            command=lambda v: self.st.__setitem__("click_highlight", v), bg=T.surface)
+                            command=lambda v: (self.st.__setitem__("click_highlight", v),
+                                               self._save_soon()), bg=T.surface)
         self.sw_hl.pack(side="left", padx=(16, 6))
         tk.Label(row, text=t("label_click_hl"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
@@ -1630,7 +1638,9 @@ class Studio:
         self.cb_hl_dur.set(self.st.get("click_hl_duration", "0.5"))
         self.cb_hl_dur.pack(side="left", padx=6)
         self.cb_hl_dur.bind("<<ComboboxSelected>>",
-                            lambda e: self.st.__setitem__("click_hl_duration", self.cb_hl_dur.get()))
+                            lambda e: (self.st.__setitem__("click_hl_duration",
+                                                           self.cb_hl_dur.get()),
+                                       self._save_soon()))
         tk.Label(rowB, text=t("label_sec"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left")
         tk.Label(rowB, text=t("label_hl_color"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left", padx=(16, 0))
@@ -1638,15 +1648,18 @@ class Studio:
         self.cb_hl_color.set(color_label(self.st.get("click_hl_color", "red")))
         self.cb_hl_color.pack(side="left", padx=6)
         self.cb_hl_color.bind("<<ComboboxSelected>>",
-                              lambda e: self.st.__setitem__(
-                                  "click_hl_color", color_value(self.cb_hl_color.get())))
+                              lambda e: (self.st.__setitem__(
+                                  "click_hl_color", color_value(self.cb_hl_color.get())),
+                                  self._save_soon()))
         self.sw_open_dir = Switch(rowB, self.st.get("video_open_dir", False),
-                                  command=lambda v: self.st.__setitem__("video_open_dir", v), bg=T.surface)
+                                  command=lambda v: (self.st.__setitem__("video_open_dir", v),
+                                                     self._save_soon()), bg=T.surface)
         self.sw_open_dir.pack(side="left", padx=(20, 6))
         tk.Label(rowB, text=t("label_open_dir"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.sw_copy_path = Switch(rowB, self.st.get("video_copy_path", False),
-                                   command=lambda v: self.st.__setitem__("video_copy_path", v), bg=T.surface)
+                                   command=lambda v: (self.st.__setitem__("video_copy_path", v),
+                                                      self._save_soon()), bg=T.surface)
         self.sw_copy_path.pack(side="left", padx=(14, 6))
         tk.Label(rowB, text=t("label_copy_path"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
@@ -8360,6 +8373,28 @@ class Studio:
         except Exception:
             pass
 
+    def _save_soon(self, delay=400):
+        """把「改一下就希望留着」的控件改动合并成一次落盘（连点/连续输入不噎磁盘）。
+
+        以前这些下拉/输入只写进内存，关窗时才落盘：被任务管理器关掉、断电、
+        或者程序崩一次，刚选好的截图格式、OCR 语言、高亮时长就都回去了。
+        """
+        job = getattr(self, "_save_soon_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        try:
+            self._save_soon_job = self.root.after(delay, self._flush_save_soon)
+        except Exception:
+            self._save_soon_job = None
+            self._save_now()
+
+    def _flush_save_soon(self):
+        self._save_soon_job = None
+        self._save_now()
+
     def _save_now(self):
         """即时保存（开关/目录选择）：失败要明确提示，不能假装存上了。"""
         ok = save_settings(self.st)
@@ -8592,6 +8627,14 @@ class Studio:
         self._cancel_txt_timing()
         self._cancel_txt_autosave()
         self._cancel_shot_delay()
+        if getattr(self, "_save_soon_job", None) is not None:
+            # 还有没落盘的控件改动：重建前先冲掉，别等下一个 after 去碰已销毁的控件
+            try:
+                self.root.after_cancel(self._save_soon_job)
+            except Exception:
+                pass
+            self._save_soon_job = None
+            self._save_now()
         try:                      # 旧 toast 的定时器要撤，不然 destroy 后回调报错
             if getattr(self.toast, "_job", None):
                 self.toast.after_cancel(self.toast._job)

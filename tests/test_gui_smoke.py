@@ -12508,3 +12508,37 @@ def test_rebuild_keeps_current_screenshot_and_history_filters(studio_app, monkey
     assert studio.cb_hist_kind.get() == L.t("nav_audio")
     assert searches, "恢复筛选后应该重跑一次历史检索"
     root.update()
+
+
+def test_quick_controls_persist_without_closing_the_app(studio_app, monkeypatch):
+    """截图格式/OCR 语言/高亮时长这些「改一下就希望留着」的控件要自己落盘。
+
+    以前只写进内存、关窗才落盘：被任务管理器关掉或崩一次就都回去了。
+    """
+    import lqa_studio as L
+
+    studio, root = studio_app
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda st: saved.append(dict(st)) or True)
+    monkeypatch.setattr(studio.root, "after", lambda ms, fn=None, *a: ("job", fn))
+    monkeypatch.setattr(studio.root, "after_cancel", lambda job: None)
+
+    studio.cb_shot_fmt.set("JPG")
+    studio.cb_shot_fmt.event_generate("<<ComboboxSelected>>")
+    studio.cb_ocr_lang.set("jpn")
+    studio.cb_ocr_lang.event_generate("<<ComboboxSelected>>")
+    studio.sw_hl._toggle()             # 真点一下：命令回调才会跑
+    root.update()
+
+    assert studio.st["shot_format"] == "jpg"
+    assert studio.st["ocr_lang"] == "jpn"
+    assert studio.st["click_highlight"] is True
+    assert studio._save_soon_job is not None, "改动应该排队等一次合并保存"
+
+    studio._flush_save_soon()          # 400ms 后真正落盘
+    assert saved, "没有真的写设置文件"
+    assert saved[-1]["shot_format"] == "jpg"
+    assert saved[-1]["ocr_lang"] == "jpn"
+    assert saved[-1]["click_highlight"] is True
+    assert studio._save_soon_job is None
+    root.update()
