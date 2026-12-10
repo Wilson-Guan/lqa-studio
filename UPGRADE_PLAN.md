@@ -136,7 +136,7 @@
 - 设置了「转写输出目录」时，稿子会写进那个目录，但录音页三处只认媒体同目录：列表的「✓已转写」标记、 「历史转写」下拉（只扫 `out_audio`）、「打开 txt」（`_current_txt()` 按媒体同目录拼路径）——写出来了却显示没有。
 - 新增 `_txt_candidates(media)`（先自定义目录、再媒体同目录，去重），三处改用它：标记=任一存在、下拉扫两个目录并按路径去重、`_current_txt()` 按候选顺序找。没设自定义目录时行为不变。
 - 对照：wav 在 `audio/`、稿子在 `txt_out/` 时，基线列表无 ✓、下拉空、「打开 txt」为 None；修后分别为「✓已转写」、`('line_a.txt',)`、`…\txt_out\line_a.txt`。
-- 新增 1 个用例；独立 Windows 桌面全量 **1,161 项全绿**（12m33s）。证据 `tmp/verification/custom-txt-dir-3595ab4/README.md`。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,161 项全绿**（12m33s）。证据 `tmp/verification/custom-txt-dir-3595ab4/README.md`。 发布时 `Release` 步骤曾因 GitHub API 返回 HTML 错误（当时 503）失败，删 tag 重推同一提交后成功；详情见同目录 README 的「发布小插曲」。
 
 ## 最新一次升级（2026-12-10 · 历史页快捷日期，v1.8.463）
 
