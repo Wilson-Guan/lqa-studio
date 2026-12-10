@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 捕获前确认输出目录还在，v1.8.470）
+
+- 输出目录只在启动时建一次：运行中把 `captures/` 删掉、挪走或网络盘重连后，截图 `_save_shot` 在目标目录开临时文件直接 `FileNotFoundError`，录音/录屏同样一开就失败，界面只报一句「失败」，只能重启。
+- 新增 `_ensure_out_folder()`（`makedirs(exist_ok=True)`，失败 toast 说清路径与原因）；截图、录音、录屏开始前都走一遍——目录被删会建回来，真不可用（路径变成文件、盘没挂）就给出具体原因并中止本次动作。四语新增 `msg_out_dir_missing`。
+- 对照：删掉 captures 再截图——基线抛 `FileNotFoundError`、目录仍不存在、无提示；修后返回路径、目录重建、toast「已保存 shot_….png」。
+- 新增 2 个用例；独立 Windows 桌面全量 **1,170 项全绿**（12m40s）。证据 `tmp/verification/ensure-out-folder-f3ada5c/README.md`。
+
 ## 最新一次升级（2026-12-10 · 监听目录支持视频自动转写，v1.8.469）
 
 - `_on_watch_file()` 只认图片与音频：把 mp4/mov 丢进监听目录什么都不会发生、也没有日志——而转写链路本来就是 ffmpeg 解码，视频完全能转。
