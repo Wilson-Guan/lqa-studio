@@ -11761,3 +11761,22 @@ def test_clear_all_history_reports_backup_failure(studio_app, monkeypatch, tmp_p
 
     assert index.count() == 1, "备份失败还清了库"
     assert shown and shown[-1][1] == "err", shown
+
+
+def test_prune_old_ignores_missing_only_switch(studio_app, monkeypatch, tmp_path):
+    """按天数清理只数过期记录：历史页开着「只看失效」也不该顺手清掉今天的失效记录。"""
+    import os
+
+    import index
+
+    studio, root = studio_app
+    _age_index_rows(tmp_path, [("fresh_missing.png", 0, "shot"),
+                               ("old_present.png", 90, "shot")])
+    os.remove(tmp_path / "fresh_missing.png")
+    studio.sw_hist_missing.set(True)
+
+    assert studio._prune_preview(30, None) == 1, "失效记录被算进「按天数清理」了"
+    assert studio._prune_apply(30, None) == 1
+    assert index.count() == 1
+    assert index.count_missing() == 1, "失效记录该留给「清理失效」"
+    root.update()

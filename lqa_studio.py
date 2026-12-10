@@ -3387,10 +3387,14 @@ class Studio:
         return days
 
     def _prune_preview(self, days, kind):
-        """预览会清理多少条旧索引；出错返回 -1（已提示）。"""
+        """预览会清理多少条旧索引；出错返回 -1（已提示）。
+
+        这里**不吃**历史页那个「只看失效」开关：按天数清理只数过期记录，
+        失效记录归「清理失效」按钮管。以前顺手把开关传进去，开着开关时
+        「保留最近 30 天」会连今天刚失效的记录一起删。
+        """
         try:
-            return history.prune(days, dry_run=True, kind=kind,
-                                 missing=self._hist_missing_on())
+            return history.prune(days, dry_run=True, kind=kind)
         except Exception as exc:
             self.toast.show(t("msg_prune_preview_failed") % exc, "err")
             return -1
@@ -3398,7 +3402,7 @@ class Studio:
     def _prune_apply(self, days, kind):
         """真清理：只删索引、不动文件；清理前 prune() 会整库备份。返回条数或 -1。"""
         try:
-            removed = history.prune(days, kind=kind, missing=self._hist_missing_on())
+            removed = history.prune(days, kind=kind)
         except Exception as exc:
             self.toast.show(t("msg_prune_apply_failed") % exc, "err")
             return -1
@@ -3406,12 +3410,6 @@ class Studio:
         self._do_history_search()
         self._sync_hist_restore()
         return removed
-
-    def _hist_missing_on(self):
-        try:
-            return bool(self.sw_hist_missing.get())
-        except Exception:
-            return False
 
     def _prune_old_history(self):
         """按「保留最近 N 天」清理旧索引。命令行 --prune-history 一直有，界面一直没有。"""
