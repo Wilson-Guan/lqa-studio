@@ -1553,9 +1553,20 @@ class Studio:
             menu.grab_release()
 
     def _del_audio(self, path):
-        """删除录音：先确认，再把同名派生物（转写 txt、切段 wav）一起清掉。"""
+        """删除录音：先确认，再把同名派生物（转写 txt、切段 wav）一起清掉。
+
+        转写稿可能落在「转写输出目录」里（自定义目录），按 `_txt_candidates` 找全，
+        否则默认布局会删、自定义布局却留着——同一个按钮两种结果。
+        """
         stem = os.path.splitext(path)[0]
-        targets = [p for p in (path, stem + ".txt", stem + "_seg.wav") if os.path.exists(p)]
+        candidates = [path] + self._txt_candidates(path) + [stem + "_seg.wav"]
+        targets, seen = [], set()
+        for p in candidates:
+            key = os.path.normcase(os.path.abspath(p))
+            if key in seen or not os.path.exists(p):
+                continue
+            seen.add(key)
+            targets.append(p)
         if not targets:
             self.toast.show(t("msg_delete_fail") % t("msg_file_missing_short"), "err")
             self._load_audio_list()

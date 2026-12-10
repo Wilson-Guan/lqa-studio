@@ -12910,3 +12910,34 @@ def test_batch_skip_honours_custom_txt_dir(studio_app, monkeypatch, tmp_path):
             logs.append(item[1])
     assert any("跳过" in line for line in logs), logs
     root.update()
+
+
+def test_deleting_a_recording_also_removes_custom_txt(studio_app, monkeypatch, tmp_path):
+    """删录音时，「转写输出目录」里的同稿也要一起删（默认布局是这样，换目录后不该变）。"""
+    import index
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media_dir = tmp_path / "audio"
+    txt_dir = tmp_path / "txt_out"
+    media_dir.mkdir()
+    txt_dir.mkdir()
+    wav = media_dir / "line_a.wav"
+    wav.write_bytes(b"RIFF")
+    txt = txt_dir / "line_a.txt"
+    txt.write_text("[  0.00-  1.00] hello", encoding="utf-8")
+    studio.out_audio = str(media_dir)
+    studio.st["txt_out_dir"] = str(txt_dir)
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    deleted_index = []
+    monkeypatch.setattr(index, "delete_by_path", lambda p, **k: deleted_index.append(p))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._del_audio(str(wav))
+
+    assert not wav.exists()
+    assert not txt.exists(), "自定义目录里的转写稿没被删"
+    assert any(str(txt) == p for p in deleted_index), deleted_index
+    assert shown and shown[-1][1] == "ok"
+    root.update()
