@@ -7634,7 +7634,14 @@ class Studio:
         try:
             sidecar_candidates = {}
             if reuse_sidecars:
-                sidecars = {media: os.path.splitext(media)[0] + ".txt" for media in files}
+                # 已转写判断要按「转写输出目录 → 媒体同目录」找：只拼媒体同目录时，
+                # 设了自定义输出目录的机器会以为一条都没转写过，整批重跑并生成 -2 副本
+                sidecars = {}
+                for media in files:
+                    cands = self._txt_candidates(media)
+                    if not cands:
+                        continue
+                    sidecars[media] = next((c for c in cands if os.path.exists(c)), cands[0])
                 keys = {media: os.path.normcase(os.path.abspath(path)) for media, path in sidecars.items()}
                 counts = Counter(keys.values())
                 sidecar_candidates = {media: path for media, path in sidecars.items()

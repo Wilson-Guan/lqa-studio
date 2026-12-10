@@ -12874,3 +12874,34 @@ def test_annotation_session_follows_the_selected_shot(studio_app, monkeypatch, t
     assert rows(a_out) == a_rows, "A 的图被后画的框改动了"
     assert rows(b_out) > 0, "B 上的框没画出来"
     root.update()
+
+
+def test_batch_skip_honours_custom_txt_dir(studio_app, monkeypatch, tmp_path):
+    """设了「转写输出目录」后，批量转写要按那个目录判断「已转写过」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media_dir = tmp_path / "audio"
+    txt_dir = tmp_path / "txt_out"
+    media_dir.mkdir()
+    txt_dir.mkdir()
+    clip = media_dir / "line_a.wav"
+    clip.write_bytes(b"RIFF")
+    (txt_dir / "line_a.txt").write_text("[  0.00-  1.00] hello", encoding="utf-8")
+    studio.st["txt_out_dir"] = str(txt_dir)
+    ran = []
+    monkeypatch.setattr(studio, "_transcribe", lambda path, sink, **kw: ran.append(path))
+    monkeypatch.setattr(studio, "_reset_transcript_output", lambda: True)
+    monkeypatch.setattr(studio, "_batch_summary", lambda *a, **k: None)
+    studio._trans_busy = True
+
+    studio._batch_transcribe_worker([str(clip)])
+
+    assert ran == [], "已经有转写稿的文件不该重跑"
+    logs = []
+    while not studio.q.empty():
+        item = studio.q.get()
+        if item[0] == "log_t":
+            logs.append(item[1])
+    assert any("跳过" in line for line in logs), logs
+    root.update()
