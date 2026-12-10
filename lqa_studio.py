@@ -296,13 +296,16 @@ def lang_col_labels():
     return [t(k) for _v, k in LANG_COLS]
 
 
-def langpack_filter(words, col="all", idx_prefix=""):
+def langpack_filter(words, col="all", idx_prefix="", only_empty=False):
     """把关键词与列选择变成 (where 片段列表, 参数列表)。
 
     界面与 `--lang-search` 共用一份，避免两处 SQL 写法各错一半。
     `%` 和 `_` 按字面匹配：查「100%」「player_name」时不该当通配符。
     """
     where, args = [], []
+    if only_empty:
+        # 「这条还没翻」：en 为空（含只有空格）。判断覆盖率时最常用的一档
+        where.append("(en is null or trim(en) = '')")
     if idx_prefix:
         # 按语段前缀筛（19551501 → 某角色的全部台词）；和关键词是 AND 关系
         where.append("(idx like ? escape '!')")
@@ -356,9 +359,9 @@ def langpack_probe(db):
         return 0, str(e) or e.__class__.__name__
 
 
-def langpack_count(db, words, col="all", idx_prefix=""):
+def langpack_count(db, words, col="all", idx_prefix="", only_empty=False):
     """当前条件下的命中总数（只数不取，脚本判断覆盖率时用）。"""
-    where, args = langpack_filter(words, col, idx_prefix)
+    where, args = langpack_filter(words, col, idx_prefix, only_empty)
     con = open_langpack_readonly(db)
     try:
         return int(con.execute("select count(*) from lp where " + " and ".join(where),
@@ -367,9 +370,10 @@ def langpack_count(db, words, col="all", idx_prefix=""):
         con.close()
 
 
-def langpack_page(db, words, col="all", offset=0, limit=200, idx_prefix=""):
+def langpack_page(db, words, col="all", offset=0, limit=200, idx_prefix="",
+                  only_empty=False):
     """按关键词取一页语言包条目（idx, key, zh, en）。"""
-    where, args = langpack_filter(words, col, idx_prefix)
+    where, args = langpack_filter(words, col, idx_prefix, only_empty)
     con = open_langpack_readonly(db)
     try:
         sql = ("select idx, key, zh, en from lp where " + " and ".join(where)
@@ -2027,6 +2031,14 @@ class Studio:
         self.lb_langdb_lang.pack(side="left", fill="x", expand=True, padx=8)
         Button(dbrow, t("btn_pick_langdb"), "ghost", self.pick_langdb,
                width=76, height=24).pack(side="right")
+        # 只看缺译：只留 en 为空的条目（查「这批包还有哪些没翻」最常用的一档）。
+        # 挂在这条「语言包」信息带上而不是搜索行/结果表头：那两行在最小窗口里
+        # 只剩 360px 上下，第三个控件会把搜索框或右侧按钮挤没；这一行的路径是弹性的。
+        self.sw_lang_empty = Switch(dbrow, bool(getattr(self, "_lang_only_empty", False)),
+                                    bg=T.surface, command=self._on_lang_empty_toggle)
+        self.sw_lang_empty.pack(side="right", padx=(6, 8))
+        tk.Label(dbrow, text=t("label_lang_missing_only"), bg=T.surface, fg=T.dim,
+                 font=(T.f_ui, T.fs_caption)).pack(side="right")
         self._refresh_langdb_labels()
 
         self._build_lang_results(p)
@@ -2194,6 +2206,12 @@ class Studio:
                                             getattr(self, "_lang_col_sel", "all"))
         self._do_lang_search()
 
+    def _on_lang_empty_toggle(self, value):
+        """切换「只看缺译」：记下来（切页面/重建界面后还在），有词就立刻重搜。"""
+        self._lang_only_empty = bool(value)
+        if self.var_lang.get().strip():
+            self._do_lang_search()
+
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
         if not q:
@@ -2217,9 +2235,15 @@ class Studio:
             words = [q]
         col = lang_col_value(self.cb_lang_col.get(), getattr(self, "_lang_col_sel", "all"))
         self._lang_col_sel = col
-        key = (db, tuple(words), col)
+        only_empty = bool(getattr(self, "_lang_only_empty", False))
         try:
-            rows = langpack_page(db, words, col)
+            only_empty = bool(self.sw_lang_empty.get())
+        except Exception:
+            pass
+        self._lang_only_empty = only_empty
+        key = (db, tuple(words), col, only_empty)
+        try:
+            rows = langpack_page(db, words, col, only_empty=only_empty)
         except Exception as e:
             # 同一个库、同一个查询重试失败：旧结果留着（用户刚看到的还是那份数据，
             # 「加载更多 / 导出搜索结果」也还指向它）。换了库或换了词再失败就不一样了：
@@ -2232,6 +2256,7 @@ class Studio:
         self._lang_ok_key = key
         self._lang_total = None          # 换了查询：上一次的总数不能挂在新结果上
         self._lang_db, self._lang_words, self._lang_col = db, words, col
+        self._lang_only = only_empty
         self._lang_rows = rows
         self._lang_off = len(rows)
         self.txt_lang.configure(state="normal")
@@ -2251,11 +2276,11 @@ class Studio:
 
     def _start_lang_total(self, key):
         """后台数一下总命中数：57k 行的常见词约 200ms，压在界面上会卡一下。"""
-        db, words, col = key
+        db, words, col = key[0], key[1], key[2]
 
         def work():
             try:
-                total = langpack_count(db, words, col)
+                total = langpack_count(db, words, col, only_empty=key[3])
             except Exception:
                 return
             self.q.put(("lang_total", (key, total)))
@@ -2276,7 +2301,8 @@ class Studio:
 
     def _lang_page(self, offset, limit=200):
         """按当前关键词取一页（offset 翻页）。"""
-        return langpack_page(self._lang_db, self._lang_words, self._lang_col, offset, limit)
+        return langpack_page(self._lang_db, self._lang_words, self._lang_col, offset, limit,
+                             only_empty=bool(getattr(self, "_lang_only", False)))
 
     def _create_list_empty_state(self, parent, icon, title, hint):
         overlay = tk.Frame(parent, bg=T.surface2)

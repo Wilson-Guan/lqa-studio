@@ -13129,7 +13129,7 @@ def test_lang_total_shows_only_for_the_current_query(studio_app, monkeypatch):
 
     studio, root = studio_app
     db = "C:/fake/lp.db"
-    key = (db, ("damage",), "all")
+    key = (db, ("damage",), "all", False)
     studio._lang_ok_key = key
     studio._lang_rows = [("k1", "v1")] * 200
 
@@ -13138,11 +13138,11 @@ def test_lang_total_shows_only_for_the_current_query(studio_app, monkeypatch):
 
     # 连点搜索：旧查询的总数晚到，不能改写当前状态行
     before = studio.lb_lang_info.cget("text")
-    studio._apply_lang_total((db, ("heal",), "all"), 7)
+    studio._apply_lang_total((db, ("heal",), "all", False), 7)
     assert studio.lb_lang_info.cget("text") == before
 
     # 后台线程把总数塞进队列
-    monkeypatch.setattr(L, "langpack_count", lambda d, w, c: 24600)
+    monkeypatch.setattr(L, "langpack_count", lambda d, w, c, only_empty=False: 24600)
     import queue as _q
     studio.q = _q.Queue()
     studio._start_lang_total(key)
@@ -13157,7 +13157,7 @@ def test_lang_total_survives_load_more_and_new_search(studio_app, monkeypatch):
 
     studio, root = studio_app
     db = "C:/fake/lp.db"
-    key = (db, ("damage",), "all")
+    key = (db, ("damage",), "all", False)
     studio._lang_ok_key = key
     studio._lang_rows = [("k", "v")] * 200
     studio._lang_info()
@@ -13180,4 +13180,43 @@ def test_lang_total_survives_load_more_and_new_search(studio_app, monkeypatch):
     studio._lang_rows = [("k", "v")] * 3
     studio._lang_info()
     assert "24600" not in studio.lb_lang_info.cget("text")
+    root.update()
+
+
+def test_lang_only_missing_filter(studio_app, tmp_path):
+    """「只看缺译」只留 en 为空的条目（含只有空格的），开关一变就重搜。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("k1", "K1", "受损 1", "Damaged 1"),
+        ("k2", "K2", "受损 2", ""),
+        ("k3", "K3", "受损 3", "   "),
+        ("k4", "K4", "受损 4", "Other"),
+    ])
+    con.commit()
+    con.close()
+
+    assert [r[0] for r in L.langpack_page(db, ["受损"], "zh")] == ["k1", "k2", "k3", "k4"]
+    missing = L.langpack_page(db, ["受损"], "zh", only_empty=True)
+    assert [r[0] for r in missing] == ["k2", "k3"]
+    assert L.langpack_count(db, ["受损"], "zh", only_empty=True) == 2
+
+    studio.st["langpack_db"] = db
+    studio.var_lang.set("受损")
+    studio.sw_lang_empty.set(True)
+    studio._do_lang_search()
+    assert [r[0] for r in studio._lang_rows] == ["k2", "k3"]
+    assert studio._lang_only is True
+    assert studio._lang_ok_key == (db, ("受损",), "all", True)   # 列没选就查全列
+
+    studio.sw_lang_empty.set(False)
+    studio._on_lang_empty_toggle(False)          # 关掉即重搜
+    assert [r[0] for r in studio._lang_rows] == ["k1", "k2", "k3", "k4"]
+    assert studio._lang_only is False
     root.update()
