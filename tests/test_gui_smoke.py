@@ -12675,3 +12675,35 @@ def test_format_check_failure_is_announced(studio_app, monkeypatch, tmp_path):
     assert toasts and toasts[-1][1] == "err", studio._items[:4]
     assert L.t("msg_ph_fail").split("%")[0] in toasts[-1][0]
     root.update()
+
+
+def test_shot_report_includes_module_name(studio_app, monkeypatch, tmp_path):
+    """报告里带上模块名：bug 单的「模块」一栏直接抄，不用再回去看图。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (30, 20), (1, 1, 1)).save(shot)
+    studio._gal_cur = str(shot)
+    studio.st["shot_module"] = "界面对话框"
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: (copied.append(text) or True))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._copy_shot_report()
+
+    assert copied, "没有复制内容"
+    body = copied[-1]
+    assert L.t("rep_module") % "界面对话框" in body, body
+    assert body.index(L.t("rep_module") % "界面对话框") < body.index(L.t("rep_ocr")), \
+        "模块名该在 OCR 段落之前"
+
+    # 没填模块就不多一行空标签
+    copied.clear()
+    studio.st["shot_module"] = ""
+    studio._copy_shot_report()
+    assert L.t("rep_module").split("%")[0] not in copied[-1], copied[-1]
+    root.update()

@@ -6423,6 +6423,10 @@ class Studio:
         except Exception:
             pass
         lines = [t("rep_shot") % path, t("rep_time") % when, t("rep_size") % size]
+        # 模块名和水印用的是同一项设置：报告里也带上，bug 单的「模块」一栏直接抄
+        module = (self.st.get("shot_module") or "").strip()
+        if module:
+            lines.append(t("rep_module") % module)
         win = self._shot_window_titles.get(path)
         if win:
             lines.append(t("rep_window") % win)
