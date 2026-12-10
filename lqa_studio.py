@@ -2984,7 +2984,7 @@ class Studio:
             lines, rows = [], []
             for idx, en, sus in results:
                 s = "、".join("%s→%s" % (w, z) for w, z in sus)
-                lines.append((idx, "%s | 可疑: %s" % (en[:70], s)))
+                lines.append((idx, "%s | %s: %s" % (en[:70], t("status_suspect"), s)))
                 for w, z in sus:
                     rows.append((idx, "术语", "%s→%s" % (w, z)))
             # 一次事务写完：逐条写要 10ms/条，上千条就是几十秒白等
@@ -6438,7 +6438,8 @@ class Studio:
             # 结果图存出来了、界面却没反应
             self.q.put(("gallery_reload", None))
             self.q.put(("show_gal", out_path))
-            lines = ["%s  |  可疑: %s" % (txt[:60], "、".join("%s→%s" % (w, z) for w, z in sus))
+            lines = ["%s  |  %s: %s" % (txt[:60], t("status_suspect"),
+                                         "、".join("%s→%s" % (w, z) for w, z in sus))
                      for txt, sus in details[:20]]
             self.q.put(("ocr", "\n".join(lines)))
             self.q.put(("toast", (t("msg_annotate_done") % n, "ok")))

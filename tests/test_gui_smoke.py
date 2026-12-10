@@ -12432,3 +12432,37 @@ def test_quote_verdict_label_follows_ui_language():
         assert L.quote_verdict_label("???") in ("存疑", "doubtful")
     finally:
         set_lang("zh")
+
+
+def test_scan_and_annotate_reports_use_ui_language(studio_app, monkeypatch, tmp_path):
+    """扫描/圈注报告里的「可疑」以前是写死中文，英文界面下也露中文。"""
+    from types import SimpleNamespace
+
+    import annotate
+    import lqa_studio as L
+    import terminology as term_mod
+    from i18n import set_lang
+    from PIL import Image
+
+    studio, root = studio_app
+    shot = tmp_path / "scan.png"
+    Image.new("RGB", (40, 30), (5, 5, 5)).save(shot)
+    monkeypatch.setattr(annotate, "annotate_suspicious",
+                        lambda img, path, terms: (img, 1, [("Play", [("Start", "开始")])]))
+    monkeypatch.setattr(term_mod, "load_terms", lambda: {})
+    monkeypatch.setattr(studio, "_load_gallery", lambda: None)
+    monkeypatch.setattr(studio, "_show_gal", lambda p: None)
+    try:
+        set_lang("en")
+        studio._annotate_worker(str(shot))
+        lines = []
+        while not studio.q.empty():
+            item = studio.q.get()
+            if item[0] == "ocr":
+                lines.append(item[1])
+        body = "\n".join(lines)
+        assert "Suspect" in body, body
+        assert "可疑" not in body, body
+    finally:
+        set_lang("zh")
+    root.update()
