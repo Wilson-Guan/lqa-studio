@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-10 · 截图报告带上模块名，v1.8.462）
+
+- 「复制报告」拼的是截图路径/时间/尺寸/窗口标题/OCR，而设置里的「模块名」（`shot_module`，水印会印）没带上：贴到 bug 单时「模块」一栏还得自己回忆或回图上找。
+- 报告在「尺寸」之后加一行 `模块：<shot_module>`（没填就不加空行），放在 OCR 段落之前；四语新增 `rep_module`。
+- 对照：模块名设「界面对话框」——基线三行后直接是 OCR 段落，修后多一行「模块：界面对话框」。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,158 项全绿**（12m44s）。证据 `tmp/verification/report-module-30601a6/README.md`。
+
 ## 工具链主题（2026-12-10 · 本地打安装包核对产物，不升版本）
 
 - `build.py --installers` 只看 ISCC 退出码：返回 0 就打印「Installer OK」，可 `.iss` 的 `OutputDir`/`OutputBaseFilename` 被改过时文件并不在本地，容易把空壳当成品。
