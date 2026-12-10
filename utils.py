@@ -322,8 +322,8 @@ def langpack_summary(db):
     except Exception:
         pass
     try:
-        import sqlite3
-        with closing(sqlite3.connect(db)) as con:
+        # 只读打开：自检/界面探一下不能把「不存在的库」创建出来
+        with closing(open_existing_sqlite(db)) as con:
             out["rows"] = int(con.execute("select count(*) from lp").fetchone()[0])
     except Exception as error:
         out["error"] = str(error) or error.__class__.__name__
