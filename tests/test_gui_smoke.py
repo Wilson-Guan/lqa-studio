@@ -1767,7 +1767,7 @@ def test_batch_transcribe_skips_bad_file_and_continues(monkeypatch, tmp_path, ma
         return False if "bad" in path else os.path.splitext(path)[0] + ".txt"
 
     monkeypatch.setattr(app, "_transcribe", fake_transcribe)
-    monkeypatch.setattr(app, "_batch_summary", lambda files, outputs: None)
+    monkeypatch.setattr(app, "_batch_summary", lambda files, outputs, *a, **k: None)
     app._batch_transcribe_worker(files)
 
     assert calls == ["a.mp4", "bad.mp4", "c.mp4"], "坏文件后应继续，而不是中断"
@@ -1799,7 +1799,7 @@ def test_batch_transcribe_stops_only_when_cancelled(monkeypatch, tmp_path, make_
         return None if "b.mp4" in path else os.path.splitext(path)[0] + ".txt"
 
     monkeypatch.setattr(app, "_transcribe", fake_transcribe)
-    monkeypatch.setattr(app, "_batch_summary", lambda files, outputs: None)
+    monkeypatch.setattr(app, "_batch_summary", lambda files, outputs, *a, **k: None)
     app._batch_transcribe_worker(files)
 
     assert calls == ["a.mp4", "b.mp4"], "取消后不应继续"
@@ -3493,7 +3493,7 @@ def test_batch_resume_list_tracks_unfinished(monkeypatch, tmp_path, make_tk_root
                 (tmp_path / "ok.txt").write_text("done", encoding="utf-8")
 
         monkeypatch.setattr(app, "_transcribe", lambda p, s, **k: False)  # 全部失败
-        monkeypatch.setattr(app, "_batch_summary", lambda files, outputs: None)
+        monkeypatch.setattr(app, "_batch_summary", lambda files, outputs, *a, **k: None)
         app._batch_transcribe_worker(files)
 
         pending = getattr(app, "_batch_pending", None)
@@ -3567,7 +3567,7 @@ def test_batch_resume_button_survives_rebuild(batch_resume_studio, tmp_path, mon
                 studio._handle(item)
 
     monkeypatch.setattr(studio, "_transcribe", transcribe)
-    monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs: None)
+    monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs, *a, **k: None)
     studio.select("text")
     assert studio.btn_resume._state == "disabled"
     studio._batch_transcribe_worker([str(completed), str(retry)])
@@ -8223,7 +8223,7 @@ def test_batch_transcribe_retries_after_publish_failure(studio_app, tmp_path, mo
     model.transcribe.return_value = ([SimpleNamespace(start=0.0, end=1.0, text="synthetic")], None)
     monkeypatch.setattr(studio_module, "decode_16k", lambda path, cancel: bytes(studio_module.SR16))
     monkeypatch.setattr(studio, "_get_model", lambda _: model)
-    monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs: None)
+    monkeypatch.setattr(studio, "_batch_summary", lambda files, outputs, *a, **k: None)
     shown = []
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
     publish = studio_module.publish_new_file
