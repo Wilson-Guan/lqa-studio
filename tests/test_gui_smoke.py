@@ -12581,3 +12581,45 @@ def test_langdb_label_warns_about_a_toy_library(studio_app, monkeypatch, tmp_pat
     assert L.t("msg_langdb_rows") % 200 in studio.lb_langdb.cget("text")
     assert studio.lb_langdb.cget("fg") == L.T.text
     root.update()
+
+
+def test_startup_warns_once_when_langpack_looks_wrong(studio_app, monkeypatch, tmp_path):
+    """启动就体检语言包：临时目录/几行的库直接提示，别等用户「搜不到台词」。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    tiny = tmp_path / "lp.db"
+    con = sqlite3.connect(str(tiny))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [("1", "k", "中", "Museum")] * 3)
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L.utils_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+    studio.st["langpack_db"] = str(tiny)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    statuses = []
+    monkeypatch.setattr(studio, "status", lambda text: statuses.append(text))
+
+    studio._warn_langpack_health()
+
+    assert shown and shown[-1][1] == "warn", shown
+    assert L.t("msg_langdb_temp") in shown[-1][0], shown[-1]
+    assert statuses and statuses[-1] == shown[-1][0]
+
+    # 健康的库不该打扰
+    shown.clear()
+    big = tmp_path / "lp_big.db"
+    con = sqlite3.connect(str(big))
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("i%d" % i, "k", "中", "en") for i in range(200)])
+    con.commit()
+    con.close()
+    studio.st["langpack_db"] = str(big)
+    monkeypatch.setattr(L.utils_mod.tempfile, "gettempdir", lambda: str(tmp_path / "none"))
+    studio._warn_langpack_health()
+    assert shown == [], shown
+    root.update()

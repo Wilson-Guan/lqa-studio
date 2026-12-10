@@ -612,6 +612,9 @@ class Studio:
             self.root.after(600, self._warn_repaired_settings)
         if getattr(self, "_out_root_error", ""):
             self.root.after(900, self._warn_out_root)
+        if not self.is_lite and self.st.get("langpack_db"):
+            # 选错库时界面只会「搜不到台词」，不主动说的话没人会去翻那一行
+            self.root.after(1050, self._warn_langpack_health)
         capped = getattr(self.root, "_ui_scale_capped", None)
         if capped:
             eff = int(round(capped[1] * 100))
@@ -4724,6 +4727,37 @@ class Studio:
         else:
             self.status(t("msg_settings_defaults"))
         self._settings_load_error = ""
+
+    def _langpack_health_reason(self, health):
+        if not health:
+            return ""
+        if health["error"]:
+            return t("msg_langdb_unreadable")
+        if health["temp"]:
+            return t("msg_langdb_temp")
+        if health["small"]:
+            return t("msg_langdb_few") % health["rows"]
+        return ""
+
+    def _warn_langpack_health(self):
+        """启动时体检一次语言包库：临时目录/就几行/读不出来都直接说，别等用户搜不到。
+
+        老板机上真的遇到过：settings.json 里的 langpack 指向一次测试留下的 3 行库，
+        界面上一切正常，语言包页却什么都搜不到。
+        """
+        db = self.st.get("langpack_db", "")
+        if not db:
+            return
+        try:
+            health = utils_mod.langpack_summary(db)
+        except Exception:
+            return
+        reason = self._langpack_health_reason(health)
+        if not reason:
+            return
+        msg = t("msg_langpack_health_warn") % reason
+        self.toast.show(msg, "warn")
+        self.status(msg)
 
     def _warn_repaired_settings(self):
         keys = getattr(self, "_settings_repaired", [])
