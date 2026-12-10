@@ -6152,6 +6152,14 @@ class Studio:
     def _set_current_shot(self, path):
         if getattr(self, "_gal_cur", None) != path:
             self._gal_cur = path
+            # 标注模式下换了图：标注会话跟着换到新图。以前 _ann_src 还指着上一张，
+            # 在新图上拖框会把框画到旧图上，画面还会跳回旧图的标注版。
+            if getattr(self, "_annotate_mode", False) and path != getattr(self, "_ann_out", ""):
+                self._ann_src = path
+                self._ann_boxes = []
+                self._ann_out = ""
+                self._ann_created = False
+                self._sync_ann_undo()
             if not self.is_lite:
                 self._show_shot_ocr()
 

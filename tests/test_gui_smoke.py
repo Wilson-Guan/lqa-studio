@@ -12828,3 +12828,49 @@ def test_push_single_shot_advances_row_after_success(studio_app, monkeypatch, tm
     assert studio.var_feishu_row.get() == "8"
     assert shown[-1][1] == "err"
     root.update()
+
+
+def test_annotation_session_follows_the_selected_shot(studio_app, monkeypatch, tmp_path):
+    """标注模式下换一张图再画框：框要落在新图上，不能画到上一张。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_shot = str(tmp_path)
+    studio._thumb_cache = {}
+    first = tmp_path / "shot_a.png"
+    second = tmp_path / "shot_b.png"
+    Image.new("RGB", (200, 150), (10, 10, 10)).save(first)
+    Image.new("RGB", (200, 150), (20, 20, 20)).save(second)
+    studio._gal_cur = str(first)
+    studio._gal_scale = (1, 1)
+    studio._gal_origin = (0, 0)
+    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: None)
+    studio._annotate_mode = False
+    studio._toggle_annotate_mode()
+    studio._add_annot_box([10, 60], [10, 50])
+    a_out = tmp_path / "shot_a_annotated.png"
+    assert a_out.exists()
+    red = (235, 72, 72)
+
+    def rows(path):
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            return sum(1 for y in range(h) if any(im.getpixel((x, y)) == red for x in range(w)))
+
+    a_rows = rows(a_out)
+
+    studio._show_gal(str(second))
+    root.update()
+    studio._add_annot_box([20, 90], [20, 80])
+    root.update()
+
+    b_out = tmp_path / "shot_b_annotated.png"
+    assert b_out.exists(), "换到 B 之后画的框没落到 B 上"
+    assert studio._gal_cur == str(b_out)
+    assert a_out.exists(), "A 的标注图不该被删"
+    assert rows(a_out) == a_rows, "A 的图被后画的框改动了"
+    assert rows(b_out) > 0, "B 上的框没画出来"
+    root.update()
