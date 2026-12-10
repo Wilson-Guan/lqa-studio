@@ -12091,3 +12091,44 @@ def studio_module_text(key):
     import lqa_studio as L
 
     return L.t(key)
+
+
+def test_about_page_keeps_update_state_visible(studio_app):
+    """「发现新版本」原来只有一条会消失的 toast；关于页那行标签建了却从没填过。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("about")
+    root.update()
+    assert studio.lb_update.cget("text") == ""
+
+    studio._show_update("v9.9.9", "")
+    root.update()
+    assert "v9.9.9" in studio.lb_update.cget("text")
+    assert studio.lb_update.cget("fg") == L.T.amber
+
+    # 重建界面（切语言/主题）之后仍然看得见
+    studio._rebuild_ui()
+    studio.select("about")
+    root.update()
+    assert "v9.9.9" in studio.lb_update.cget("text")
+    root.update()
+
+
+def test_about_page_shows_up_to_date_and_failure(studio_app, monkeypatch):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("about")
+    root.update()
+
+    studio._set_update_state(L.t("msg_update_checked_at") % (L.APP_VER, "12:00"), "ok")
+    root.update()
+    assert L.APP_VER in studio.lb_update.cget("text")
+    assert studio.lb_update.cget("fg") == L.T.green
+
+    studio._handle(("update_state", ("检查更新失败", "err")))
+    root.update()
+    assert studio.lb_update.cget("text") == "检查更新失败"
+    assert studio.lb_update.cget("fg") == L.T.red
+    root.update()

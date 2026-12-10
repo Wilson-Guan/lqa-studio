@@ -4281,8 +4281,10 @@ class Studio:
         Button(urow, t("btn_check_update"), "ghost", self._do_update, width=110, height=28).pack(side="left")
         Button(urow, t("btn_open_releases"), "ghost", self._open_releases,
                width=118, height=28).pack(side="left", padx=8)
-        self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption))
+        self.lb_update = tk.Label(urow, text="", bg=T.surface, fg=T.dim2,
+                                  font=(T.f_ui, T.fs_caption), anchor="w")
         self.lb_update.pack(side="left", padx=8)
+        self._render_update_state()
         # 更新源写出来：以后换仓库/排查 404 时，不用去翻代码常量
         tk.Label(info, text=t("msg_update_source") % (self.st.get("update_repo") or DEFAULT_UPDATE_REPO),
                  bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption),
@@ -4877,8 +4879,26 @@ class Studio:
         if r.get("ok") and r.get("newer"):
             self.q.put(("update", (r["latest"], r["url"])))
 
+    def _set_update_state(self, text, level="ok"):
+        """更新状态挂在关于页那一行上：toast 会消失，这行一直在。"""
+        self._update_state = (text, level)
+        self._render_update_state()
+
+    def _render_update_state(self):
+        label = getattr(self, "lb_update", None)
+        state = getattr(self, "_update_state", None)
+        if label is None or not state:
+            return
+        text, level = state
+        try:
+            label.configure(text=text, fg=T.amber if level == "warn" else
+                            (T.red if level == "err" else T.green))
+        except Exception:
+            pass
+
     def _show_update(self, latest, html):
         self._update = (latest, html)
+        self._set_update_state(t("msg_update_available") % latest, "warn")
         self.toast.show(t("msg_update_available") % latest, "ok")
         self.status(t("msg_update_available") % latest)
 
@@ -4929,10 +4949,13 @@ class Studio:
                        else t("msg_update_fail_reason") % why)
             self.q.put(("toast", (message, "err")))
             self.q.put(("status", t("msg_update_fail")))
+            self.q.put(("update_state", (message, "err")))
             return
         if not r.get("newer"):
             self.q.put(("toast", (t("msg_up_to_date"), "ok")))
             self.q.put(("status", t("msg_ready")))
+            self.q.put(("update_state",
+                        (t("msg_update_checked_at") % (APP_VER, time.strftime("%H:%M")), "ok")))
             return
         latest = r["latest"]
         if not can_write_dir(HERE):
@@ -5191,6 +5214,8 @@ class Studio:
             self._set_endpoints(val)
         elif kind == "update":
             self._show_update(*val)
+        elif kind == "update_state":
+            self._set_update_state(*val)
         elif kind == "install_update":
             self._install_update(val)
         elif kind in ("ocr", "ocr_notice"):

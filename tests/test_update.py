@@ -91,6 +91,8 @@ def test_worker_reports_invalid_release_version_without_downloading(
         expected = i18n.STRINGS[language]["msg_update_invalid_version"]
         assert message == expected
         assert studio.q.get_nowait() == ("status", i18n.t("msg_update_fail"))
+        # 失败原因也要留在关于页那一行上（toast 会消失，那一行不会）
+        assert studio.q.get_nowait() == ("update_state", (message, "err"))
         assert studio.q.empty()
         assert not studio._update_busy
         download.assert_not_called()
