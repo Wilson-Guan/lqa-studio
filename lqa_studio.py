@@ -962,8 +962,9 @@ class Studio:
         self.cb_delay.set("3")
         self.cb_delay.pack(side="left", padx=(gap, 0))
         label(timing, "label_delay_sec").pack(side="left", padx=(gap, gutter))
-        action(timing, "btn_burst", after_closing(self._do_burst),
-               keyboard=True).pack(side="left")
+        self.btn_burst = action(timing, "btn_burst", after_closing(self._do_burst),
+                                keyboard=True)
+        self.btn_burst.pack(side="left")
         formats = section(settings, 1)
         label(formats, "label_format").pack(side="left", padx=(0, gap))
         self.cb_shot_fmt = ttk.Combobox(formats, values=["PNG", "JPG"], state="readonly", width=6)
@@ -6917,12 +6918,17 @@ class Studio:
             min(1000, math.ceil(remaining * 1000)), self._shot_delay_tick, deadline)
 
     def _do_burst(self):
+        if getattr(self, "_burst_running", False):
+            self._stop_burst()
+            return
         try:
             from tkinter import simpledialog
-            n = simpledialog.askinteger("连拍", "拍几张？", minvalue=1, maxvalue=60, initialvalue=5)
+            n = simpledialog.askinteger(t("burst_title"), t("burst_count"), parent=self.root,
+                                        minvalue=1, maxvalue=60, initialvalue=5)
             if not n:
                 return
-            iv = simpledialog.askinteger("连拍", "间隔几秒？", minvalue=1, maxvalue=60, initialvalue=2)
+            iv = simpledialog.askinteger(t("burst_title"), t("burst_interval"), parent=self.root,
+                                         minvalue=1, maxvalue=60, initialvalue=2)
             if not iv:
                 return
         except Exception:
@@ -6931,30 +6937,79 @@ class Studio:
         self._burst_i = 0
         self._burst_fail = []
         self._burst_interval = iv * 1000
-        self.root.withdraw()
-        self.root.after(300, self._burst_next)
+        self._burst_running = True
+        self._burst_job = None
+        self._set_burst_button(True)
+        self._burst_next()
+
+    def _set_burst_button(self, running):
+        btn = getattr(self, "btn_burst", None)
+        if btn is None:
+            return
+        try:
+            btn.set_text(t("btn_burst_stop") if running else t("btn_burst"))
+        except Exception:
+            pass
+
+    def _stop_burst(self):
+        """中途停止连拍（以前窗口藏起来一小时后才回来，中途没有任何入口）。"""
+        if not getattr(self, "_burst_running", False):
+            return
+        job = getattr(self, "_burst_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        self._burst_job = None
+        self._finish_burst(stopped=True)
 
     def _burst_next(self):
+        self._burst_job = None
+        if not getattr(self, "_burst_running", False):
+            return
         fails = getattr(self, "_burst_fail", None)
         if fails is None:
             fails = self._burst_fail = []
         if self._burst_i >= self._burst_n:
-            self.root.deiconify()
-            if fails:
-                # 原来这里 except: pass —— 磁盘满/目录不可写时连拍 10 张只坏了 7 张，
-                # 结束时照样说「完成 10 张」
-                self.q.put(("toast", (t("msg_burst_partial") % (
-                    self._burst_n - len(fails), len(fails), fails[0]), "err")))
-            else:
-                self.toast.show(t("msg_burst_done") % self._burst_n, "ok")
-            self.status(t("msg_ready"))
+            self._finish_burst()
             return
         self._burst_i += 1
         try:
-            self._save_shot(grab_all(), "_burst")
+            # 只在真正抓图的那一刻隐藏窗口：连拍间隔里窗口可见，才能点「停止连拍」
+            self.root.withdraw()
+            self.root.update_idletasks()
+            try:
+                self._save_shot(grab_all(), "_burst")
+            finally:
+                self.root.deiconify()
         except Exception as e:
             fails.append(str(e)[:120] or e.__class__.__name__)
-        self.root.after(self._burst_interval, self._burst_next)
+            try:
+                self.root.deiconify()
+            except Exception:
+                pass
+        self._burst_job = self.root.after(self._burst_interval, self._burst_next)
+
+    def _finish_burst(self, stopped=False):
+        self._burst_running = False
+        self._burst_job = None
+        self._set_burst_button(False)
+        try:
+            self.root.deiconify()
+        except Exception:
+            pass
+        fails = getattr(self, "_burst_fail", [])
+        taken = max(0, getattr(self, "_burst_i", 0) - len(fails))
+        if stopped:
+            self.toast.show(t("msg_burst_stopped") % taken, "warn")
+        elif fails:
+            # 磁盘满/目录不可写时连拍 10 张只坏了 7 张，结束时不能照样说「完成 10 张」
+            self.toast.show(t("msg_burst_partial") % (
+                getattr(self, "_burst_n", 0) - len(fails), len(fails), fails[0]), "err")
+        else:
+            self.toast.show(t("msg_burst_done") % getattr(self, "_burst_n", 0), "ok")
+        self.status(t("msg_ready"))
 
     def shot_region(self):
         self.root.withdraw()

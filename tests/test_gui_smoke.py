@@ -2748,17 +2748,15 @@ def test_burst_reports_failed_shots(monkeypatch, make_tk_root):
     monkeypatch.setattr(root, "after", lambda ms, fn=None: fn() if fn else None)
     monkeypatch.setattr(root, "deiconify", lambda: None)
 
+    toasts = []
+    monkeypatch.setattr(app.toast, "show", lambda text, kind="ok": toasts.append((text, kind)))
     app._burst_n = 3
     app._burst_i = 0
     app._burst_fail = []
     app._burst_interval = 0
+    app._burst_running = True
     app._burst_next()
 
-    toasts = []
-    while not app.q.empty():
-        kind, val = app.q.get()
-        if kind == "toast":
-            toasts.append(val)
     assert toasts, "应当有结束提示"
     msg, level = toasts[-1]
     assert level == "err", (msg, level)
@@ -11936,4 +11934,95 @@ def test_shot_ocr_placeholder_when_nothing_saved(studio_app, tmp_path):
     root.update()
     assert studio.txt_ocr._ph is True
     assert studio.btn_ocr_read._state == "disabled"
+    root.update()
+
+
+def _burst_app(studio_app, monkeypatch, counts, interval=1):
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    answers = list(counts)
+    asked = []
+    import tkinter.simpledialog as sd
+
+    def ask(title, prompt, **kw):
+        asked.append((title, prompt))
+        return answers.pop(0) if answers else None
+
+    monkeypatch.setattr(sd, "askinteger", ask)
+    shots = []
+    monkeypatch.setattr(L, "grab_all", lambda: Image.new("RGB", (30, 20)))
+    monkeypatch.setattr(studio, "_save_shot", lambda img, tag="": shots.append(tag))
+    hidden = []
+    monkeypatch.setattr(studio.root, "withdraw", lambda: hidden.append("hide"))
+    monkeypatch.setattr(studio.root, "deiconify", lambda: hidden.append("show"))
+    monkeypatch.setattr(studio.root, "update_idletasks", lambda: None)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    return studio, root, shots, hidden, shown, asked
+
+
+def test_burst_runs_then_restores_button(studio_app, monkeypatch):
+    """连拍：窗口只在抓图那一刻隐藏，结束后按钮文案恢复、报「完成 N 张」。"""
+    import lqa_studio as L
+
+    studio, root, shots, hidden, shown, _asked = _burst_app(studio_app, monkeypatch, [2, 1])
+
+    studio._do_burst()
+    assert studio._burst_running is True
+    assert studio.btn_burst._text == L.t("btn_burst_stop")
+    assert shots == ["_burst"], shots
+    assert hidden[:2] == ["hide", "show"], hidden
+
+    job = studio._burst_job
+    if job is not None:
+        root.after_cancel(job)
+    studio._burst_next()
+
+    assert shots == ["_burst", "_burst"], shots
+    assert studio._burst_running is True, "第 2 张拍完还没到下结论的时候"
+    studio._burst_next()          # 拍满 N 张：这一跳收尾
+
+    assert studio._burst_running is False
+    assert studio.btn_burst._text == L.t("btn_burst")
+    assert shown and shown[-1] == (L.t("msg_burst_done") % 2, "ok"), shown
+    root.update()
+
+
+def test_burst_can_be_stopped(studio_app, monkeypatch):
+    """中途能停：以前窗口藏起来、跑完全程才回来。"""
+    import lqa_studio as L
+
+    studio, root, shots, _hidden, shown, _asked = _burst_app(studio_app, monkeypatch, [5, 60])
+
+    studio._do_burst()
+    job = studio._burst_job
+    assert job is not None
+    studio._stop_burst()
+    root.update()
+
+    assert studio._burst_running is False
+    assert studio._burst_job is None
+    assert len(shots) == 1, "停止后不该继续拍"
+    assert shown and shown[-1][1] == "warn" and "1" in shown[-1][0], shown[-1]
+    assert studio.btn_burst._text == L.t("btn_burst")
+
+
+def test_burst_prompts_follow_ui_language(studio_app, monkeypatch):
+    """连拍的弹框以前写死中文，英文界面也弹「拍几张？」。"""
+    from i18n import set_lang
+
+    studio, root, _shots, _hidden, _shown, asked = _burst_app(studio_app, monkeypatch, [None])
+    try:
+        set_lang("en")
+        studio._do_burst()
+        assert asked, "没有弹过对话框"
+        title, prompt = asked[0]
+        assert title == "Burst capture", title
+        assert "How many" in prompt, prompt
+    finally:
+        set_lang("zh")
+    assert getattr(studio, "_burst_running", False) is False, "取消对话框不该开始连拍"
     root.update()
