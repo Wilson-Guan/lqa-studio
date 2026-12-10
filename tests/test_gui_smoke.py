@@ -12757,3 +12757,40 @@ def test_hist_quick_range_helper():
     assert L.Studio._hist_quick_range(L.t("hist_quick_week"), d) == \
         (date(2026, 12, 4), d)
     assert L.Studio._hist_quick_range("bogus", d) is None
+
+
+def test_custom_txt_dir_is_used_for_marker_open_and_history(studio_app, monkeypatch, tmp_path):
+    """设了「转写输出目录」后：已转写标记、打开 txt、历史转写下拉都要认那个目录。"""
+    import wave
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media_dir = tmp_path / "audio"
+    txt_dir = tmp_path / "txt_out"
+    media_dir.mkdir()
+    txt_dir.mkdir()
+    wav = media_dir / "line_a.wav"
+    with wave.open(str(wav), "wb") as fh:
+        fh.setnchannels(1)
+        fh.setsampwidth(2)
+        fh.setframerate(48000)
+        fh.writeframes(b"\x00\x00" * 480)
+    (txt_dir / "line_a.txt").write_text("第一句", encoding="utf-8")
+    studio.out_audio = str(media_dir)
+    studio.st["txt_out_dir"] = str(txt_dir)
+    monkeypatch.setattr(studio.var_audio_q, "get", lambda: "")
+
+    studio._load_audio_list()
+    labels = [studio.audio_list.get(i) for i in range(studio.audio_list.size())]
+    assert labels and "✓已转写" in labels[0], labels
+
+    studio._load_hist_txt_list()
+    assert studio._hist_txt_paths == [str(txt_dir / "line_a.txt")], studio._hist_txt_paths
+
+    studio._cur_media = str(wav)
+    studio._txt_edit_target = None
+    studio._last_txt = None
+    studio.var_path.set(str(wav))
+    assert studio._current_txt() == str(txt_dir / "line_a.txt")
+    root.update()

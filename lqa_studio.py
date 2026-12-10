@@ -1405,6 +1405,24 @@ class Studio:
         self._placeholder(self.txt_a, t("ph_audio"))
         self._audio_txt_path = None
 
+    def _txt_candidates(self, media):
+        """这份媒体的转写稿可能在哪：先看「转写输出目录」，再看媒体同目录。
+
+        设置了自定义转写目录后，稿子落在那个目录里；以前「已转写」标记、
+        「打开 txt」、「历史转写」下拉都只看媒体同目录，等于全都找不到。
+        """
+        if not media:
+            return []
+        base = os.path.splitext(os.path.basename(media))[0]
+        out = []
+        out_dir = (self.st.get("txt_out_dir") or "").strip()
+        if out_dir and os.path.isdir(out_dir):
+            out.append(os.path.join(out_dir, base + ".txt"))
+        local = os.path.splitext(media)[0] + ".txt"
+        if local not in out:
+            out.append(local)
+        return out
+
     def _load_audio_list(self):
         files = []
         try:
@@ -1433,7 +1451,7 @@ class Studio:
                     label = "%s  （%.1fs）" % (fn, w.getnframes() / (w.getframerate() or 1))
             except Exception:
                 pass
-            if os.path.exists(os.path.splitext(p)[0] + ".txt"):
+            if any(os.path.exists(c) for c in self._txt_candidates(p)):
                 label += "  ✓已转写"
             self.audio_list.insert("end", label)
         if files:
@@ -1443,9 +1461,24 @@ class Studio:
     def _load_hist_txt_list(self):
         try:
             files = []
-            for fn in os.listdir(self.out_audio):
-                if fn.lower().endswith(".txt"):
-                    p = os.path.join(self.out_audio, fn)
+            seen = set()
+            dirs = [self.out_audio]
+            out_dir = (self.st.get("txt_out_dir") or "").strip()
+            if out_dir and os.path.isdir(out_dir) and os.path.abspath(out_dir) != os.path.abspath(self.out_audio):
+                dirs.append(out_dir)
+            for folder in dirs:
+                try:
+                    names = os.listdir(folder)
+                except OSError:
+                    continue
+                for fn in names:
+                    if not fn.lower().endswith(".txt"):
+                        continue
+                    p = os.path.join(folder, fn)
+                    key = os.path.normcase(os.path.abspath(p))
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     files.append((os.path.getmtime(p), fn, p))
             files.sort(reverse=True)
             self._hist_txt_paths = [p for _, _, p in files[:15]]
@@ -5519,9 +5552,12 @@ class Studio:
                 media = ""
         # 输入框里可能是占位文案（没有扩展名），别当成路径
         if media and os.path.splitext(media)[1]:
-            cand = os.path.splitext(media)[0] + ".txt"
-            if os.path.exists(cand) or not require_exists:
-                return cand
+            cands = self._txt_candidates(media)
+            for cand in cands:
+                if os.path.exists(cand):
+                    return cand
+            if not require_exists and cands:
+                return cands[0]
         p = getattr(self, "_last_txt", None)
         if p and (os.path.exists(p) or not require_exists):
             return p
