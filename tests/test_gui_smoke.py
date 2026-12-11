@@ -13975,3 +13975,39 @@ def test_feishu_push_failure_shows_actionable_hint(studio_app, tmp_path, monkeyp
     assert text.startswith(L.t("msg_push_failed")), text
     assert "weird engine output" in text
     root.update()
+
+
+def test_batch_push_failure_carries_hint(studio_app, tmp_path, monkeypatch):
+    """批量插图失败：单条提示与整批总结都要带上「该改什么」。"""
+    import queue as _q
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio.st["feishu_token"] = "tok"
+    studio.st["feishu_sheet"] = "sht"
+    studio.st["feishu_col"] = "I"
+    studio._push_busy = True
+    logged = []
+    monkeypatch.setattr(studio, "_push_log", lambda line: logged.append(line))
+    monkeypatch.setattr(L, "run_hidden", lambda *a, **k: types.SimpleNamespace(
+        returncode=1, stderr='{"code":99991663,"msg":"invalid access token"}', stdout=""))
+
+    a = tmp_path / "a.png"
+    b = tmp_path / "b.png"
+    for p in (a, b):
+        p.write_bytes(b"x")
+    studio._batch_worker([str(a), str(b)], 5)
+
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    toasts = [val for kind, val in messages if kind == "toast"]
+    assert len(toasts) == 3, toasts              # 两条单条失败 + 一条总结
+    assert all(L.t("msg_push_hint_auth") in text for text, _ in toasts), toasts
+    assert any(line.startswith("I5 a.png -> ") and L.t("msg_push_hint_auth") in line
+               for line in logged), logged
+    assert studio._push_busy is False
+    root.update()

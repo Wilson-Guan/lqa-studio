@@ -6807,7 +6807,7 @@ class Studio:
         tok = self.st.get("feishu_token", "")
         sheet = self.st.get("feishu_sheet", "")
         col = (self.st.get("feishu_col", "I") or "I").upper()
-        ok, failed = 0, []
+        ok, failed, hints = 0, [], []
         try:
             if not tok or not sheet:
                 self.q.put(("toast", (t("msg_no_feishu"), "err")))
@@ -6833,15 +6833,25 @@ class Studio:
                 if reason:
                     # 失败原因得留下：lark-cli 的报错原来被 except: pass 全吞了
                     failed.append(fn)
-                    self._push_log("%s%d %s -> %s" % (col, row, fn, reason.replace("\n", " ")))
-                    self.q.put(("toast", (t("msg_push_one_fail") % (fn, reason[:80]), "err")))
+                    hint_key = feishu_error_hint(reason)
+                    if hint_key:
+                        hints.append(hint_key)
+                    head = (t(hint_key) + "：") if hint_key else ""
+                    self._push_log("%s%d %s -> %s%s" % (
+                        col, row, fn, head, reason.replace("\n", " ")))
+                    self.q.put(("toast", (t("msg_push_one_fail") % (fn, head + reason[:80]),
+                                          "err")))
                 self.q.put(("status", t("msg_batch_progress") % (i + 1, len(paths))
                             + " · %s · 成功 %d%s" % (fn, ok,
                                                      (" 失败 %d" % len(failed)) if failed else "")))
             if failed:
                 head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
-                self.q.put(("toast", (t("msg_batch_done") % (ok, len(paths))
-                                      + " · " + t("msg_push_failed_list") % head, "err")))
+                body = (t("msg_batch_done") % (ok, len(paths))
+                        + " · " + t("msg_push_failed_list") % head)
+                # 整批都栽在同一个原因上时，把「该改什么」补在最后：一次修好就能重跑
+                if hints and len(set(hints)) == 1:
+                    body += " · " + t(hints[0])
+                self.q.put(("toast", (body, "err")))
             else:
                 self.q.put(("toast", (t("msg_batch_done") % (ok, len(paths)), "ok")))
             self.q.put(("status", t("msg_ready")))
