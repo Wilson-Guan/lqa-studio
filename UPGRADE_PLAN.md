@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-12 · 关于页缺依赖时给出安装命令，v1.8.508）
+
+- 依赖环境缺东西只写「tesseract （未安装）」，新同事只能自己搜装什么、用哪个安装器（ffmpeg/tesseract 在 Windows 上尤其易装错）。
+- 新增 `DEP_HINTS`（pip install … / `winget install Gyan.FFmpeg` / `winget install UB-Mannheim.TesseractOCR`）与 `_dep_line()`：装了写版本，缺了写「名字 （未安装） · 命令」，认不出的包只写缺失；`_deps()` 全改走它。
+- 第一版提示又包了一层括号 → 「（未安装）（pip…）」双括号，改成 `·` 分隔。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,245 项全绿**（14m06s）。证据 `tmp/verification/dep-hint-ff308b9/README.md`。
+
 ## 最新一次升级（2026-12-12 · 诊断包成功提示带上内容摘要，v1.8.507）
 
 - 生成诊断包只提示文件名，看不出是完整的十二个文件还是空包；发给同事后还要多问一句。
