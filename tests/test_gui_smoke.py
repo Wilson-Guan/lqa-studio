@@ -14117,3 +14117,28 @@ def test_transcribe_warns_when_output_dir_is_gone(studio_app, tmp_path, monkeypa
                for item in messages), messages
     assert saved.exists(), "回退保存的文件应该落在媒体同目录"
     root.update()
+
+
+
+def test_gallery_warns_once_when_output_folder_is_gone(studio_app, tmp_path, monkeypatch):
+    """截图目录被删/换盘时画廊空着要说明原因；同状态不重复刷，目录回来后能再报。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    gone = str(tmp_path / "deleted_shots")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._out_dir_gone_warned = False
+
+    studio._warn_out_dir_gone(gone)
+    assert shown == [(L.t("msg_out_dir_gone") % L.shorten(gone, 60), "warn")], shown
+    assert studio.lb_status.cget("text") == shown[-1][0]
+
+    studio._warn_out_dir_gone(gone)          # 同一状态：不重复提示
+    assert len(shown) == 1, shown
+
+    tmp_path.joinpath("deleted_shots").mkdir()
+    studio._warn_out_dir_gone(gone)
+    assert studio._out_dir_gone_warned is False
+    assert len(shown) == 1
+    root.update()

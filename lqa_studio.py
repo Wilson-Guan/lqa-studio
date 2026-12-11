@@ -6329,6 +6329,25 @@ class Studio:
         self._gal_loaded = True
         self._load_gallery()
 
+    def _warn_out_dir_gone(self, folder):
+        """截图目录被删/换盘时提醒一次：画廊只会空着，看起来像「从来没截过图」。
+
+        目录回来后复位标记，下次再丢还能再提醒一次。
+        """
+        try:
+            gone = not os.path.isdir(folder)
+        except Exception:
+            gone = False
+        if gone:
+            if getattr(self, "_out_dir_gone_warned", False):
+                return
+            self._out_dir_gone_warned = True
+            msg = t("msg_out_dir_gone") % shorten(folder, 60)
+            self.status(msg)
+            self.toast.show(msg, "warn")
+        else:
+            self._out_dir_gone_warned = False
+
     def _load_gallery(self):
         try:
             if not self.root.winfo_exists() or not self.gal_frame.winfo_exists():
@@ -6336,6 +6355,7 @@ class Studio:
         except Exception:
             return
         d = self.out_shot
+        self._warn_out_dir_gone(d)
         files = []
         mt = {}
         try:
