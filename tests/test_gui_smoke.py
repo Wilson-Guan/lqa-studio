@@ -13939,3 +13939,39 @@ def test_video_mux_resets_status_line(studio_app, monkeypatch):
     messages = drain()
     assert messages[-1] == ("status", L.t("msg_ready")), messages
     root.update()
+
+
+def test_feishu_push_failure_shows_actionable_hint(studio_app, tmp_path, monkeypatch):
+    """插图失败时先给「该改什么」，再说原文；认不出原因就只给原文。"""
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"x")
+    studio._gal_cur = str(shot)
+    studio.var_feishu_row.set("12")
+    studio.st["feishu_token"] = "tok"
+    studio.st["feishu_sheet"] = "sht"
+    studio.st["feishu_col"] = "I"
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    monkeypatch.setattr(L, "run_hidden", lambda *a, **k: types.SimpleNamespace(
+        returncode=1, stderr='{"code":99991663,"msg":"invalid access token"}', stdout=""))
+    studio._push_to_feishu()
+    text, kind = shown[-1]
+    assert kind == "err"
+    assert L.t("msg_push_hint_auth") in text, text
+    assert "99991663" in text, "原文也要留着备查"
+    assert studio.var_feishu_row.get() == "12", "失败时不能推进行号"
+
+    shown.clear()
+    monkeypatch.setattr(L, "run_hidden", lambda *a, **k: types.SimpleNamespace(
+        returncode=1, stderr="weird engine output", stdout=""))
+    studio._push_to_feishu()
+    text, _kind = shown[-1]
+    assert text.startswith(L.t("msg_push_failed")), text
+    assert "weird engine output" in text
+    root.update()

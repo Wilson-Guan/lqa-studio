@@ -1530,3 +1530,19 @@ def test_update_zip_rejects_symlink_member(tmp_path):
         zf.writestr(info, "C:/Windows/system32")
     with zipfile.ZipFile(path) as package:
         assert utils._zip_members_are_safe(package, str(tmp_path / "stage")) is False
+
+
+@pytest.mark.parametrize(("message", "key"), [
+    ('{"code":99991663,"msg":"invalid access token"}', "msg_push_hint_auth"),
+    ("Error: forbidden: no_permission", "msg_push_hint_perm"),
+    ("sheet not found: shtXXX", "msg_push_hint_sheet"),
+    ("invalid range I9999", "msg_push_hint_range"),
+    ("file size too large: 12MB", "msg_push_hint_size"),
+    ("something totally unexpected", ""),
+    ("", ""),
+])
+def test_feishu_error_hint_maps_raw_failures(message, key):
+    """插图失败时要把 lark-cli 的原文归到「该改什么」，认不出就不硬猜。"""
+    import lqa_studio
+
+    assert lqa_studio.feishu_error_hint(message) == key

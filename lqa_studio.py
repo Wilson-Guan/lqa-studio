@@ -6760,8 +6760,13 @@ class Studio:
         else:
             # 原因写在状态栏里没人看得到：toast 也带上，token 过期/表 id 写错时才知道改哪
             err = ((r.stderr or "").strip() or (r.stdout or "").strip() or "?")
-            self.toast.show("%s · %s" % (t("msg_push_failed"), err[:80]), "err")
-            self.status(t("msg_push_fail") % err[:60])
+            hint_key = feishu_error_hint(err)
+            # 认得出原因就先把「该去改什么」说在前面，原文仍然附在后面备查
+            head = t(hint_key) if hint_key else ""
+            body = "%s · %s%s" % (t("msg_push_failed"),
+                                  (head + "：" if head else ""), err[:80])
+            self.toast.show(body, "err")
+            self.status(t("msg_push_fail") % ((head + "：" if head else "") + err[:60]))
 
     def _batch_push_feishu(self):
         # 连点两次会开两个线程往同一列写图，行号错位很难擦——直接挡住
@@ -9893,6 +9898,28 @@ def gui_unknown_flags(argv, known=GUI_LAUNCH_FLAGS):
     但也不能当没发生：静默进界面，脚本会以为查询跑过了。回到界面上给一句提示。
     """
     return [raw for raw in argv[1:] if raw.startswith("-") and raw not in known]
+
+
+FEISHU_HINTS = (
+    # (匹配用的关键字, 文案键)：lark-cli 的错误原文是一长串 JSON/英文，
+    # 直接甩给用户等于没说；按最常见的几类翻成「该去改什么」
+    (("99991663", "99991661", "invalid access token", "token expired", "unauthorized"),
+     "msg_push_hint_auth"),
+    (("forbidden", "permission", "no_permission", "99991672"), "msg_push_hint_perm"),
+    (("not found", "not_found", "404", "wrong sheet", "no such sheet", "sheet not exist"),
+     "msg_push_hint_sheet"),
+    (("out of range", "exceeds", "range", "invalid range"), "msg_push_hint_range"),
+    (("too large", "file size", "exceed", "size limit"), "msg_push_hint_size"),
+)
+
+
+def feishu_error_hint(text):
+    """把 lark-cli 的报错原文归到一条「该改什么」的提示上；认不出返回空串。"""
+    low = str(text or "").lower()
+    for needles, key in FEISHU_HINTS:
+        if any(needle in low for needle in needles):
+            return key
+    return ""
 
 
 def cli_unknown_flags(argv, values=(), switches=()):
