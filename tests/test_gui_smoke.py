@@ -13702,3 +13702,35 @@ def test_audio_delete_uses_shared_sidecar_flow(studio_app, tmp_path, monkeypatch
     assert shown == [(L.t("msg_audio_recording_busy"), "warn")]
     assert (shots / "other.wav").exists()
     root.update()
+
+
+def test_copy_shot_image_puts_current_shot_on_clipboard(studio_app, tmp_path, monkeypatch):
+    """画廊里翻回之前那张图，也要能一键把图片本身复制走（以前只能重新截图或开文件）。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "old.png"
+    Image.new("RGB", (32, 20), "white").save(shot)
+    studio._gal_cur = str(shot)
+    copied = []
+    monkeypatch.setattr(L, "copy_image", lambda img: copied.append(img.size) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._copy_shot_image()
+    assert copied == [(32, 20)]
+    assert studio._shot_copied_path == str(shot)
+    assert shown[-1] == (L.t("msg_copy_image_done") % (32, 20), "ok")
+
+    # 剪贴板被占用：说清楚是剪贴板的问题，不是文件读不了
+    monkeypatch.setattr(L, "copy_image", lambda img: False)
+    studio._copy_shot_image()
+    assert shown[-1] == (L.t("msg_copy_image_fail") % L.t("msg_clipboard_busy"), "err")
+
+    # 没选图时只提示
+    studio._gal_cur = ""
+    studio._copy_shot_image()
+    assert shown[-1] == (L.t("msg_pick_shot"), "warn")
+    root.update()

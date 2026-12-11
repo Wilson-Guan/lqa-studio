@@ -1052,6 +1052,9 @@ class Studio:
         label(output, "shot_delivery", bold=True, fg=T.text).pack(side="left", padx=(0, gutter))
         action(output, "btn_open_dir", after_closing(lambda: self._open_any(self.out_shot)),
                keyboard=True).pack(side="left")
+        # 回到画廊里翻到之前那张图，想再贴一次：以前只能打开文件复制，或重截一张
+        action(output, "btn_copy_image", after_closing(self._copy_shot_image),
+               keyboard=True).pack(side="left", padx=(gap, 0))
         if not self.is_lite:
             exports, export_body = panel_button(output, "shot_review_export", above=True)
             exports.pack(side="left", padx=(gap, 0))
@@ -6817,6 +6820,31 @@ class Studio:
             self.toast.show(t("msg_need_ocr"), "warn")
             return
         self._copy_or_show(text, t("btn_copy_ocr"))
+
+    def _copy_shot_image(self):
+        """把当前选中的截图本身复制到剪贴板（存图时自动复制的那个动作，手动再来一次）。"""
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show(t("msg_pick_shot"), "warn")
+            return
+        try:
+            from PIL import Image
+            with Image.open(path) as im:
+                im.load()
+                size = im.size
+                ok = copy_image(im)
+        except Exception as exc:
+            self.toast.show(t("msg_copy_image_fail") % shorten(str(exc), 60), "err")
+            return
+        if not ok:
+            self.toast.show(t("msg_copy_image_fail") % t("msg_clipboard_busy"), "err")
+            return
+        self._shot_copied_path = path
+        try:
+            self._set_shot_caption(path, size, copied=True)
+        except Exception:
+            pass
+        self.toast.show(t("msg_copy_image_done") % size, "ok")
 
     def _copy_shot_report(self):
         """把当前截图拼成一段能直接贴进 bug 单的 Markdown。"""
