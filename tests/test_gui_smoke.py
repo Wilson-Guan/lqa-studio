@@ -13907,3 +13907,35 @@ def test_audio_pipeline_resets_device_label_and_status(studio_app, tmp_path, mon
     assert studio.lb_status.cget("text") == L.t("msg_ready")
     assert studio._audio_stopping is False
     root.update()
+
+
+def test_video_mux_resets_status_line(studio_app, monkeypatch):
+    """录屏合流（成功/失败）之后状态行要回到就绪，不能停在「已停止」。"""
+    import queue as _q
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio.st["keep_raw_video"] = True
+
+    def drain():
+        out = []
+        while not studio.q.empty():
+            out.append(studio.q.get_nowait())
+        return out
+
+    # 合流成功
+    monkeypatch.setattr(studio, "_mux_recording",
+                        lambda cap, vid, wav: ("C:/out/final.mp4", True))
+    studio._mux(cap=None, vid="C:/out/take.mp4", wav="C:/out/take.wav")
+    messages = drain()
+    assert ("status", L.t("msg_ready")) in messages, messages
+    assert any(kind == "video_ready" for kind, _ in messages), messages
+
+    # 合流失败（返回 None）
+    monkeypatch.setattr(studio, "_mux_recording", lambda cap, vid, wav: None)
+    studio._mux(cap=None, vid="C:/out/take.mp4", wav="C:/out/take.wav")
+    messages = drain()
+    assert messages[-1] == ("status", L.t("msg_ready")), messages
+    root.update()

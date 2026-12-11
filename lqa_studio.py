@@ -8900,11 +8900,21 @@ class Studio:
                 capture.stop()
             except Exception:
                 pass
+        if empty:
+            # 空录屏不会走合流线程：状态行别一直挂着「已停止」
+            self.q.put(("status", t("msg_ready")))
 
     def _mux(self, cap=None, vid=None, wav=None, copy_token=None, highlighter=None):
         cap = cap if cap is not None else self.cap
         vid = vid or self.video_path
         wav = wav or self.cap_path
+        try:
+            self._mux_once(cap, vid, wav, copy_token, highlighter)
+        finally:
+            # 合流不成功、成功、异常都一样：状态行从「已停止」回到就绪
+            self.q.put(("status", t("msg_ready")))
+
+    def _mux_once(self, cap, vid, wav, copy_token=None, highlighter=None):
         result = self._mux_recording(cap, vid, wav)
         if result is None:
             if vid:
