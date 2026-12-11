@@ -1820,6 +1820,11 @@ class Studio:
                                         state="readonly", width=5)
         self.cb_autostop.set("0")
         self.cb_autostop.pack(side="left")
+        # 录完的录像以前只能去文件夹里找；给一个「最近录像」入口，删也在这里删
+        recent = Button(row2, t("btn_recent_video") + " ▾", "ghost", self._recent_video_menu,
+                        width=104, height=30)
+        recent.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.btn_recent_video = recent
 
         c3 = Card(p, t("card_log"))
         c3.pack(fill="both", expand=True)
@@ -1829,6 +1834,58 @@ class Studio:
         self.txt_v.configure(state="disabled")
         self._placeholder(self.txt_v, t("ph_screen_log"))
         self._refresh_win_vid()
+
+    def _latest_recording(self):
+        """录像目录里最新的一段（按修改时间），没有就返回空串。"""
+        folder = getattr(self, "out_screen", "") or ""
+        newest, newest_mtime = "", -1.0
+        try:
+            with os.scandir(folder) as it:
+                for entry in it:
+                    if not entry.name.lower().endswith((".mp4", ".mov", ".mkv", ".avi", ".wmv")):
+                        continue
+                    stem = os.path.splitext(entry.name)[0].lower()
+                    if stem.endswith(("_hl", "_av")):
+                        continue
+                    try:
+                        mtime = entry.stat().st_mtime
+                    except OSError:
+                        continue
+                    if mtime > newest_mtime:
+                        newest, newest_mtime = entry.path, mtime
+        except OSError:
+            pass
+        return newest
+
+    def _recent_video_menu(self):
+        path = self._latest_recording()
+        menu = tk.Menu(self.root, tearoff=0)
+        if not path:
+            menu.add_command(label=t("msg_no_recording"), state="disabled")
+        else:
+            menu.add_command(label="%s  %s" % (t("btn_open_file"), shorten(os.path.basename(path), 40)),
+                             command=lambda: self._open_any(path))
+            menu.add_command(label=t("btn_open_dir"),
+                             command=lambda: self._open_any(os.path.dirname(path)))
+            menu.add_separator()
+            menu.add_command(label=t("btn_delete_file"),
+                             command=lambda: self._delete_media_files(
+                                 path, on_done=self._refresh_recent_video_hint))
+        try:
+            button = getattr(self, "btn_recent_video", None)
+            if button is not None:
+                menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def _refresh_recent_video_hint(self):
+        button = getattr(self, "btn_recent_video", None)
+        if button is None:
+            return
+        try:
+            button.set_text(t("btn_recent_video") + " ▾")
+        except Exception:
+            pass
 
     # ---------- 转写页 ----------
     def _page_text(self):
@@ -4091,30 +4148,29 @@ class Studio:
                 out.append(p)
         return out
 
-    def _delete_hist_file(self):
-        """删除选中的文件（连同派生物）。
+    def _delete_media_files(self, path, on_done=None):
+        """删除一个媒体文件连同它的派生物。返回删掉的件数（0 表示取消或失败）。
 
-        历史页以前只能「从历史移除」（只删索引，文件还在），录屏更是完全没有删除入口，
-        只能自己去文件夹里翻。这里补上真删，先确认、再逐条删，件数如实报出来。
+        历史页右键和录屏页「最近录像」共用这一条路径：确认文案、派生物清单、
+        失败处理都只有一份，两个入口不会给出不一样的件数。
         """
-        path = self._hist_selected_path()
         if not path:
-            return
+            return 0
         if not os.path.exists(path):
             # 文件已经不在了：只剩索引这条，直接清索引比弹「删除失败」有用
             try:
                 history.delete_by_path(path)
             except Exception as exc:
                 self.toast.show(t("msg_clean_failed") % exc, "err")
-                return
-            self._do_history_search()
-            self._refresh_hist_stats()
+                return 0
+            if on_done:
+                on_done()
             self.toast.show(t("msg_hist_entry_gone"), "warn")
-            return
+            return 0
         derived = self._hist_derived_files(path)
         if not messagebox.askyesno(
                 APP_NAME, t("msg_del_file_confirm") % (os.path.basename(path), len(derived))):
-            return
+            return 0
         gone = 0
         for target in [path] + derived:
             try:
@@ -4125,11 +4181,22 @@ class Studio:
             except Exception as exc:
                 self.toast.show(t("msg_delete_fail") % exc, "err")
                 break
-        self._do_history_search()
-        self._refresh_hist_stats()
+        if on_done:
+            on_done()
         if gone:
             self.toast.show(t("msg_deleted") if gone == 1
                             else t("msg_deleted_files") % gone, "ok")
+        return gone
+
+    def _delete_hist_file(self):
+        """删除选中的文件（连同派生物）。
+
+        历史页以前只能「从历史移除」（只删索引，文件还在），录屏更是完全没有删除入口，
+        只能自己去文件夹里翻。这里补上真删，先确认、再逐条删，件数如实报出来。
+        """
+        self._delete_media_files(self._hist_selected_path(),
+                                 on_done=lambda: (self._do_history_search(),
+                                                  self._refresh_hist_stats()))
 
     def _open_hist_selected(self, e=None):
         path = self._hist_selected_path()

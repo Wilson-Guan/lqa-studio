@@ -13603,3 +13603,62 @@ def test_history_delete_file_removes_sidecars_by_kind(studio_app, tmp_path, monk
     studio._delete_hist_file()
     assert sorted(p.name for p in shots.iterdir()) == ["s.png", "s_annotated.png", "s_diff.png", "s_suspect.png"]
     root.update()
+
+
+def test_recent_video_menu_opens_and_deletes(studio_app, tmp_path, monkeypatch):
+    """录屏页「最近录像」：打开/打开目录/删除，都能用在最新那一段上。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_screen = str(tmp_path)
+    newest = tmp_path / "take2.mp4"
+    older = tmp_path / "take1.mp4"
+    newest.write_bytes(b"x")
+    older.write_bytes(b"x")
+    (tmp_path / "take2_hl.mp4").write_bytes(b"x")
+    os.utime(str(older), (1, 1))
+    os.utime(str(newest), (2, 2))
+
+    assert studio._latest_recording() == str(newest), "应按修改时间取最新的一段，并跳过 _hl 派生物"
+
+    opened, deleted = [], []
+    monkeypatch.setattr(studio, "_open_any", lambda path: opened.append(path))
+    monkeypatch.setattr(studio, "_delete_media_files",
+                        lambda path, on_done=None: deleted.append(path) or 0)
+    items = {}
+
+    class FakeMenu:
+        def __init__(self, *a, **k):
+            self.labels = []
+
+        def add_command(self, label=None, command=None, state=None):
+            self.labels.append(label)
+            items[label] = command
+
+        def add_separator(self):
+            pass
+
+        def tk_popup(self, *a, **k):
+            pass
+
+        def grab_release(self):
+            pass
+
+    monkeypatch.setattr(L.tk, "Menu", FakeMenu)
+    studio._recent_video_menu()
+    assert any("take2.mp4" in label for label in items), items.keys()
+
+    open_cmd = next(cmd for label, cmd in items.items() if "take2.mp4" in label)
+    open_cmd()
+    assert opened == [str(newest)]
+    items[L.t("btn_open_dir")]()
+    assert opened[-1] == str(tmp_path)
+    items[L.t("btn_delete_file")]()
+    assert deleted == [str(newest)]
+
+    # 没有录像时菜单只给一条不可点的提示，不报错
+    monkeypatch.setattr(studio, "_latest_recording", lambda: "")
+    items.clear()
+    studio._recent_video_menu()
+    assert list(items) == [L.t("msg_no_recording")]
+    root.update()
