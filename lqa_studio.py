@@ -2594,7 +2594,7 @@ class Studio:
             return t("msg_export_locked") % (name or "?")
         return t("msg_export_fail") % exc
 
-    def _export_path(self, prefix, ext="csv", tag=""):
+    def _export_path(self, prefix, ext="csv"):
         """导出文件落输出目录（用户自己选的、一定可写），而不是安装目录。
 
         安装到 Program Files 时 HERE 不可写，一键导出只会报「导出失败」。
@@ -2605,9 +2605,8 @@ class Studio:
         except Exception:
             base = HERE
         # 同一秒连点两次导出会撞名互相覆盖，交给 unique_path 加 -1/-2
-        # tag 用来区分「同一份搜索的不同筛法」：带不带只看缺译、查的是哪个词
-        return unique_path(os.path.join(base, "%s%s_%s.%s" % (
-            prefix, tag, time.strftime("%Y%m%d_%H%M%S"), ext)))
+        return unique_path(os.path.join(base, "%s_%s.%s" % (
+            prefix, time.strftime("%Y%m%d_%H%M%S"), ext)))
 
     def _export_term_csv(self):
         results = getattr(self, "_term_results", None)
@@ -3065,7 +3064,7 @@ class Studio:
         truncated = len(rows) > LANG_EXPORT_CAP
         if truncated:
             rows = rows[:LANG_EXPORT_CAP]
-        path = self._export_path("lang_search", tag=self._lang_export_tag())
+        path = self._export_path("lang_search" + self._lang_export_tag())
         try:
             with _csv_writer(path) as writer:
                 writer.writerow(["idx", "key", "zh", "en"])
