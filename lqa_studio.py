@@ -1440,6 +1440,7 @@ class Studio:
         return out
 
     def _load_audio_list(self):
+        self._warn_out_dir_gone(self.out_audio, "audio")
         files = []
         try:
             for fn in os.listdir(self.out_audio):
@@ -1840,6 +1841,7 @@ class Studio:
         return newest
 
     def _recent_video_menu(self):
+        self._warn_out_dir_gone(getattr(self, "out_screen", "") or "", "screen")
         path = self._latest_recording()
         menu = tk.Menu(self.root, tearoff=0)
         if not path:
@@ -6329,24 +6331,36 @@ class Studio:
         self._gal_loaded = True
         self._load_gallery()
 
-    def _warn_out_dir_gone(self, folder):
-        """截图目录被删/换盘时提醒一次：画廊只会空着，看起来像「从来没截过图」。
+    OUT_DIR_LABELS = {"shot": "msg_out_dir_gone_shot",
+                      "audio": "msg_out_dir_gone_audio",
+                      "screen": "msg_out_dir_gone_screen"}
 
-        目录回来后复位标记，下次再丢还能再提醒一次。
+    def _warn_out_dir_gone(self, folder, kind="shot"):
+        """输出目录被删/换盘时提醒一次：列表只会空着，看起来像「什么都没做」。
+
+        截图、录音、录像三类目录各自记一次（`_out_dir_gone_warned` 存路径集合），
+        目录回来后从集合里去掉，下次再丢还能再提醒。
         """
+        warned = getattr(self, "_out_dir_gone_warned", None)
+        if not isinstance(warned, set):
+            warned = self._out_dir_gone_warned = set()
+        try:
+            key = os.path.normcase(os.path.abspath(folder or "."))
+        except Exception:
+            key = folder or ""
         try:
             gone = not os.path.isdir(folder)
         except Exception:
             gone = False
-        if gone:
-            if getattr(self, "_out_dir_gone_warned", False):
-                return
-            self._out_dir_gone_warned = True
-            msg = t("msg_out_dir_gone") % shorten(folder, 60)
-            self.status(msg)
-            self.toast.show(msg, "warn")
-        else:
-            self._out_dir_gone_warned = False
+        if not gone:
+            warned.discard(key)
+            return
+        if key in warned:
+            return
+        warned.add(key)
+        msg = t(self.OUT_DIR_LABELS.get(kind, "msg_out_dir_gone_shot")) % shorten(folder, 60)
+        self.status(msg)
+        self.toast.show(msg, "warn")
 
     def _load_gallery(self):
         try:
@@ -6355,7 +6369,7 @@ class Studio:
         except Exception:
             return
         d = self.out_shot
-        self._warn_out_dir_gone(d)
+        self._warn_out_dir_gone(d, "shot")
         files = []
         mt = {}
         try:

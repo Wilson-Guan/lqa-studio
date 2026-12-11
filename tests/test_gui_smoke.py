@@ -14130,15 +14130,20 @@ def test_gallery_warns_once_when_output_folder_is_gone(studio_app, tmp_path, mon
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
     studio._out_dir_gone_warned = False
 
-    studio._warn_out_dir_gone(gone)
-    assert shown == [(L.t("msg_out_dir_gone") % L.shorten(gone, 60), "warn")], shown
+    studio._warn_out_dir_gone(gone, "shot")
+    assert shown == [(L.t("msg_out_dir_gone_shot") % L.shorten(gone, 60), "warn")], shown
     assert studio.lb_status.cget("text") == shown[-1][0]
 
-    studio._warn_out_dir_gone(gone)          # 同一状态：不重复提示
+    studio._warn_out_dir_gone(gone, "shot")   # 同一状态：不重复提示
     assert len(shown) == 1, shown
 
+    # 另一个目录（录音）各自提醒一次，不因为截图那条已报过就被吞掉
+    other = str(tmp_path / "deleted_audio")
+    studio._warn_out_dir_gone(other, "audio")
+    assert shown[-1] == (L.t("msg_out_dir_gone_audio") % L.shorten(other, 60), "warn"), shown
+
     tmp_path.joinpath("deleted_shots").mkdir()
-    studio._warn_out_dir_gone(gone)
-    assert studio._out_dir_gone_warned is False
-    assert len(shown) == 1
+    studio._warn_out_dir_gone(gone, "shot")
+    assert shown[-1][0] != L.t("msg_out_dir_gone_shot") % L.shorten(gone, 60)
+    assert len(shown) == 2
     root.update()
