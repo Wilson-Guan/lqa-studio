@@ -4015,7 +4015,8 @@ class Studio:
             items.append((t("btn_preview"), self._preview_hist))
         if has_text:
             items.append((t("btn_copy_content"), self._copy_hist_text))
-        items += [(None, None), (t("btn_remove_from_hist"), self._remove_hist_selected)]
+        items += [(None, None), (t("btn_remove_from_hist"), self._remove_hist_selected),
+                  (t("btn_delete_file"), self._delete_hist_file)]
         return items
 
     def _hist_menu(self, e):
@@ -4061,6 +4062,74 @@ class Studio:
             self.toast.show(t("msg_hist_entry_gone"), "warn")
             return
         self.toast.show(t("msg_hist_removed") % shorten(name, 40), "ok")
+
+    HIST_IMAGE_EXTS = (".png", ".jpg", ".jpeg")
+    HIST_AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".flac")
+    HIST_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".wmv")
+
+    def _hist_derived_files(self, path):
+        """按类型列出同名的派生物：截图有标注/圈注/差异图，录音有切段，录屏有高亮/合流版。"""
+        ext = os.path.splitext(path)[1].lower()
+        stem = os.path.splitext(path)[0]
+        # 转写/OCR 文本可能落在自定义输出目录里，三类媒体都按同一套找法走
+        found = list(self._txt_candidates(path))
+        if ext in self.HIST_IMAGE_EXTS:
+            found.extend(self._shot_derived(path))
+        else:
+            if ext in self.HIST_AUDIO_EXTS:
+                found.append(stem + "_seg.wav")
+            elif ext in self.HIST_VIDEO_EXTS:
+                for suffix in ("hl", "av"):
+                    found.append("%s_%s%s" % (stem, suffix, os.path.splitext(path)[1]))
+        out, seen = [], set()
+        for p in found:
+            key = os.path.normcase(os.path.abspath(p))
+            if key in seen or os.path.normcase(key) == os.path.normcase(os.path.abspath(path)):
+                continue
+            if os.path.exists(p):
+                seen.add(key)
+                out.append(p)
+        return out
+
+    def _delete_hist_file(self):
+        """删除选中的文件（连同派生物）。
+
+        历史页以前只能「从历史移除」（只删索引，文件还在），录屏更是完全没有删除入口，
+        只能自己去文件夹里翻。这里补上真删，先确认、再逐条删，件数如实报出来。
+        """
+        path = self._hist_selected_path()
+        if not path:
+            return
+        if not os.path.exists(path):
+            # 文件已经不在了：只剩索引这条，直接清索引比弹「删除失败」有用
+            try:
+                history.delete_by_path(path)
+            except Exception as exc:
+                self.toast.show(t("msg_clean_failed") % exc, "err")
+                return
+            self._do_history_search()
+            self._refresh_hist_stats()
+            self.toast.show(t("msg_hist_entry_gone"), "warn")
+            return
+        derived = self._hist_derived_files(path)
+        if not messagebox.askyesno(
+                APP_NAME, t("msg_del_file_confirm") % (os.path.basename(path), len(derived))):
+            return
+        gone = 0
+        for target in [path] + derived:
+            try:
+                os.remove(target)
+                self._shot_window_titles.pop(target, None)
+                history.delete_by_path(target)
+                gone += 1
+            except Exception as exc:
+                self.toast.show(t("msg_delete_fail") % exc, "err")
+                break
+        self._do_history_search()
+        self._refresh_hist_stats()
+        if gone:
+            self.toast.show(t("msg_deleted") if gone == 1
+                            else t("msg_deleted_files") % gone, "ok")
 
     def _open_hist_selected(self, e=None):
         path = self._hist_selected_path()

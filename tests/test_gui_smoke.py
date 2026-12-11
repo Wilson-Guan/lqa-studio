@@ -13544,3 +13544,62 @@ def test_shot_derived_files_cover_stacked_suffixes(studio_app, tmp_path, monkeyp
     assert left == ["shot_2.png", "shot_2.txt", "shot_annotated_extra.png"], left
     assert len(deleted) == 6
     root.update()
+
+
+def test_history_delete_file_removes_sidecars_by_kind(studio_app, tmp_path, monkeypatch):
+    """历史页「删除文件」：按类型清掉派生物（截图/录音/录屏各一套），先确认再删。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shots = tmp_path / "out"
+    shots.mkdir()
+    txts = tmp_path / "txt"
+    txts.mkdir()
+    studio.st["txt_out_dir"] = str(txts)
+
+    for name in ("s.png", "s_annotated.png", "s_suspect.png", "s_diff.png"):
+        (shots / name).write_bytes(b"x")
+    (txts / "s.txt").write_text("ocr", encoding="utf-8")
+    for name in ("a.wav", "a_seg.wav"):
+        (shots / name).write_bytes(b"x")
+    (txts / "a.txt").write_text("transcript", encoding="utf-8")
+    for name in ("v.mp4", "v_hl.mp4", "v_av.mp4"):
+        (shots / name).write_bytes(b"x")
+    (txts / "v.txt").write_text("video transcript", encoding="utf-8")
+
+    assert sorted(os.path.basename(p) for p in studio._hist_derived_files(str(shots / "a.wav"))) == [
+        "a.txt", "a_seg.wav"]
+    assert sorted(os.path.basename(p) for p in studio._hist_derived_files(str(shots / "v.mp4"))) == [
+        "v.txt", "v_av.mp4", "v_hl.mp4"]
+    assert sorted(os.path.basename(p) for p in studio._hist_derived_files(str(shots / "s.png"))) == [
+        "s.txt", "s_annotated.png", "s_diff.png", "s_suspect.png"]
+
+    monkeypatch.setattr(L.history, "delete_by_path", lambda path: True)
+    monkeypatch.setattr(studio, "_do_history_search", lambda: None)
+    monkeypatch.setattr(studio, "_refresh_hist_stats", lambda: None)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+    studio._shot_window_titles = {}
+
+    def pick(path):
+        studio.lb_hist.delete(0, "end")
+        studio.lb_hist.insert("end", os.path.basename(path))
+        studio._hist_paths = [path]
+        studio.lb_hist.selection_clear(0, "end")
+        studio.lb_hist.selection_set(0)
+
+    asked = []
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: asked.append(a[1]) or False)
+    pick(str(shots / "a.wav"))
+    studio._delete_hist_file()
+    assert asked and (shots / "a.wav").exists(), "取消时不该删任何文件"
+
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    studio._delete_hist_file()
+    assert not (shots / "a.wav").exists() and not (shots / "a_seg.wav").exists()
+    assert not (txts / "a.txt").exists()
+    assert (shots / "v.mp4").exists(), "别的录像不该被牵连"
+
+    pick(str(shots / "v.mp4"))
+    studio._delete_hist_file()
+    assert sorted(p.name for p in shots.iterdir()) == ["s.png", "s_annotated.png", "s_diff.png", "s_suspect.png"]
+    root.update()
