@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.482"
+APP_VER = "1.8.483"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -504,13 +504,22 @@ def decode_16k(path, cancel=None):
 
 
 def _ver_tuple(version):
+    """版本号 → 可比较的元组；末尾的 0 去掉，位数不同也能正确比较。
+
+    以前直接返回 `tuple(int(x) ...)`：`1.8` 得到 `(1, 8)`，`1.8.0` 得到 `(1, 8, 0)`，
+    Python 元组比较认为 `(1, 8) < (1, 8, 0)`——同一个版本会被判成「有新版本」，
+    用户每次检查更新都被提示一次其实并不存在的升级。
+    """
     if not isinstance(version, str) or not re.fullmatch(
             r"[vV]?[0-9]+(?:\.[0-9]+)*", version):
         return None
     try:
-        return tuple(int(part) for part in version.lstrip("vV").split("."))
+        parts = [int(part) for part in version.lstrip("vV").split(".")]
     except ValueError:
         return None
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
 
 
 DEFAULT_UPDATE_REPO = "Wilson-Guan/lqa-studio"

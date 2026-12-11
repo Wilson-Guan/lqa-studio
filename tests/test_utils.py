@@ -1460,3 +1460,73 @@ def test_langpack_summary_flags_tiny_and_temp_libraries(tmp_path, monkeypatch):
     assert health["error"] and health["looks_wrong"] is True
 
     assert utils.langpack_summary("")["looks_wrong"] is False
+
+
+@pytest.mark.parametrize(("current", "latest", "newer"), [
+    ("1.8", "1.8.0", False),          # 位数不同但版本相同：以前会误报「有新版本」
+    ("1.8.0", "1.8", False),
+    ("1.0.0.0", "1", False),
+    ("1.8.9", "1.8.10", True),        # 按数字比，不按字符串比
+    ("1.8.10", "1.8.9", False),
+    ("1.10", "1.9.5", False),
+    ("v1.8.482", "1.8.483", True),
+    ("1.8.482", "v1.8.482", False),
+])
+def test_version_tuple_compares_equal_versions_as_equal(current, latest, newer):
+    import utils
+
+    assert (utils._ver_tuple(latest) > utils._ver_tuple(current)) is newer
+
+
+@pytest.mark.parametrize("bad", ["", "  ", "1.8.", "1..8", "v", "1.8a", None, 1.8, "版本 1.8"])
+def test_version_tuple_rejects_junk(bad):
+    import utils
+
+    assert utils._ver_tuple(bad) is None
+
+
+def _zip_package(tmp_path, members, name="pkg.zip"):
+    """按 (成员名, 内容或 None=目录) 造一个 zip，返回打开的文件对象。"""
+    import zipfile
+
+    path = tmp_path / name
+    with zipfile.ZipFile(path, "w") as zf:
+        for member, body in members:
+            if body is None:
+                zf.writestr(zipfile.ZipInfo(member + "/"), b"")
+            else:
+                zf.writestr(member, body)
+    return zipfile.ZipFile(path)
+
+
+@pytest.mark.parametrize(("members", "safe"), [
+    ([("LQA Studio/LQA Studio.exe", b"x"), ("LQA Studio/_internal/a.pyd", b"x")], True),
+    ([("../evil.exe", b"x")], False),
+    ([("LQA Studio/../../evil.exe", b"x")], False),
+    ([("/etc/passwd", b"x")], False),
+    ([("C:/Windows/evil.exe", b"x")], False),
+    ([("LQA Studio/a.exe", b"x"), ("LQA Studio/a.exe", b"y")], False),
+    ([("LQA Studio/a", b"x"), ("LQA Studio/a/b.exe", b"y")], False),
+])
+@pytest.mark.filterwarnings("ignore:Duplicate name:UserWarning")
+def test_update_zip_paths_are_checked(tmp_path, members, safe):
+    """更新包解压前必须挡住路径穿越、绝对路径、重名与文件/目录冲突。"""
+    import utils
+
+    with _zip_package(tmp_path, members) as package:
+        assert utils._zip_members_are_safe(package, str(tmp_path / "stage")) is safe
+
+
+def test_update_zip_rejects_symlink_member(tmp_path):
+    import stat
+    import zipfile
+
+    import utils
+
+    path = tmp_path / "link.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        info = zipfile.ZipInfo("LQA Studio/link")
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        zf.writestr(info, "C:/Windows/system32")
+    with zipfile.ZipFile(path) as package:
+        assert utils._zip_members_are_safe(package, str(tmp_path / "stage")) is False
