@@ -13268,3 +13268,64 @@ def test_gui_ignores_but_reports_unknown_startup_flags():
     assert L.gui_unknown_flags(["lqa_studio.py", "--lang-seach", "受损"]) == ["--lang-seach"]
     # 只抓开关形式；裸词（比如误带上的文件名）不算参数错误
     assert L.gui_unknown_flags(["lqa_studio.py", "notes.txt"]) == []
+
+
+def test_watch_ocr_reports_result_as_toast(studio_app, monkeypatch):
+    """监听目录处理完一张图，要在任何页面都能看到结果（不只写进日志框）。"""
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = __import__("queue").Queue()
+    monkeypatch.setattr(studio, "_ocr_claim", lambda path: True)
+    monkeypatch.setattr(studio, "_ocr_release", lambda path: None)
+    monkeypatch.setattr(studio, "_ocr_guard", lambda: __import__("contextlib").nullcontext())
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: None)
+    monkeypatch.setattr(L, "run_hidden",
+                        lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="受损\n背包\n", stderr=""))
+
+    studio._watch_ocr("C:/shots/bag.png")
+    messages = []
+    while not studio.q.empty():
+        kind, payload = studio.q.get_nowait()
+        if kind == "toast":
+            messages.append(payload)
+    assert (L.t("msg_watch_ocr_done") % ("bag.png", 4), "ok") in messages, messages
+
+    monkeypatch.setattr(L, "run_hidden",
+                        lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="  \n", stderr=""))
+    studio._watch_ocr("C:/shots/empty.png")
+    messages = []
+    while not studio.q.empty():
+        kind, payload = studio.q.get_nowait()
+        if kind == "toast":
+            messages.append(payload)
+    assert (L.t("msg_watch_ocr_empty") % "empty.png", "warn") in messages, messages
+    root.update()
+
+
+def test_watch_transcribe_reports_result_as_toast(studio_app, monkeypatch):
+    import queue as _q
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio._watch_q = _q.Queue()
+    studio._watch_lock = __import__("threading").Lock()
+    studio._watch_worker = None
+    studio._watch_q.put("C:/audio/a.wav")
+    studio._watch_q.put("C:/audio/b.wav")
+    results = iter(["C:/audio/a.txt", False])
+    monkeypatch.setattr(studio, "_transcribe", lambda *a, **k: next(results))
+
+    studio._watch_worker_loop()
+    messages = []
+    while not studio.q.empty():
+        kind, payload = studio.q.get_nowait()
+        if kind == "toast":
+            messages.append(payload)
+    assert (L.t("msg_watch_trans_done") % "a.wav", "ok") in messages, messages
+    assert (L.t("msg_watch_trans_fail") % ("b.wav", ""), "err") in messages, messages
+    root.update()

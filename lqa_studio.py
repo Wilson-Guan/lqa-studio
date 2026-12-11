@@ -8878,8 +8878,16 @@ class Studio:
                 detail = " ".join((result.stderr or "").split())[:200]
                 raise RuntimeError(detail or "tesseract (%d)" % result.returncode)
             text = (result.stdout or "").strip()
+            name = os.path.basename(path)
             self._hist_add("shot", path, text)
-            self.q.put(("log_lang", "OCR %s：\n%s" % (os.path.basename(path), text[:200])))
+            self.q.put(("log_lang", "OCR %s：\n%s" % (name, text[:200])))
+            # 监听目录的结果要能在任何页面看到：以前只写进「语言包」页的日志框，
+            # 人在截图页等结果时完全不知道这张图处理完没有
+            if text:
+                self.q.put(("toast", (t("msg_watch_ocr_done")
+                                      % (name, len(text.replace("\n", ""))), "ok")))
+            else:
+                self.q.put(("toast", (t("msg_watch_ocr_empty") % name, "warn")))
             # 手动 OCR 会落一份同名 txt，监听目录这条自动化路径以前不落：
             # 之后在截图页打开这张图，结果框是空的（只有索引里还有文字）
             if text:
@@ -8892,7 +8900,10 @@ class Studio:
         except Exception as error:
             detail = str(error)
             append_failure_log(log_dir(), "ocr", detail)
-            self.q.put(("log_lang", tr("OCR 失败 %s：%s") % (os.path.basename(path), detail)))
+            name = os.path.basename(path)
+            self.q.put(("log_lang", tr("OCR 失败 %s：%s") % (name, detail)))
+            self.q.put(("toast", (t("msg_watch_ocr_fail")
+                                  % (name, " ".join(detail.split())[:60]), "err")))
         finally:
             self._ocr_release(path)
 
@@ -8913,10 +8924,19 @@ class Studio:
                 except queue.Empty:
                     self._watch_worker = None
                     return
+            name = os.path.basename(path)
             try:
-                self._transcribe(path, "log_watch_t", cancel=threading.Event())
+                saved = self._transcribe(path, "log_watch_t", cancel=threading.Event())
             except Exception as e:
-                self.q.put(("log_watch_t", tr("监听转写失败 %s：%s") % (os.path.basename(path), e)))
+                self.q.put(("log_watch_t", tr("监听转写失败 %s：%s") % (name, e)))
+                self.q.put(("toast", (t("msg_watch_trans_fail")
+                                      % (name, " ".join(str(e).split())[:60]), "err")))
+                continue
+            # 排队静默转写，跑完也给一句：否则在录音页/截图页等着的人只能凭日志猜
+            if saved:
+                self.q.put(("toast", (t("msg_watch_trans_done") % name, "ok")))
+            elif saved is False:
+                self.q.put(("toast", (t("msg_watch_trans_fail") % (name, ""), "err")))
 
     def _claim_job(self, key, label=""):
         """长任务防重入：同一个 key 在跑时返回 False 并提示一句。
