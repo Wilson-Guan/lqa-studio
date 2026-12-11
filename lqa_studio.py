@@ -9508,6 +9508,19 @@ def _cli_print_err(text):
         pass
 
 
+GUI_LAUNCH_FLAGS = ("--lite", "--shot-once", "--smoke-shot", "--smoke-win-shot",
+                    "--smoke-video")
+
+
+def gui_unknown_flags(argv, known=GUI_LAUNCH_FLAGS):
+    """开界面这条路上不认识的参数，比如把 `--lang-search` 写成 `--lang-seach`。
+
+    不拦着开窗（用户多半是双击快捷方式、或者脚本里多带了一个开关），
+    但也不能当没发生：静默进界面，脚本会以为查询跑过了。回到界面上给一句提示。
+    """
+    return [raw for raw in argv[1:] if raw.startswith("-") and raw not in known]
+
+
 def cli_unknown_flags(argv, values=(), switches=()):
     """挑出这个模式下不认识的 `--xxx` 参数。
 
@@ -9766,6 +9779,10 @@ def main():
     apply_ttk_style(root)
     _install_crash_log(root)
     app = Studio(root)
+    unknown_gui = gui_unknown_flags(sys.argv)
+    if unknown_gui:
+        # 参数写错（--lang-seach）：窗口照开，但要说清楚这个参数没人认，别让脚本以为跑过了
+        app.toast.show(t("msg_unknown_arg") % unknown_gui[0], "warn")
     dark_titlebar(root, dark=(_theme != "light"))
 
     def on_close():

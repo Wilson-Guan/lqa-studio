@@ -13256,3 +13256,15 @@ def test_lang_export_filename_shows_keyword_and_missing_filter(
     missing = [n for n in names if n.endswith(".csv") and "missing" in n]
     assert missing and "受损" in missing[0], names
     root.update()
+
+
+def test_gui_ignores_but_reports_unknown_startup_flags():
+    """开界面这条路遇到不认识的开关要报出来（拼错的 --lang-seach 不能静默进界面）。"""
+    import lqa_studio as L
+
+    assert L.gui_unknown_flags(["lqa_studio.py"]) == []
+    assert L.gui_unknown_flags(["lqa_studio.py", "--lite", "--shot-once"]) == []
+    assert L.gui_unknown_flags(["lqa_studio.py", "--smoke-video"]) == []
+    assert L.gui_unknown_flags(["lqa_studio.py", "--lang-seach", "受损"]) == ["--lang-seach"]
+    # 只抓开关形式；裸词（比如误带上的文件名）不算参数错误
+    assert L.gui_unknown_flags(["lqa_studio.py", "notes.txt"]) == []
