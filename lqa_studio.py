@@ -6292,10 +6292,46 @@ class Studio:
     SHOT_DERIVED_TAGS = ("_annotated", "_suspect", "_diff")
 
     def _shot_derived(self, path):
-        """截图的同名派生物：OCR 文本、标注图、圈注图、差异图。"""
+        """截图的同名派生物：OCR 文本、标注图、圈注图、差异图。
+
+        后缀可以叠加：在 `x_annotated.png` 上再跑一次判读圈注会出 `x_annotated_suspect.png`，
+        只按「原图 + 一个后缀」拼名字会漏掉它，删完画廊里还留着一张。
+        所以按「词干以原图开头、剩下部分全是已知后缀」判断，叠几层都能认出来。
+        """
         stem, ext = os.path.splitext(path)
-        names = [stem + ".txt"] + [stem + tag + ext for tag in self.SHOT_DERIVED_TAGS]
-        return [p for p in names if os.path.exists(p)]
+        folder, base = os.path.split(stem)
+        tags = tuple(tag.lower() for tag in self.SHOT_DERIVED_TAGS)
+        ext = ext.lower()
+
+        def is_derived_stem(other_stem):
+            if not other_stem or not other_stem.lower().startswith(base.lower()):
+                return False
+            rest = other_stem[len(base):].lower()
+            while rest:
+                for tag in tags:
+                    if rest.startswith(tag):
+                        rest = rest[len(tag):]
+                        break
+                else:
+                    return False
+            return True
+
+        found = []
+        try:
+            names = os.listdir(folder or ".")
+        except OSError:
+            names = []
+        for name in names:
+            other_stem, other_ext = os.path.splitext(name)
+            if other_stem == base or not is_derived_stem(other_stem):
+                continue
+            if other_ext.lower() not in (ext, ".txt"):
+                continue
+            found.append(os.path.join(folder, name))
+        plain_txt = stem + ".txt"
+        if os.path.exists(plain_txt) and plain_txt not in found:
+            found.append(plain_txt)
+        return found
 
     def _del_gal(self, path):
         """删除截图：先确认（不可恢复），连同名派生物一起删，并清掉历史索引。"""

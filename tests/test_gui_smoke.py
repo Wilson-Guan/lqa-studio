@@ -13513,3 +13513,34 @@ def test_diff_transcript_shows_word_diff_against_file(studio_app, tmp_path, monk
     studio._diff_transcript()
     assert shown == [(L.t("msg_need_text"), "warn")]
     root.update()
+
+
+def test_shot_derived_files_cover_stacked_suffixes(studio_app, tmp_path, monkeypatch):
+    """派生物后缀会叠加：在标注图上再跑判读圈注会出 `x_annotated_suspect.png`，删图时要一起清掉。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    for name in ("shot.png", "shot.txt", "shot_annotated.png", "shot_suspect.png",
+                 "shot_annotated_suspect.png", "shot_diff.png",
+                 "shot_annotated_extra.png", "shot_2.png", "shot_2.txt"):
+        (tmp_path / name).write_bytes(b"x")
+
+    got = sorted(os.path.basename(p) for p in studio._shot_derived(str(tmp_path / "shot.png")))
+    assert got == ["shot.txt", "shot_annotated.png", "shot_annotated_suspect.png",
+                   "shot_diff.png", "shot_suspect.png"], got
+    # 别的截图与其 OCR 文本不受牵连
+    assert "shot_2.png" not in got and "shot_2.txt" not in got
+
+    deleted = []
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(L.history, "delete_by_path", lambda path: deleted.append(path))
+    monkeypatch.setattr(studio, "_load_gallery", lambda: None)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+    studio._shot_window_titles = {}
+
+    studio._del_gal(str(tmp_path / "shot.png"))
+    # history.db 是本用例的索引库（conftest 指向 tmp_path），不是截图派生物
+    left = sorted(p.name for p in tmp_path.iterdir() if p.name != "history.db")
+    assert left == ["shot_2.png", "shot_2.txt", "shot_annotated_extra.png"], left
+    assert len(deleted) == 6
+    root.update()
