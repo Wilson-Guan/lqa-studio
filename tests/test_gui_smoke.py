@@ -13836,3 +13836,34 @@ def test_history_row_copy_includes_kind_time_and_size(studio_app, monkeypatch):
     studio._copy_hist_row()
     assert shown[-1] == (L.t("msg_pick_row"), "warn")
     root.update()
+
+
+def test_transcribe_resets_status_after_stop_and_finish(studio_app, monkeypatch):
+    """「停止」把状态行改成「正在停止…」后，转写线程结束必须归位，不能一直停在那句上。"""
+    import queue as _q
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio._trans_busy = True
+    studio._trans_cancel.clear()
+    studio.stop_transcribe()
+    assert studio.lb_status.cget("text") == L.t("status_stopping")
+
+    monkeypatch.setattr(studio, "_transcribe", lambda *a, **k: None)
+    studio._transcribe_job("C:/audio/a.wav", "en")
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    assert ("status", L.t("msg_ready")) in messages, messages
+    assert studio._trans_busy is False
+
+    # 录音列表的「重新转写」也一样：跑完把「重新转写中…」换掉
+    studio.q = _q.Queue()
+    studio._retranscribe_job("C:/audio/a.wav")
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    assert ("status", L.t("msg_ready")) in messages, messages
+    root.update()

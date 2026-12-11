@@ -1602,8 +1602,14 @@ class Studio:
         self.txt_a.configure(state="normal")
         self.txt_a.delete("1.0", "end")
         self.txt_a.configure(state="disabled")
-        threading.Thread(target=self._transcribe, args=(path, "log_a"),
-                         kwargs={"cancel": threading.Event()}, daemon=True).start()
+        threading.Thread(target=self._retranscribe_job, args=(path,), daemon=True).start()
+
+    def _retranscribe_job(self, path):
+        try:
+            self._transcribe(path, "log_a", cancel=threading.Event())
+        finally:
+            # 状态行被改写成「重新转写中…」：跑完要归位
+            self.q.put(("status", t("msg_ready")))
 
     def _rec_hover(self, v):
         self._rec_hovered = v
@@ -7971,6 +7977,9 @@ class Studio:
             self._transcribe(path, "log_t", lang=lang, bind_edit_target=True)
         finally:
             self._trans_busy = False
+            # 「停止」会把状态行改成「正在停止…」，转写线程结束时必须归位，
+            # 否则跑完/停下之后状态行一直停在那句话上
+            self.q.put(("status", t("msg_ready")))
 
     def _save_transcript_before_discard(self):
         edit = self._pending_transcript_edit()
