@@ -14011,3 +14011,26 @@ def test_batch_push_failure_carries_hint(studio_app, tmp_path, monkeypatch):
                for line in logged), logged
     assert studio._push_busy is False
     root.update()
+
+
+def test_langdb_message_says_which_path_is_gone(studio_app, tmp_path, monkeypatch):
+    """语言包库用不了时要分清「没设置」和「路径失效」，后者把路径说出来。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.st["langpack_db"] = ""
+    assert studio._langdb_problem_message() == L.t("msg_no_langdb")
+
+    gone = str(tmp_path / "lp_gone.db")
+    studio.st["langpack_db"] = gone
+    message = studio._langdb_problem_message()
+    assert message == L.t("msg_langdb_gone") % L.shorten(gone, 60)
+    assert "lp_gone.db" in message
+
+    # 搜索入口用的是同一句话
+    studio.var_lang.set("damage")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._do_lang_search()
+    assert shown[-1] == (message, "err")
+    root.update()

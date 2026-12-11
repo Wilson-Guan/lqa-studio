@@ -2263,6 +2263,17 @@ class Studio:
         if self.var_lang.get().strip():
             self._do_lang_search()
 
+    def _langdb_problem_message(self):
+        """语言包库用不了时的一句话：分「没设置」和「路径失效」。
+
+        以前两种情况都说「不存在，去设置里指定」——路径失效时（库被删、放在临时目录、
+        盘符没挂上）用户看不到到底是哪个路径错了，只能猜。
+        """
+        db = (self.st.get("langpack_db") or "").strip()
+        if not db:
+            return t("msg_no_langdb")
+        return t("msg_langdb_gone") % shorten(db, 60)
+
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
         if not q:
@@ -2277,7 +2288,7 @@ class Studio:
             save_settings(self.st)
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show(t("msg_no_langdb"), "err")
+            self.toast.show(self._langdb_problem_message(), "err")
             self._lang_reset_results(tr("数据库不存在：%s") % db)
             return
         # 多关键词：空格分隔，AND 语义（每一列都要各自命中全部词才算匹配）
@@ -2718,7 +2729,7 @@ class Studio:
     def _do_ph_check(self):
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show(t("msg_no_langdb"), "err")
+            self.toast.show(self._langdb_problem_message(), "err")
             return
         if not self._claim_job("ph", tr("格式校验")):
             return
@@ -3243,7 +3254,7 @@ class Studio:
             import terminology
             db = self.st.get("langpack_db", "")
             if not db or not os.path.exists(db):
-                self.q.put(("toast", (t("msg_no_langdb"), "err")))
+                self.q.put(("toast", (self._langdb_problem_message(), "err")))
                 return
             terms = terminology.load_terms()
             warn = getattr(terminology, "LAST_FETCH_ERROR", "")
@@ -3294,7 +3305,7 @@ class Studio:
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show(t("msg_no_langdb"), "err")
+            self.toast.show(self._langdb_problem_message(), "err")
             return
         if not self._claim_job("quotes", t("btn_quotes_check")):
             return
@@ -6068,7 +6079,7 @@ class Studio:
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show(t("msg_no_langdb"), "err")
+            self.toast.show(self._langdb_problem_message(), "err")
             return
         self.status(tr("匹配语言包中…"))
         threading.Thread(target=self._ocr_match_worker, args=(text, db, "log_t"), daemon=True).start()
@@ -7453,7 +7464,7 @@ class Studio:
             return
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
-            self.toast.show(t("msg_no_langdb"), "err")
+            self.toast.show(self._langdb_problem_message(), "err")
             return
         self.status(tr("匹配语言包中…"))
         threading.Thread(target=self._ocr_match_worker, args=(text, db),
