@@ -102,6 +102,9 @@ def test_watch_ocr_does_not_index_output_from_failed_process(
     assert failure_log.call_args.args[1:] == ("ocr", detail)
     assert studio.q.get_nowait() == (
         "log_lang", studio_module.tr("OCR 失败 %s：%s") % (source.name, detail))
+    # 失败也要在界面上说一句：光写日志，人在别的页面根本不知道这张图没处理成
+    assert studio.q.get_nowait() == (
+        "toast", (studio_module.t("msg_watch_ocr_fail") % (source.name, detail[:60]), "err"))
     assert studio.q.empty()
 
     engine.return_value = SimpleNamespace(returncode=0, stdout="  合成 OCR 正文\n", stderr="notice")
