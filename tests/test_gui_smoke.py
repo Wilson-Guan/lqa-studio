@@ -14059,3 +14059,61 @@ def test_missing_langdb_says_gone_in_page_and_startup_warning(
     studio._warn_langpack_health()
     assert shown and L.t("msg_langdb_gone_short") in shown[-1][0], shown
     root.update()
+
+
+def test_transcribe_warns_when_output_dir_is_gone(studio_app, tmp_path, monkeypatch):
+    """自定义转写目录被删/换盘时要说清楚「这次存到媒体同目录」，不能静默改位置。"""
+    import queue as _q
+
+    import numpy as np
+
+    import lqa_studio as L
+    import utils
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio.st["txt_out_dir"] = str(tmp_path / "gone_dir")
+    media = tmp_path / "take.wav"
+    media.write_bytes(b"RIFF" + b"\0" * 64)
+
+    monkeypatch.setattr(L, "decode_16k", lambda path, cancel: np.zeros(16000, dtype="float32"))
+
+    class Seg:
+        start, end, text = 0.0, 1.0, "Hello."
+
+    class Model:
+        def transcribe(self, chunk, **kw):
+            return [Seg()], {}
+
+    studio._get_model = lambda model: Model()
+    studio._hist_update_text = lambda *a, **k: None
+    studio._preserve_manual_transcript = lambda: False
+    studio._trans_lock = __import__("threading").Lock()
+
+    saved = tmp_path / "take.txt"
+    real_target = utils.text_out_target
+
+    def fake_target(media_path, out_dir, text=""):
+        # 目录不存在 → 和真实实现一样回退到媒体同目录
+        assert not studio.st["txt_out_dir"] or not __import__("os").path.isdir(studio.st["txt_out_dir"])
+        return real_target(media_path, "", text)
+
+    monkeypatch.setattr(L, "text_out_target", fake_target)
+
+    studio._transcribe(str(media), "log_t", quiet=False)
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    # 队列里既有两元的 (kind, 值)，也有三元 (kind, sink/子项, 值)：拆包前先看长度
+    flat = []
+    for item in messages:
+        if item[0] == "log_t" and len(item) == 2:
+            flat.append(item[1])
+        elif item[0] == "toast":
+            flat.append(item[1][0] if isinstance(item[1], tuple) else item[1])
+    expected = L.t("msg_txt_dir_gone") % L.shorten(str(tmp_path / "gone_dir"), 50)
+    assert any(expected in text for text in flat), flat
+    assert any(item[0] == "toast" and isinstance(item[1], tuple) and item[1][1] == "warn"
+               for item in messages), messages
+    assert saved.exists(), "回退保存的文件应该落在媒体同目录"
+    root.update()

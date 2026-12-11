@@ -7930,6 +7930,13 @@ class Studio:
                 return TRANSCRIBE_NO_SPEECH
             body = "\n".join(lines)
             out_dir = self.st.get("txt_out_dir", "")
+            if out_dir and not os.path.isdir(out_dir):
+                # 自定义输出目录被删/换盘：`text_out_target` 会静默回退到媒体同目录，
+                # 结果文件不会出现在用户以为的地方，必须说清楚
+                gone = t("msg_txt_dir_gone") % shorten(out_dir, 50)
+                self.q.put((sink, gone))
+                if not quiet:
+                    self.q.put(("toast", (gone, "warn")))
             default_name = os.path.splitext(os.path.basename(path))[0] + ".txt"
             out_txt, save_error = _save_generated_text(path, out_dir, body)
             saved = save_error is None
