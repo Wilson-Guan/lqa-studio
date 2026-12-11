@@ -9558,11 +9558,14 @@ class Studio:
             data = dict(self.st)
             # 以前只剔除飞书 token：llm_api_key / hf_token 会被原样写进导出文件，
             # 传给同事就等于把密钥发出去了
+            stripped = [k for k in SECRET_KEYS + ("feishu_sheet",) if k in data]
             for k in SECRET_KEYS + ("feishu_sheet",):
                 data.pop(k, None)
             with _staged_export(path, prefix=".lqa-settings-", replace_existing=True) as fh:
                 json.dump(data, fh, ensure_ascii=False, indent=2)
-            self.toast.show(t("msg_cfg_exported"), "ok")
+            # 回执要说清剔掉了什么：只提「飞书 token」会让用户以为 llm key / HF token 也一起带走了
+            self.toast.show((t("msg_cfg_exported_secrets") % len(stripped)) if stripped
+                            else t("msg_cfg_exported_all"), "ok")
         except Exception as e:
             self.toast.show(t("msg_cfg_export_fail") % e, "err")
 
@@ -9575,11 +9578,16 @@ class Studio:
                 data = json.load(fh)
             if not isinstance(data, dict):
                 raise ValueError(tr("不是设置文件（顶层应为键值表）"))
+            kept_local = [k for k in ("feishu_token", "feishu_sheet")
+                          if not data.get(k) and self.st.get(k)]
             for k in ("feishu_token", "feishu_sheet"):
                 if not data.get(k) and self.st.get(k):
                     data[k] = self.st[k]
             msg = self._apply_settings_dict(data, "msg_cfg_imported")
             if msg:
+                if kept_local:
+                    # 文件里没有飞书配置：本机原来的会留着，说一句免得用户以为被清空
+                    msg += " · " + t("msg_cfg_kept_local") % len(kept_local)
                 self.toast.show(msg, "ok")
         except Exception as e:
             self.toast.show(t("msg_cfg_import_fail") % e, "err")

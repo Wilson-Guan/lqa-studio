@@ -6894,7 +6894,10 @@ def test_export_settings_only_publishes_complete_backup(studio_app, monkeypatch,
         data = json.loads(target.read_text(encoding="utf-8"))
         assert data["shot_module"] == "测试 · 확인"
         assert all(key not in data for key in keys_to_remove)
-        shown.assert_called_once_with(studio_module.t("msg_cfg_exported"), "ok")
+        # 回执会说明剔掉了几个密钥项
+        message, kind = shown.call_args.args
+        assert kind == "ok"
+        assert message == studio_module.t("msg_cfg_exported_secrets") % len(keys_to_remove), message
     else:
         message, kind = shown.call_args.args
         assert shown.call_count == 1 and kind == "err"
@@ -14180,4 +14183,41 @@ def test_reset_settings_says_which_paths_were_kept(studio_app, monkeypatch):
     shown.clear()
     studio.reset_settings()
     assert shown[-1] == (L.t("msg_reset_done"), "ok")
+    root.update()
+
+
+def test_import_settings_keeps_local_feishu_and_says_so(studio_app, tmp_path, monkeypatch):
+    """导入别人的配置：本机飞书 token/表格会保留，提示里要说一句。"""
+    import json as _json
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.st["feishu_token"] = "tok-local"
+    studio.st["feishu_sheet"] = "sht-local"
+    src = tmp_path / "others.json"
+    src.write_text(_json.dumps({"shot_module": "别人的模块"}), encoding="utf-8")
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(src))
+    monkeypatch.setattr(L, "save_settings", lambda settings: True)
+    monkeypatch.setattr(studio, "_dirs", lambda: None)
+    monkeypatch.setattr(studio, "_apply_watch_setting", lambda: None)
+    monkeypatch.setattr(studio, "_refresh_backup_row", lambda: None)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.import_settings()
+    text, kind = shown[-1]
+    assert kind == "ok"
+    assert text.startswith(L.t("msg_cfg_imported")), text
+    assert L.t("msg_cfg_kept_local") % 2 in text, text
+    assert studio.st["feishu_token"] == "tok-local"
+    assert studio.st["feishu_sheet"] == "sht-local"
+
+    # 文件里自带飞书配置时不追加那句
+    src.write_text(_json.dumps({"feishu_token": "tok-file", "feishu_sheet": "sht-file"}),
+                   encoding="utf-8")
+    shown.clear()
+    studio.import_settings()
+    assert L.t("msg_cfg_kept_local") % 2 not in shown[-1][0]
+    assert studio.st["feishu_token"] == "tok-file"
     root.update()
