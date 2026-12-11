@@ -1966,6 +1966,8 @@ class Studio:
         more = Button(delivery, t("btn_more") + " ▾", "ghost", show_more, width=80, height=32)
         more.pack(side="left")
         menu = tk.Menu(more, tearoff=0)
+        # 写 bug 单时多数只要台词：给一条去掉 `[起-止]` 前缀的复制
+        menu.add_command(label=t("btn_copy_plain"), command=self._copy_plain_transcript)
         menu.add_command(label=t("btn_open_txt"),
                          command=lambda: self._open_last_txt(use_transcript_target=True))
         menu.add_command(label=t("btn_open_txt_dir"), command=self._open_txt_dir)
@@ -5777,6 +5779,25 @@ class Studio:
             return
         if copy_text(text):
             self.toast.show(t("msg_copied") % len(text), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
+
+    def _plain_transcript(self, text):
+        """去掉每行开头的 `[起-止]` 时间轴；没有时间轴的行（手写备注）原样留下。"""
+        out = []
+        for raw in str(text or "").splitlines():
+            timing = match_transcript_timing(raw)
+            out.append(raw[timing[0].end():].strip() if timing else raw.rstrip())
+        return chr(10).join(out).strip()
+
+    def _copy_plain_transcript(self):
+        text = "" if getattr(self.txt_t, "_ph", False) else self.txt_t.get("1.0", "end")
+        body = self._plain_transcript(text)
+        if not body:
+            self.toast.show(t("msg_need_text"), "warn")
+            return
+        if copy_text(body):
+            self.toast.show(t("msg_copied_plain") % len(body), "ok")
         else:
             self.toast.show(t("msg_copy_failed"), "err")
 

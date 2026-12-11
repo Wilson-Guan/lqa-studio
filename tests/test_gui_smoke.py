@@ -13734,3 +13734,34 @@ def test_copy_shot_image_puts_current_shot_on_clipboard(studio_app, tmp_path, mo
     studio._copy_shot_image()
     assert shown[-1] == (L.t("msg_pick_shot"), "warn")
     root.update()
+
+
+def test_copy_plain_transcript_strips_timecodes(studio_app, monkeypatch):
+    """复制（不带时间轴）：只去掉行首 `[起-止]`，手写备注保留。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0",
+                        "[ 0.00- 1.50] Start the game.\n"
+                        "[ 1.50- 2.20] 这里是他说话\n"
+                        "（备注：背景音太吵）\n")
+    studio.txt_t._ph = False
+
+    got = []
+    monkeypatch.setattr(L, "copy_text", lambda text: got.append(text) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._copy_plain_transcript()
+    body = got[-1]
+    assert "Start the game." in body and "这里是他说话" in body
+    assert "[ 0.00" not in body and "1.50" not in body
+    assert "（备注：背景音太吵）" in body, "没有时间轴的行要原样留下"
+    assert shown[-1] == (L.t("msg_copied_plain") % len(body), "ok")
+
+    studio.txt_t.delete("1.0", "end")
+    studio._copy_plain_transcript()
+    assert shown[-1] == (L.t("msg_need_text"), "warn")
+    root.update()
