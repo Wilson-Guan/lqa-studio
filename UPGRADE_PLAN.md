@@ -131,6 +131,14 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-11 · 命令行写错开关就报错，v1.8.479）
+
+- `--lang-search` 的参数靠 `"--x" in sys.argv` 逐个判断，不认识的开关一律忽略：`--only-emptyy`、`--colr zh` 都能退出码 0 并输出「全部命中」，脚本据此误判覆盖率。
+- 新增 `cli_unknown_flags(argv, values, switches)` 两栏扫描；`--lang-search` 解析前先扫一遍，stderr 报出具体那个参数与本模式支持清单，退出码 2；GUI 启动、`--self-check`、`--prune-history` 未动。
+- 对照：基线两种拼错都退出 0 且输出全部命中；修后退出 2 并指名，正确参数 `--only-empty` 不受影响。
+- 新增 1 个参数化用例（3 种拼错）；独立 Windows 桌面全量 **1,183 项全绿**（13m35s）。
+- 遗留：多余的位置参数（`--lang-search 受损 extra`）仍被忽略，本轮只收 `--xxx` 形式。证据 `tmp/verification/cli-unknown-flag-3792a51/README.md`。
+
 ## 最新一次升级（2026-12-11 · 命令行补上 --only-empty，v1.8.478）
 
 - 界面「只看缺译」有了，命令行没有；更糟的是写上去的 `--only-empty` 不报错——脚本里带着它跑，翻好的和空的混着出来、退出码 0，脚本据此认为这批都翻完了。
