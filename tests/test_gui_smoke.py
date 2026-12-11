@@ -13329,3 +13329,56 @@ def test_watch_transcribe_reports_result_as_toast(studio_app, monkeypatch):
     assert (L.t("msg_watch_trans_done") % "a.wav", "ok") in messages, messages
     assert (L.t("msg_watch_trans_fail") % ("b.wav", ""), "err") in messages, messages
     root.update()
+
+
+def test_annotate_mask_fills_box_in_saved_image(studio_app, tmp_path, monkeypatch):
+    """遮挡模式拖出的框要整块涂黑（发出去时客户名/ID 不能露出来），画框仍是红框。"""
+    import annotate
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.is_lite = False
+    src = tmp_path / "shot.png"
+    Image.new("RGB", (120, 80), "white").save(src)
+
+    studio._gal_cur = str(src)
+    studio._annotate_mode = True
+    studio._ann_src = str(src)
+    studio._ann_boxes = []
+    studio._ann_out = ""
+    studio._ann_created = False
+    monkeypatch.setattr(studio, "_load_gallery", lambda: None)
+    monkeypatch.setattr(studio, "_show_gal", lambda path: None)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+
+    # 画框模式：描红框，中间不填
+    studio._ann_mask_mode = False
+    studio._add_annot_box((10, 40), (10, 30))      # (x0,x1) / (y0,y1)，原图坐标
+    assert studio._ann_boxes[-1][4] == "box"
+
+    # 遮挡模式：整块涂黑
+    studio._toggle_ann_mask()
+    assert studio._ann_mask_mode is True
+    studio._add_annot_box((60, 110), (40, 70))
+    assert studio._ann_boxes[-1][4] == "mask"
+
+    out = Image.open(studio._ann_out).convert("RGB")
+    assert out.getpixel((85, 55)) == (14, 14, 16), "遮挡区域没有涂黑"
+    assert out.getpixel((20, 20)) != (235, 72, 72), "框内不该被填满"
+    assert any(out.getpixel((x, 10)) == (235, 72, 72) for x in range(10, 41)), "画框的红线不见了"
+    root.update()
+
+
+def test_annotate_mask_requires_annotate_mode(studio_app, monkeypatch):
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._annotate_mode = False
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._toggle_ann_mask()
+    assert studio._ann_mask_mode is False
+    assert shown == [(L.t("msg_annotate_first"), "warn")]
+    root.update()

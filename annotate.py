@@ -86,6 +86,28 @@ def highlight_boxes(img, boxes, color=(235, 72, 72), width=3):
     return img
 
 
+def apply_marks(img, marks, color=(235, 72, 72), width=3, mask_color=(14, 14, 16)):
+    """按标注列表画图：`box` 描红框，`mask` 整块涂黑（盖住客户名/ID 这类不能外传的字）。
+
+    marks 里每一项是 (x, y, w, h) 或 (x, y, w, h, kind)；不写 kind 的按 `box` 处理，
+    早期会话存下来的四元组照样能画。
+    """
+    img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    for mark in marks:
+        if len(mark) >= 5:
+            x, y, bw, bh, kind = mark[:5]
+        else:
+            x, y, bw, bh = mark[:4]
+            kind = "box"
+        if str(kind).lower() == "mask":
+            # 不留边：留边正好把字露出来，等于没盖
+            draw.rectangle([x, y, x + bw, y + bh], fill=mask_color)
+        else:
+            draw.rectangle([x, y, x + bw, y + bh], outline=color, width=width)
+    return img
+
+
 def ocr_lines(path, langs="eng+chi_sim"):
     """tesseract TSV 提取文本行（含坐标）。返回 [(x, y, w, h, text)]。
 

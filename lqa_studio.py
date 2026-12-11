@@ -1139,6 +1139,9 @@ class Studio:
         self.shot_prev.bind("<Configure>", self._queue_gallery_stage_fit, add="+")
         self.shot_prev.bind("<Map>", self._queue_gallery_stage_fit, add="+")
         self.shot_prev.bind("<Destroy>", self._cancel_gallery_stage_fit, add="+")
+        # 标注会话状态（画框/遮挡）在进入标注模式时重置；这里先给个明确初值
+        self._annotate_mode = False
+        self._ann_mask_mode = False
         self.shot_prev.bind("<ButtonPress-1>", self._annotate_press)
         self.shot_prev.bind("<B1-Motion>", self._annotate_drag)
         self.shot_prev.bind("<ButtonRelease-1>", self._annotate_release)
@@ -1179,7 +1182,8 @@ class Studio:
 
             review_row(panel, rows[0])
             review_row(panel, rows[1])
-            review_row(panel, (("btn_annotate_undo", self._annotate_undo, "ghost"),))
+            review_row(panel, (("btn_annotate_undo", self._annotate_undo, "ghost"),
+                               ("btn_ann_mask", self._toggle_ann_mask, "ghost")))
             self._sync_ann_undo()
 
             ocr = tk.Frame(panel, bg=T.surface)
@@ -6786,10 +6790,21 @@ class Studio:
             self._ann_boxes = []
             self._ann_out = ""
             self._ann_created = False
+            self._ann_mask_mode = False
             self.toast.show(t("msg_annotate_on"), "ok")
         else:
+            self._ann_mask_mode = False
             self.toast.show(t("msg_annotate_off"), "ok")
         self._sync_ann_undo()
+
+    def _toggle_ann_mask(self):
+        """遮挡模式：拖出来的框整块涂黑。客户名/ID/手机号要发出去时，画框盖不住。"""
+        if not getattr(self, "_annotate_mode", False):
+            self.toast.show(t("msg_annotate_first"), "warn")
+            return
+        self._ann_mask_mode = not getattr(self, "_ann_mask_mode", False)
+        self.shot_prev.configure(cursor="crosshair" if self._annotate_mode else "arrow")
+        self.toast.show(t("msg_ann_mask_on" if self._ann_mask_mode else "msg_ann_mask_off"), "ok")
 
     def _sync_ann_undo(self):
         """「撤销画框」只在标注模式下、有框可撤时才可点。"""
@@ -6891,8 +6906,13 @@ class Studio:
         if not getattr(self, "_annotate_mode", False):
             return
         self._ann_start = (e.x, e.y)
-        self._ann_rect = self.shot_prev.create_rectangle(e.x, e.y, e.x, e.y,
-                                                          outline=T.red, width=2)
+        if getattr(self, "_ann_mask_mode", False):
+            # 遮挡时要看到「真的盖住了」：拖动过程就画成实心块
+            self._ann_rect = self.shot_prev.create_rectangle(
+                e.x, e.y, e.x, e.y, outline=T.red, fill=T.text, stipple="gray50", width=1)
+        else:
+            self._ann_rect = self.shot_prev.create_rectangle(
+                e.x, e.y, e.x, e.y, outline=T.red, width=2)
 
     def _annotate_drag(self, e):
         if not getattr(self, "_annotate_mode", False) or not hasattr(self, "_ann_rect"):
@@ -6928,7 +6948,8 @@ class Studio:
         self._ann_boxes = list(getattr(self, "_ann_boxes", []))
         left, right = sorted((int(bx[0]), int(bx[1])))
         top, bottom = sorted((int(by[0]), int(by[1])))
-        self._ann_boxes.append((left, top, right - left, bottom - top))
+        kind = "mask" if getattr(self, "_ann_mask_mode", False) else "box"
+        self._ann_boxes.append((left, top, right - left, bottom - top, kind))
         self._render_annotations()
 
     def _annotate_undo(self, _event=None):
@@ -7005,7 +7026,7 @@ class Studio:
             import annotate
             from PIL import Image
             with Image.open(src) as source:
-                out = annotate.highlight_boxes(source, boxes)
+                out = annotate.apply_marks(source, boxes)
             path = self._ann_output_path()
             fresh = not os.path.exists(path)
             out.save(path)
