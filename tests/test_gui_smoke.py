@@ -13867,3 +13867,43 @@ def test_transcribe_resets_status_after_stop_and_finish(studio_app, monkeypatch)
         messages.append(studio.q.get_nowait())
     assert ("status", L.t("msg_ready")) in messages, messages
     root.update()
+
+
+def test_audio_pipeline_resets_device_label_and_status(studio_app, tmp_path, monkeypatch):
+    """录音收尾后设备行不能停在「处理中…」，状态行也不能停在「已停止」。"""
+    import queue as _q
+    import wave
+
+    import numpy as np
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio._adev_idle = "扬声器 (Realtek)"
+    studio.lb_adev.configure(text=L.tr("处理中…"))
+    studio.status(L.tr("已停止"))
+
+    # 造一段全静音的 wav：走「几乎全程静音」的提前返回分支
+    path = tmp_path / "silent.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 16000)
+
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: None)
+    studio._audio_pipeline(str(path))
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    kinds = [kind for kind, _val in messages]
+    assert "adev_idle" in kinds, messages
+    assert ("status", L.t("msg_ready")) in messages, messages
+
+    for item in messages:
+        studio._handle(item)
+    assert studio.lb_adev.cget("text") == "扬声器 (Realtek)"
+    assert studio.lb_status.cget("text") == L.t("msg_ready")
+    assert studio._audio_stopping is False
+    root.update()

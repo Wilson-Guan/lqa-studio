@@ -5635,6 +5635,11 @@ class Studio:
                 self.lb_root_size.configure(text=tr("占 %s") % val)
             except Exception:
                 pass
+        elif kind == "adev_idle":
+            try:
+                self.lb_adev.configure(text=val)
+            except Exception:
+                pass
         elif kind == "status":
             self.status(val)
         elif kind == "hotkey":
@@ -8316,6 +8321,7 @@ class Studio:
                 self._append(self.txt_a, t("msg_audio_err_reason") % reason)
             return
         self._draw_rec_button(True)
+        self._adev_idle = dev          # 收尾时把「处理中…」换回设备名
         self.lb_adev.configure(text=dev)
         self.status(tr("录音中"))
         # WASAPI loopback 在端点没声音时会一直阻塞，用户只看到「录音中」却在存空文件
@@ -8503,6 +8509,14 @@ class Studio:
             self.q.put(("log_a", t("msg_process_fail") % e))
         finally:
             self._audio_stopping = False
+            # 「处理中…」与「已停止」不能留到最后：静音早退和异常分支以前都不复位，
+            # 录完一条以后设备行一直写着「处理中…」，看着像还在忙
+            try:
+                idle = getattr(self, "_adev_idle", "") or t("label_endpoint_auto")
+                self.q.put(("adev_idle", idle))
+            except Exception:
+                pass
+            self.q.put(("status", t("msg_ready")))
 
     # ---------- 录屏 ----------
     def _res_options(self):
