@@ -14304,3 +14304,33 @@ def test_audio_list_says_it_shows_only_the_latest_20(studio_app, tmp_path):
     studio._load_audio_list()
     assert studio.lb_audio_hint.cget("text") == ""
     root.update()
+
+
+def test_hist_txt_dropdown_says_it_lists_only_15(studio_app, tmp_path):
+    """录音页的历史稿下拉只列最近 15 份：多了要写明总数。"""
+    import os
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+    for i in range(20):
+        path = tmp_path / ("take_%02d.txt" % i)
+        path.write_text("body %d" % i, encoding="utf-8")
+        os.utime(str(path), (1000 + i, 1000 + i))
+
+    studio._load_hist_txt_list()
+    assert len(studio.cb_hist_txt["values"]) == 15
+    assert studio.lb_hist_txt_count.cget("text") == L.t("msg_hist_txt_limited") % (15, 20)
+    # 默认选最新一份
+    assert studio.cb_hist_txt.get() == "take_19.txt"
+
+    # 不超过 15 份时不留那行字（只造了 20 份，删掉后 5 份）
+    for i in range(19, 14, -1):
+        (tmp_path / ("take_%02d.txt" % i)).unlink()
+    studio._load_hist_txt_list()
+    assert studio.lb_hist_txt_count.cget("text") == ""
+    root.update()

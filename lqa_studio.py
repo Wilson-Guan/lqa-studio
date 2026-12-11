@@ -1422,6 +1422,10 @@ class Studio:
         self.cb_hist_txt = ttk.Combobox(histrow, values=[], state="readonly", width=24)
         self.cb_hist_txt.pack(side="left", fill="x", expand=True, padx=(gap, 0))
         self.cb_hist_txt.bind("<<ComboboxSelected>>", lambda e: self._load_hist_txt())
+        # 下拉只列最近 15 份：多了要说一句，否则会以为更早的稿子没了
+        self.lb_hist_txt_count = tk.Label(histrow, text="", bg=T.surface, fg=T.dim2,
+                                          font=(T.f_ui, T.fs_caption))
+        self.lb_hist_txt_count.pack(side="right", padx=(6, 0))
 
         # 紧跟稿件的操作：复制、另存和打开当前 TXT。
         foot = tk.Frame(right.inner, bg=T.surface)
@@ -1553,6 +1557,10 @@ class Studio:
             files.sort(reverse=True)
             self._hist_txt_paths = [p for _, _, p in files[:15]]
             self.cb_hist_txt["values"] = [fn for _, fn, _ in files[:15]]
+            label = getattr(self, "lb_hist_txt_count", None)
+            if label is not None:
+                label.configure(text=(t("msg_hist_txt_limited") % (15, len(files)))
+                                if len(files) > 15 else "")
             if files:
                 self.cb_hist_txt.set(files[0][1])
         except Exception:
