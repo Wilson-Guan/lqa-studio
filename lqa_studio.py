@@ -1941,6 +1941,9 @@ class Studio:
             menu.add_command(label=t("btn_match_lang"), command=self._match_transcript_to_lang)
             menu.add_command(label=t("btn_export_match"), command=self._export_match_csv)
         menu.add_command(label=t("btn_export_update"), command=self._export_lang_update_csv)
+        menu.add_separator()
+        # 复测同一句台词时，手上有「上一版转写」或「策划给的稿」，直接看词级差异
+        menu.add_command(label=t("btn_diff_text"), command=self._diff_transcript)
 
         self.lb_txt_saved = tk.Label(c2.inner, text="", bg=T.surface, fg=T.dim2,
                                     font=(T.f_ui, T.fs_caption), anchor="w", width=1)
@@ -5940,6 +5943,31 @@ class Studio:
         start_text = match.group("start")
         seconds = str(start_seconds) if ":" in start_text else start_text.replace(",", ".")
         self._play_from(seconds)
+
+    def _diff_transcript(self):
+        """当前转写和另一份 txt 的词级差异：复测时看这句到底改没改。"""
+        current = self.txt_t.get("1.0", "end").strip()
+        if not current or getattr(self.txt_t, "_ph", False):
+            self.toast.show(t("msg_need_text"), "warn")
+            return
+        other = filedialog.askopenfilename(
+            filetypes=[("Text", "*.txt"), (t("filetype_all"), "*.*")],
+            title=t("diff_text_title"))
+        if not other:
+            return
+        try:
+            body = read_text(other)
+        except (OSError, UnicodeError) as e:
+            self.toast.show(t("msg_diff_read_fail") % shorten(str(e), 80), "err")
+            return
+        # 两边都要归一（引号、大小写、标点）：只归一一边，差异里会冒出成片的
+        # 「start→Start」这种其实没改的替换，真正改动的那一处被淹掉
+        before, after = normalize_quotes(body).strip(), normalize_quotes(current).strip()
+        if before == after:
+            self.toast.show(t("msg_text_diff_same"), "ok")
+            return
+        lines = [t("rep_shot") % other, t("msg_text_diff_legend"), "", word_diff(before, after)]
+        self._text_window(t("diff_text_title"), chr(10).join(lines), reading=True)
 
     def _export_csv(self):
         self._export_csv_from(self.txt_t)

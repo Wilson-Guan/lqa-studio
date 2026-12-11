@@ -13471,3 +13471,45 @@ def test_diff_with_previous_shot_skips_derived_files(studio_app, tmp_path, monke
     assert shown[-1] == (L.t("msg_diff_no_prev"), "warn")
     assert set(tmp_path.iterdir()) == before
     root.update()
+
+
+def test_diff_transcript_shows_word_diff_against_file(studio_app, tmp_path, monkeypatch):
+    """转写页「与另一份文本对比」：给复测用，词级标出哪句改了。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    other = tmp_path / "before.txt"
+    other.write_text("Start the game.\nThe door opens.\n", encoding="utf-8")
+    studio.txt_t.configure(state="normal")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", "Start the game.\nThe door closes.\n")
+    studio.txt_t._ph = False
+
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(other))
+    windows = []
+    monkeypatch.setattr(studio, "_text_window",
+                        lambda title, body, **k: windows.append((title, body)))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._diff_transcript()
+    title, body = windows[-1]
+    assert title == L.t("diff_text_title")
+    assert "~[opens→closes]" in body, body        # 真实改动只有这一处，别被大小写噪声淹掉
+    assert str(other) in body
+
+    # 内容一致（只差引号）时不弹窗，只提示
+    other.write_text("Start the game.\nThe door “closes”.\n", encoding="utf-8")
+    studio.txt_t.delete("1.0", "end")
+    studio.txt_t.insert("1.0", 'Start the game.\nThe door "closes".\n')
+    windows.clear()
+    studio._diff_transcript()
+    assert windows == []
+    assert shown[-1] == (L.t("msg_text_diff_same"), "ok")
+
+    # 没有转写文本时只提示
+    studio.txt_t.delete("1.0", "end")
+    shown.clear()
+    studio._diff_transcript()
+    assert shown == [(L.t("msg_need_text"), "warn")]
+    root.update()
