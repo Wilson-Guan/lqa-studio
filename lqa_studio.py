@@ -6765,7 +6765,9 @@ class Studio:
             lines = ["%s  |  %s: %s" % (txt[:60], t("status_suspect"),
                                          "、".join("%s→%s" % (w, z) for w, z in sus))
                      for txt, sus in details[:20]]
-            self.q.put(("ocr", "\n".join(lines)))
+            # 队列里 ocr 一律是 (图路径, 正文) 两元组：以前这里只塞了一个字符串，
+            # 界面侧 `path, result = val` 直接 ValueError，判读明细一行都显示不出来
+            self.q.put(("ocr", (out_path, "\n".join(lines))))
             self.q.put(("toast", (t("msg_annotate_done") % n, "ok")))
             self.q.put(("status", t("msg_ready")))
         except Exception as e:

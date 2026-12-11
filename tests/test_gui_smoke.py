@@ -12464,7 +12464,8 @@ def test_scan_and_annotate_reports_use_ui_language(studio_app, monkeypatch, tmp_
         while not studio.q.empty():
             item = studio.q.get()
             if item[0] == "ocr":
-                lines.append(item[1])
+                # ocr 载荷是 (图路径, 正文)：只取正文，别把路径也拼进断言文本
+                lines.append(item[1][1] if isinstance(item[1], tuple) else item[1])
         body = "\n".join(lines)
         assert "Suspect" in body, body
         assert "可疑" not in body, body
@@ -13381,4 +13382,49 @@ def test_annotate_mask_requires_annotate_mode(studio_app, monkeypatch):
     studio._toggle_ann_mask()
     assert studio._ann_mask_mode is False
     assert shown == [(L.t("msg_annotate_first"), "warn")]
+    root.update()
+
+
+def test_annotate_detail_lines_reach_the_ocr_box(studio_app, tmp_path, monkeypatch):
+    """判读圈注跑完要把明细行写进结果框：以前队列塞的是裸字符串，界面侧拆包直接崩。"""
+    import types
+
+    from PIL import Image
+
+    import lqa_studio as L
+    import terminology
+
+    studio, root = studio_app
+    studio.is_lite = False
+    studio.q = __import__("queue").Queue()
+    src = tmp_path / "shot.png"
+    Image.new("RGB", (60, 40), "white").save(src)
+    studio._gal_cur = str(src)
+
+    monkeypatch.setattr(terminology, "load_terms", lambda: {"damage": "受损"})
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "_load_gallery", lambda: None)
+    monkeypatch.setattr(studio, "_show_gal", lambda path: None)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+    monkeypatch.setattr(studio, "_finish_job", lambda key: None)
+    import annotate
+    monkeypatch.setattr(annotate, "annotate_suspicious",
+                        lambda img, path, terms: (img.convert("RGB"), 2,
+                                                  [("Damage deal", [("damage", "受损")])]))
+
+    studio._annotate_worker(str(src))
+    payloads = []
+    while not studio.q.empty():
+        kind, val = studio.q.get_nowait()
+        payloads.append(kind)
+        if kind == "ocr":
+            assert isinstance(val, tuple) and len(val) == 2, "ocr 队列必须是 (路径, 正文)：%r" % (val,)
+            out_path, text = val
+    assert "ocr" in payloads, payloads
+    assert out_path.endswith("_suspect.png") and "damage→受损" in text
+
+    # 界面侧拿到这对方能正常显示（之前在这里 ValueError）
+    studio._gal_cur = out_path
+    studio._handle(("ocr", (out_path, text)))
+    assert "damage→受损" in studio.txt_ocr.get("1.0", "end")
     root.update()
