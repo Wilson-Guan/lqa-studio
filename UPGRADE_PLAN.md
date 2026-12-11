@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-11 · 开界面时报告不认识的启动参数，v1.8.480）
+
+- 开关拼到别的名字（`--lang-seach 受损`）时走的是开界面那条路：窗口照弹、参数被静默丢弃，脚本等不到结果，人也看不出写错了。
+- 新增 `gui_unknown_flags()`（开界面只认 `--lite / --shot-once / --smoke-shot / --smoke-win-shot / --smoke-video`）；`Studio` 建好后如有不认识的参数弹一条 warn「不认识的启动参数：`--xxx`（已忽略，界面照常打开）」，不拦着开窗。只抓 `-` 开头的参数，裸词不算。四语新增 `msg_unknown_arg`。
+- 对照：基线 `--lang-seach` 无任何提示；修后弹出该提示，正常启动不打扰。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,184 项全绿**（15m53s）。证据 `tmp/verification/gui-unknown-arg-4bf8620/README.md`。
+
 ## 最新一次升级（2026-12-11 · 命令行写错开关就报错，v1.8.479）
 
 - `--lang-search` 的参数靠 `"--x" in sys.argv` 逐个判断，不认识的开关一律忽略：`--only-emptyy`、`--colr zh` 都能退出码 0 并输出「全部命中」，脚本据此误判覆盖率。
