@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-11 · 截图页「和上一张对比」，v1.8.485）
+
+- 「截图差异对比」每次要弹文件对话框自己翻上一张；改完 bug 再截一张做前后对照是每天要做很多次的事。
+- 导出菜单加「和上一张对比」：自动取画廊里更早的最近一张（跳过 `_annotated`/`_suspect`/`_diff` 派生物，否则上一张常是刚生成的标注图，对比一片红），生成 `x_diff.png` 并切过去；最早一张时只提示不写文件。`_do_diff(against=None)` 拆出可选参数，老入口行为不变。
+- 对照：三张截图夹一张标注图——基线只能走对话框；修后判定 `shot_2.png`、生成 `shot_3_diff.png`。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,215 项全绿**（14m21s）。证据 `tmp/verification/diff-prev-f9ff9ee/README.md`。
+
 ## 最新一次升级（2026-12-11 · 判读圈注的明细行真正显示出来，v1.8.484）
 
 - 线索来自 `logs/error.log`：2026-12-10 06:41 与 07:10 两次 `ui:ocr` 线程 `ValueError: too many values to unpack (expected 2)`。
