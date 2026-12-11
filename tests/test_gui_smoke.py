@@ -14269,3 +14269,38 @@ def test_entering_history_refreshes_after_new_and_deleted_rows(studio_app, tmp_p
     assert studio.lb_hist.size() == 1, studio.lb_hist.size()
     assert str(second) in studio._hist_paths and str(first) not in studio._hist_paths
     root.update()
+
+
+def test_audio_list_says_it_shows_only_the_latest_20(studio_app, tmp_path):
+    """录音列表只显示最近 20 条：要写清「共 N 条」，否则录多了会以为旧的丢了。"""
+    import os
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    for i in range(25):
+        path = tmp_path / ("take_%02d.wav" % i)
+        path.write_bytes(b"RIFF" + b"\0" * 64)
+        os.utime(str(path), (1000 + i, 1000 + i))
+
+    studio._load_audio_list()
+    assert studio.audio_list.size() == 20
+    assert studio.lb_audio_hint.cget("text") == L.t("msg_audio_recent_only") % (20, 25)
+
+    studio.var_audio_q.set("take_1")
+    # take_10 … take_19 共 10 个（take_1x 之外没有 take_1）
+    assert studio.lb_audio_hint.cget("text") == L.t("msg_audio_filtered") % (10, 25)
+
+    studio.var_audio_q.set("no-such-file")
+    assert studio.lb_audio_hint.cget("text") == L.t("msg_audio_filtered") % (0, 25)
+
+    # 一条都没有时不留一行空话
+    studio.out_audio = str(tmp_path / "empty")
+    (tmp_path / "empty").mkdir()
+    studio.var_audio_q.set("")
+    studio._load_audio_list()
+    assert studio.lb_audio_hint.cget("text") == ""
+    root.update()

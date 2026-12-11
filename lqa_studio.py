@@ -1352,6 +1352,10 @@ class Studio:
         self.audio_list.bind("<Button-3>", self._audio_menu)
         self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
         self.audio_list.pack(fill="both", expand=True)
+        # 列表只显示最近 20 条：不写清楚的话，录到第 21 条起就以为「旧的丢了」
+        self.lb_audio_hint = tk.Label(left.inner, text="", bg=T.surface, fg=T.dim2,
+                                      font=(T.f_ui, T.fs_caption), anchor="w")
+        self.lb_audio_hint.pack(fill="x", pady=(round(2 * S), 0))
 
         def fit_audio_list(_e=None):
             """按录音区和底部操作之外的高度预留 2–7 行。"""
@@ -1483,9 +1487,12 @@ class Studio:
             q = (self.var_audio_q.get() or "").strip().lower()
         except Exception:
             pass
+        total = len(files)
         if q:
             files = [f for f in files if q in f[1].lower()]
+        matched = len(files)
         files = files[:20]
+        self._set_audio_hint(q, matched, total, len(files))
         self._audio_paths = [p for _, _, p in files]
         self.audio_list.delete(0, "end")
         for _, fn, p in files:
@@ -1502,6 +1509,24 @@ class Studio:
         if files:
             self.audio_list.selection_set(0)
         self._load_hist_txt_list()
+
+    def _set_audio_hint(self, query, matched, total, shown):
+        """列表下面的计数行：显示了几条、一共几条、是不是被搜索筛过。"""
+        label = getattr(self, "lb_audio_hint", None)
+        if label is None:
+            return
+        if not total:
+            text = ""
+        elif query:
+            text = t("msg_audio_filtered") % (matched, total)
+        elif total > shown:
+            text = t("msg_audio_recent_only") % (shown, total)
+        else:
+            text = ""
+        try:
+            label.configure(text=text)
+        except Exception:
+            pass
 
     def _load_hist_txt_list(self):
         try:
