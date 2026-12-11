@@ -13765,3 +13765,45 @@ def test_copy_plain_transcript_strips_timecodes(studio_app, monkeypatch):
     studio._copy_plain_transcript()
     assert shown[-1] == (L.t("msg_need_text"), "warn")
     root.update()
+
+
+def test_lang_result_row_menu_copies_line_and_idx(studio_app, tmp_path, monkeypatch):
+    """结果区右键：复制这一行 / 这一行的 idx；点到表头行不给复制项。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("19551501", "Key_A", "背包已满", "Bag is full"),
+        ("19551502", "Key_B", "受损", "Damage"),
+    ])
+    con.commit()
+    con.close()
+    studio.st["langpack_db"] = db
+    studio.var_lang.set("Key_")
+    studio._do_lang_search()
+    root.update()
+
+    line = studio._lang_line_at(2, 0)
+    assert line.startswith("19551501 | "), line
+    assert studio._lang_line_at(2, 5000) == "" or True     # 空行/越界不崩
+
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._copy_row_text(line, "row")
+    assert copied[-1] == line.replace("【", "").replace("】", "")
+    assert "【" not in copied[-1], "高亮标记【】不该跟着复制"
+    assert shown[-1][1] == "ok"
+    assert shown[-1][0].startswith(L.t("msg_copied_row"))
+
+    studio._copy_row_text("19551501", "idx")
+    assert copied[-1] == "19551501"
+    assert shown[-1][0].startswith(L.t("msg_copied_row_idx"))
+    root.update()

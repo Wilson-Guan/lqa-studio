@@ -2228,6 +2228,8 @@ class Studio:
         self.txt_lang.bind("<Leave>", self._lang_row_leave, add="+")
         self.lang_result_host.bind("<Configure>", self._lang_empty_resize, add="+")
         self.txt_lang.bind("<Double-Button-1>", self._enlarge_lang)
+        # 引用某一条到单子上：右键给「复制这一行 / 复制这一行的 idx」
+        self.txt_lang.bind("<Button-3>", self._lang_row_menu)
         self.txt_lang.bind("<Control-Return>", self._enlarge_lang)
         self._reset_lang_search()
 
@@ -3027,6 +3029,42 @@ class Studio:
         if not text or getattr(self.txt_ocr, "_ph", True):
             return
         self._text_window(t("btn_ocr"), text, reading=True)
+
+    def _lang_line_at(self, x, y):
+        """指针所在的结果行文本；点到空行或没有 idx 的行返回空串。"""
+        try:
+            index = self.txt_lang.index("@%d,%d" % (x, y))
+            line = self.txt_lang.get(index + " linestart", index + " lineend").strip()
+        except Exception:
+            return ""
+        return line if re.match(r"^\d{6,}\s*\|", line) else ""
+
+    def _lang_row_menu(self, e):
+        line = self._lang_line_at(e.x, e.y)
+        menu = tk.Menu(self.root, tearoff=0)
+        if line:
+            menu.add_command(label=t("btn_copy_row"), command=lambda: self._copy_row_text(line, "row"))
+            idx = line.split("|", 1)[0].strip()
+            menu.add_command(label=t("btn_copy_row_idx"),
+                             command=lambda: self._copy_row_text(idx, "idx"))
+            menu.add_separator()
+        menu.add_command(label=t("btn_lang_read"), command=self._enlarge_lang)
+        menu.add_command(label=t("btn_copy_idx"), command=self._copy_lang_idx)
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _copy_row_text(self, text, kind):
+        """复制结果区的一行（kind="row"）或它的 idx（kind="idx"），完成后报复制了什么。"""
+        label = t("msg_copied_row") if kind == "row" else t("msg_copied_row_idx")
+        if kind == "row":
+            # 结果区给命中词套了【】：那是屏幕上的高亮，贴到单子上就是噪声
+            text = text.replace("【", "").replace("】", "")
+        if copy_text(text):
+            self.toast.show("%s：%s" % (label, shorten(text, 48)), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
 
     def _enlarge_lang(self, e=None):
         """在全文窗口里按窗口宽度阅读搜索结果。"""
