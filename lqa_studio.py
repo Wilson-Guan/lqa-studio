@@ -4083,6 +4083,7 @@ class Studio:
             (t("btn_open_dir"), self._open_hist_dir),
             (t("btn_copy_path"), self._copy_hist_path),
             (t("btn_copy_name"), lambda: self._copy_hist_name(path)),
+            (t("btn_copy_row"), self._copy_hist_row),
         ]
         if path.lower().endswith((".png", ".jpg", ".jpeg")):
             items.append((t("btn_preview"), self._preview_hist))
@@ -4117,6 +4118,27 @@ class Studio:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
             menu.grab_release()
+
+    def _copy_hist_row(self):
+        """复制列表里这一行的文字（类型 · 时间 · 大小 · 文件名）。
+
+        写日报/bug 单时经常要「哪张图、什么时候、多大」，以前只能复制路径或文件名，
+        时间和大小得自己另看。
+        """
+        try:
+            idx = self.lb_hist.curselection()[0]
+            row = self.lb_hist.get(idx)
+        except (IndexError, tk.TclError):
+            self.toast.show(t("msg_pick_row"), "warn")
+            return
+        text = re.sub(r"\s+", " ", str(row)).strip()
+        if not text:
+            self.toast.show(t("msg_pick_row"), "warn")
+            return
+        if copy_text(text):
+            self.toast.show("%s：%s" % (t("msg_copied_row"), shorten(text, 48)), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
 
     def _remove_hist_selected(self):
         """只从历史索引里移除这一条，文件不动。"""

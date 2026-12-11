@@ -13807,3 +13807,32 @@ def test_lang_result_row_menu_copies_line_and_idx(studio_app, tmp_path, monkeypa
     assert copied[-1] == "19551501"
     assert shown[-1][0].startswith(L.t("msg_copied_row_idx"))
     root.update()
+
+
+def test_history_row_copy_includes_kind_time_and_size(studio_app, monkeypatch):
+    """历史页右键「复制这一行」：把「类型 · 时间 · 大小 · 文件名」一起复制走。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.lb_hist.delete(0, "end")
+    studio.lb_hist.insert("end", "  截图  ·   12-11 09:12   ·   1.2 MB   ·   shot_01.png")
+    studio.lb_hist.selection_clear(0, "end")
+    studio.lb_hist.selection_set(0)
+
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    labels = [label for label, _ in studio._hist_menu_items("C:/shots/shot_01.png")]
+    assert L.t("btn_copy_row") in labels
+
+    studio._copy_hist_row()
+    assert copied[-1] == "截图 · 12-11 09:12 · 1.2 MB · shot_01.png", copied[-1]
+    assert shown[-1][0].startswith(L.t("msg_copied_row"))
+
+    # 没有选中行：只提示
+    studio.lb_hist.selection_clear(0, "end")
+    studio._copy_hist_row()
+    assert shown[-1] == (L.t("msg_pick_row"), "warn")
+    root.update()
