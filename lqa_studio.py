@@ -5143,6 +5143,8 @@ class Studio:
     def _langpack_health_reason(self, health):
         if not health:
             return ""
+        if health.get("missing"):
+            return t("msg_langdb_gone_short")
         if health["error"]:
             return t("msg_langdb_unreadable")
         if health["temp"]:
@@ -9143,7 +9145,10 @@ class Studio:
             text = shorten(path, n) if path else t("none_selected")
             level = None
             if health is not None:
-                if health["error"]:
+                if health.get("missing"):
+                    text += " · " + t("msg_langdb_gone_short")
+                    level = "warn"
+                elif health["error"]:
                     text += " · " + t("msg_langdb_unreadable")
                     level = "warn"
                 elif health["temp"]:

@@ -14034,3 +14034,28 @@ def test_langdb_message_says_which_path_is_gone(studio_app, tmp_path, monkeypatc
     studio._do_lang_search()
     assert shown[-1] == (message, "err")
     root.update()
+
+
+def test_missing_langdb_says_gone_in_page_and_startup_warning(
+        studio_app, tmp_path, monkeypatch):
+    """库文件不在时，设置页标签与启动警告都该说「不见了」，不是「读不出来」。"""
+    import lqa_studio as L
+    import utils
+
+    studio, root = studio_app
+    gone = str(tmp_path / "gone.db")
+    studio.st["langpack_db"] = gone
+
+    studio._refresh_langdb_labels()
+    text = studio.lb_langdb_lang.cget("text")
+    assert L.t("msg_langdb_gone_short") in text, text
+    assert L.t("msg_langdb_unreadable") not in text, text
+
+    health = utils.langpack_summary(gone)
+    assert studio._langpack_health_reason(health) == L.t("msg_langdb_gone_short")
+
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._warn_langpack_health()
+    assert shown and L.t("msg_langdb_gone_short") in shown[-1][0], shown
+    root.update()

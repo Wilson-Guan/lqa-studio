@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.500"
+APP_VER = "1.8.501"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -312,9 +312,13 @@ def langpack_summary(db):
     「选错库」在界面上只是「搜不到台词」，而设置页看起来一切正常；这里给出
     条目数、是否躺在临时目录（重启就没）、是否少得不像真库，供界面和自检提示。
     """
-    out = {"rows": 0, "error": "", "temp": False, "small": False, "looks_wrong": False}
+    out = {"rows": 0, "error": "", "temp": False, "small": False,
+           "missing": False, "looks_wrong": False}
     if not db:
         return out
+    # 「文件不在了」和「读不出来」要分开：前者用户去设置里重选就好，
+    # 后者才可能是权限/损坏。三处提示（启动警告、设置页、搜索失败）口径一致
+    out["missing"] = not os.path.exists(db)
     try:
         folder = os.path.normcase(os.path.abspath(os.path.dirname(db)))
         temp_root = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
@@ -329,7 +333,8 @@ def langpack_summary(db):
         out["error"] = str(error) or error.__class__.__name__
     else:
         out["small"] = out["rows"] < LANGPACK_MIN_ROWS
-    out["looks_wrong"] = bool(out["error"] or out["small"] or out["temp"])
+    out["looks_wrong"] = bool(out["error"] or out["small"] or out["temp"]
+                              or out["missing"])
     return out
 
 

@@ -1546,3 +1546,15 @@ def test_feishu_error_hint_maps_raw_failures(message, key):
     import lqa_studio
 
     assert lqa_studio.feishu_error_hint(message) == key
+
+
+def test_langpack_summary_flags_missing_file(tmp_path):
+    """文件不在了要单独标出来，别和「读不出来」混成一句。"""
+    import utils
+
+    missing = utils.langpack_summary(str(tmp_path / "gone.db"))
+    assert missing["missing"] is True and missing["looks_wrong"] is True
+    assert not (tmp_path / "gone.db").exists(), "体检不能把库造出来"
+
+    empty = utils.langpack_summary("")
+    assert empty["missing"] is False and empty["looks_wrong"] is False
