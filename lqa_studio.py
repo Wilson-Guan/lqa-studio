@@ -1056,6 +1056,7 @@ class Studio:
             exports, export_body = panel_button(output, "shot_review_export", above=True)
             exports.pack(side="left", padx=(gap, 0))
             for key, cmd in (("btn_diff", self._do_diff),
+                             ("btn_diff_prev", self._diff_previous_shot),
                              ("btn_export_match", self._export_match_csv),
                              ("btn_export_update", self._export_lang_update_csv)):
                 action(export_body, key, after_closing(cmd), keyboard=True).pack(anchor="w", pady=(0, gap))
@@ -6706,13 +6707,41 @@ class Studio:
     def _do_full_check(self):
         self._do_ocr(match_after=True)
 
-    def _do_diff(self):
+    SHOT_DERIVED_SUFFIX = ("_annotated", "_suspect", "_diff")
+
+    def _previous_gallery_shot(self, path):
+        """画廊里比这张更早的最近一张（跳过标注图/圈注图/差异图这些派生物）。"""
+        def is_derived(candidate):
+            stem = os.path.splitext(candidate)[0].lower()
+            return stem.endswith(tuple(s.lower() for s in self.SHOT_DERIVED_SUFFIX))
+
+        shots = [p for p in (getattr(self, "_gal_all", None) or []) if not is_derived(p)]
+        try:
+            index = next(i for i, p in enumerate(shots) if os.path.abspath(p) == os.path.abspath(path))
+        except StopIteration:
+            return None
+        return shots[index + 1] if index + 1 < len(shots) else None
+
+    def _diff_previous_shot(self):
+        """和上一张截图对比：改完一个 bug 又截了一张，不用每次去文件对话框里翻。"""
         path = getattr(self, "_gal_cur", None)
         if not path or not os.path.exists(path):
             self.toast.show(t("msg_pick_shot"), "warn")
             return
-        other = filedialog.askopenfilename(filetypes=[(t("filetype_image"), "*.png *.jpg *.jpeg")],
-                                            title=t("diff_title"))
+        previous = self._previous_gallery_shot(path)
+        if not previous or not os.path.exists(previous):
+            self.toast.show(t("msg_diff_no_prev"), "warn")
+            return
+        self._do_diff(against=previous)
+
+    def _do_diff(self, against=None):
+        path = getattr(self, "_gal_cur", None)
+        if not path or not os.path.exists(path):
+            self.toast.show(t("msg_pick_shot"), "warn")
+            return
+        other = against or filedialog.askopenfilename(
+            filetypes=[(t("filetype_image"), "*.png *.jpg *.jpeg")],
+            title=t("diff_title"))
         if not other:
             return
         if os.path.abspath(other) == os.path.abspath(path):

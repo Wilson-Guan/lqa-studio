@@ -13428,3 +13428,46 @@ def test_annotate_detail_lines_reach_the_ocr_box(studio_app, tmp_path, monkeypat
     studio._handle(("ocr", (out_path, text)))
     assert "damage→受损" in studio.txt_ocr.get("1.0", "end")
     root.update()
+
+
+def test_diff_with_previous_shot_skips_derived_files(studio_app, tmp_path, monkeypatch):
+    """「和上一张对比」：拿画廊里更早的最近一张，跳过标注图/圈注图/差异图。"""
+    from PIL import Image
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    newer = tmp_path / "shot_3.png"
+    older = tmp_path / "shot_2.png"
+    derived = tmp_path / "shot_2_annotated.png"
+    oldest = tmp_path / "shot_1.png"
+    for path, colour in ((newer, "white"), (older, "gray"), (derived, "black"),
+                         (oldest, "red")):
+        Image.new("RGB", (40, 30), colour).save(path)
+
+    studio._gal_cur = str(newer)
+    # 画廊按新到旧；标注图排在中间，不能被当成「上一张」
+    studio._gal_all = [str(newer), str(derived), str(older), str(oldest)]
+    monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "_load_gallery", lambda: None)
+    # 真实的 _show_gal 会把当前图切成新生成的那张；这里照样同步，才能验到切换
+    monkeypatch.setattr(studio, "_show_gal",
+                        lambda path: setattr(studio, "_gal_cur", path))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    assert studio._previous_gallery_shot(str(newer)) == str(older)
+    assert studio._previous_gallery_shot(str(oldest)) is None
+
+    studio._diff_previous_shot()
+    diff = tmp_path / "shot_3_diff.png"
+    assert diff.exists(), "差异图没有生成"
+    assert studio._gal_cur == str(diff)
+
+    # 最早那张没有可比的：只提示，不生成文件
+    studio._gal_cur = str(oldest)
+    before = set(tmp_path.iterdir())
+    studio._diff_previous_shot()
+    assert shown[-1] == (L.t("msg_diff_no_prev"), "warn")
+    assert set(tmp_path.iterdir()) == before
+    root.update()
