@@ -1396,3 +1396,35 @@ def test_prune_kind_accepts_screen_as_video():
     assert L.prune_kind_value("audio") == "audio"
     assert L.prune_kind_value("bogus") == ""
     assert L.prune_kind_value("") == ""
+
+
+@pytest.mark.parametrize("count_only", [False, True], ids=["rows", "count"])
+def test_cli_lang_search_only_empty(tmp_path, monkeypatch, capsys, count_only):
+    """--only-empty 只列 en 还没填的条目：和界面「只看缺译」同一个条件，供脚本核对覆盖率。"""
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("a1", "k1", "受损 1", "Damaged 1"),
+            ("a2", "k2", "受损 2", ""),
+            ("a3", "k3", "受损 3", "   "),
+        ])
+    command = ["lqa_studio.py", "--lang-search", "受损", "--db", str(db), "--only-empty"]
+    if count_only:
+        command.append("--count")
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv", command)
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert output.out.splitlines() == (
+        ["2"] if count_only else ["a2\tk2\t受损 2\t", "a3\tk3\t受损 3\t   "])

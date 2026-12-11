@@ -9544,7 +9544,8 @@ def main():
         q = sys.argv[pos + 1] if len(sys.argv) > pos + 1 else ""
         if not q.strip():
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
-                       "[--idx-prefix 19551501] [--limit N] [--count] [--db 语言包.sqlite]")
+                       "[--idx-prefix 19551501] [--limit N] [--count] [--only-empty] "
+                       "[--db 语言包.sqlite]")
             raise SystemExit(2)
         explicit_db = "--db" in sys.argv
         if explicit_db:
@@ -9590,16 +9591,18 @@ def main():
             # 没显式给 --db 时说明实际用的是哪个库：多项目多语言包时防止查错库
             _cli_print_err("语言包：%s" % db)
         words = [w for w in q.split() if w] or [q]
+        # 和界面上那个「只看缺译」同一个条件：只留有 idx/key/zh 但 en 还没填的条目
+        only_empty = "--only-empty" in sys.argv
         if "--count" in sys.argv:
             # 只要个数：脚本核对「这批术语在不在库里」时不必打印整页
             try:
-                _cli_print(str(langpack_count(db, words, col, prefix)))
+                _cli_print(str(langpack_count(db, words, col, prefix, only_empty)))
             except Exception as e:
                 _cli_print_err("查询失败：%s" % e)
                 raise SystemExit(1)
             raise SystemExit(0)
         try:
-            rows = langpack_page(db, words, col, 0, limit, prefix)
+            rows = langpack_page(db, words, col, 0, limit, prefix, only_empty)
         except Exception as e:
             _cli_print_err("查询失败：%s" % e)
             raise SystemExit(1)
@@ -9611,7 +9614,8 @@ def main():
                 stream.reconfigure(newline="", errors="replace")
             csv.writer(stream, dialect="excel-tab").writerows(rows)
         if not rows:
-            _cli_print_err("没有匹配的条目（关键词 %r）" % q)
+            _cli_print_err("没有匹配的条目（关键词 %s%s）"
+                           % (q, "，只看缺译" if only_empty else ""))
         raise SystemExit(0)
     if "--prune-history" in sys.argv:
         # 无界面清理旧索引：长期用下来老记录会拖慢搜索/统计，脚本也能定期跑
