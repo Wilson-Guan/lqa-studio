@@ -14221,3 +14221,18 @@ def test_import_settings_keeps_local_feishu_and_says_so(studio_app, tmp_path, mo
     assert L.t("msg_cfg_kept_local") % 2 not in shown[-1][0]
     assert studio.st["feishu_token"] == "tok-file"
     root.update()
+
+
+def test_missing_dependency_shows_install_hint(studio_app):
+    """关于页依赖行：缺了要写「缺失」，并给出装它的命令（认不出的包不硬编）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    assert studio._dep_line("numpy", "2.1.0") == "numpy 2.1.0"
+    line = studio._dep_line("faster-whisper", None)
+    assert L.t("dep_missing") in line
+    assert "pip install faster-whisper" in line
+    assert "winget install Gyan.FFmpeg" in studio._dep_line("ffmpeg", None)
+    # 认不出的包只写缺失，不瞎给命令
+    assert studio._dep_line("weird-lib", None) == "weird-lib " + L.t("dep_missing")
+    root.update()

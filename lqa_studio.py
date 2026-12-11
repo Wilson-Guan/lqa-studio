@@ -5254,6 +5254,24 @@ class Studio:
             text = text[:limit - 1].rstrip() + "…"
         return "%s %s" % (name, text)
 
+    # 缺失时顺手给出「去哪装」：只写「缺失」，新同事只能去搜
+    DEP_HINTS = {
+        "faster-whisper": "pip install faster-whisper",
+        "soundcard": "pip install soundcard",
+        "Pillow": "pip install Pillow",
+        "numpy": "pip install numpy",
+        "ffmpeg": "winget install Gyan.FFmpeg",
+        "tesseract": "winget install UB-Mannheim.TesseractOCR",
+    }
+
+    def _dep_line(self, name, version=None):
+        """一行依赖状态：装了写版本，缺了写「缺失」并附安装提示（认不出的不给）。"""
+        if version:
+            return "%s %s" % (name, version)
+        hint = self.DEP_HINTS.get(name, "")
+        base = "%s %s" % (name, t("dep_missing"))     # dep_missing 自带括号，别再包一层
+        return "%s · %s" % (base, hint) if hint else base
+
     def _deps(self):
         out = []
         for mod, name in (("faster_whisper", "faster-whisper"), ("soundcard", "soundcard"),
@@ -5261,15 +5279,15 @@ class Studio:
             try:
                 m = __import__(mod)
                 v = getattr(m, "__version__", "") or "installed"
-                out.append("%s %s" % (name, v))
+                out.append(self._dep_line(name, v))
             except Exception:
-                out.append("%s %s" % (name, t("dep_missing")))
+                out.append(self._dep_line(name, None))
         ver = tool_version([FFMPEG, "-version"])
-        out.append(self._tool_summary("ffmpeg", ver) if ver else
-                   "ffmpeg " + t("dep_missing"))
+        out.append(self._tool_summary("ffmpeg", ver) if ver
+                   else self._dep_line("ffmpeg", None))
         ver = tool_version(["tesseract", "--version"])
-        out.append(self._tool_summary("tesseract", ver) if ver else
-                   "tesseract " + t("dep_missing"))
+        out.append(self._tool_summary("tesseract", ver) if ver
+                   else self._dep_line("tesseract", None))
         return out
 
     # 关于页的快捷键表：与 _bind_keys / osutil.HOTKEY_BINDINGS 保持一致
