@@ -14236,3 +14236,36 @@ def test_missing_dependency_shows_install_hint(studio_app):
     # 认不出的包只写缺失，不瞎给命令
     assert studio._dep_line("weird-lib", None) == "weird-lib " + L.t("dep_missing")
     root.update()
+
+
+def test_entering_history_refreshes_after_new_and_deleted_rows(studio_app, tmp_path, monkeypatch):
+    """进历史页要对一次数据库：刚截的图要出现，刚删的条目要消失（以前只在视频合流后刷新）。"""
+    import index
+    import lqa_studio as L
+
+    studio, root = studio_app
+    out = tmp_path / "shots"
+    out.mkdir()
+    first = out / "s1.png"
+    second = out / "s2.png"
+    for path in (first, second):
+        path.write_bytes(b"x")
+        index.add("shot", str(path))
+
+    studio.select("history")
+    root.update()
+    assert studio.lb_hist.size() == 2, studio.lb_hist.size()
+    assert L.t("msg_hist_stats").split("%")[0] in studio.lb_hist_stats.cget("text")
+
+    # 在截图页删掉一张，再回历史页：列表与统计都要跟着变
+    studio.select("shot")
+    root.update()
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    studio._gal_cur = str(first)
+    studio._del_gal(str(first))
+    root.update()
+    studio.select("history")
+    root.update()
+    assert studio.lb_hist.size() == 1, studio.lb_hist.size()
+    assert str(second) in studio._hist_paths and str(first) not in studio._hist_paths
+    root.update()

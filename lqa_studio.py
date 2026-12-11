@@ -868,6 +868,9 @@ class Studio:
         if key == "shot" and not getattr(self, "_gal_loaded", False):
             self.root.after(200, self._schedule_gallery)
         if key == "history":
+            # 每次进历史页都对一次数据库：刚截的图/刚删的条目要立刻反映出来，
+            # 不能只等「视频合流完」那一次
+            self._video_history_dirty = True
             self._refresh_video_history()
         for p in self.pages.values():
             p.pack_forget()
@@ -3595,11 +3598,13 @@ class Studio:
     def _hist_add(self, kind, path, text=""):
         ok = history.add(kind, path, text)
         self._hist_check_write()
+        self._history_dirty = True      # 进历史页时按这个刷新（以前只有视频合流会标）
         return ok
 
     def _hist_update_text(self, path, text):
         ok = history.update_text(path, text)
         self._hist_check_write()
+        self._history_dirty = True
         return ok
 
     def _refresh_video_history(self, previous=None, final=None):
