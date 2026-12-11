@@ -80,6 +80,13 @@ SECRET_KEYS = ("feishu_token", "llm_api_key", "hf_token")
 # （清掉会让人以为历史没了、语言包也没了，而它们其实只是设置项）
 RESET_KEEPS = SECRET_KEYS + ("out_root", "langpack_db", "watch_dir", "txt_out_dir")
 
+# 「恢复默认」会保留这些路径与密钥（否则一按默认，截图/录音全跑到别处）。
+# 事后要能说清保留了哪几项，不然用户以为全清了
+RESET_KEEP_LABELS = (("out_root", "msg_reset_keep_paths"),
+                     ("langpack_db", "label_langpack"),
+                     ("watch_dir", "label_watch"),
+                     ("txt_out_dir", "label_txt_out"))
+
 LOG_DIR = None      # 日志目录；None = 安装目录下的 logs（用例把它指到临时目录）
 
 
@@ -9760,7 +9767,15 @@ class Studio:
         # 旧实现只手工回填了几项控件，主题/语言/缩放/飞书/自动 OCR 等都还是旧值，
         # 界面与刚写回的 settings.json 会对不上。直接重建界面最稳。
         self._rebuild_ui()
-        self.toast.show(t("msg_reset_done"), "ok")
+        # 恢复默认不动路径与密钥：说清楚留了哪几项，免得用户以为截图/录音会被挪走
+        # 只数「这次真的从旧设置里留下来的」那几项：默认值里本来就有 out_root，
+        # 按 defaults 判断会把没改过的默认路径也说成「保留」
+        kept_names = [t(key) for name, key in RESET_KEEP_LABELS if name in kept]
+        if kept_names:
+            self.toast.show(t("msg_reset_done_kept") % (len(kept_names),
+                                                        "、".join(kept_names[:4])), "ok")
+        else:
+            self.toast.show(t("msg_reset_done"), "ok")
 
 
 def apply_ttk_style(root):

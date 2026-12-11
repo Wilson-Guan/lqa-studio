@@ -14147,3 +14147,37 @@ def test_gallery_warns_once_when_output_folder_is_gone(studio_app, tmp_path, mon
     assert shown[-1][0] != L.t("msg_out_dir_gone_shot") % L.shorten(gone, 60)
     assert len(shown) == 2
     root.update()
+
+
+def test_reset_settings_says_which_paths_were_kept(studio_app, monkeypatch):
+    """恢复默认会保留输出/语言包/监听/转写目录：提示里要把留了哪几项说出来。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.st["out_root"] = str(root.tk.call("pwd") or ".")
+    studio.st["langpack_db"] = "C:/lp.db"
+    studio.st["watch_dir"] = "C:/watch"
+    studio.st["txt_out_dir"] = "C:/txt"
+    monkeypatch.setattr(L, "save_settings", lambda settings: True)
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(studio, "_dirs", lambda: None)
+    monkeypatch.setattr(studio, "_rebuild_ui", lambda: None)
+    monkeypatch.setattr(L, "set_lang", lambda code: None)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.reset_settings()
+    text, kind = shown[-1]
+    assert kind == "ok"
+    for key in ("msg_reset_keep_paths", "label_langpack", "label_watch", "label_txt_out"):
+        assert L.t(key) in text, (key, text)
+    assert L.t("msg_reset_done_kept") % (4, "、".join(
+        [L.t("msg_reset_keep_paths"), L.t("label_langpack"),
+         L.t("label_watch"), L.t("label_txt_out")])) == text
+
+    # 没设过这些路径时退回普通提示
+    studio.st = {}
+    shown.clear()
+    studio.reset_settings()
+    assert shown[-1] == (L.t("msg_reset_done"), "ok")
+    root.update()
