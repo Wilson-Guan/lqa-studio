@@ -131,6 +131,14 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-11 · 判读圈注的明细行真正显示出来，v1.8.484）
+
+- 线索来自 `logs/error.log`：2026-12-10 06:41 与 07:10 两次 `ui:ocr` 线程 `ValueError: too many values to unpack (expected 2)`。
+- 根因：`_annotate_worker` 用 `self.q.put(("ocr", "\n".join(lines)))` 塞裸字符串，而界面侧统一按 `(图路径, 正文)` 拆包——圈注图照出、toast 照报「已标注 N 处」，但「哪句可疑、可疑词是什么」一个字看不到。
+- 改为 `("ocr", (out_path, text))` 并注明载荷约定；配套把既有用例改成只取正文（原先把 `item[1]` 整段拼进断言）。
+- 对照：基线载荷是裸字符串、界面侧 ValueError；修后载荷为 `(…_suspect.png, 正文)`，结果框显示 `Damage deal | 可疑: damage→受损`。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,214 项全绿**（15m33s）。证据 `tmp/verification/annotate-ocr-payload-ea7da08/README.md`。
+
 ## 最新一次升级（2026-12-11 · 版本比较对位数不同也判对，v1.8.483）
 
 - `_ver_tuple()` 直接切整数元组：`1.8` → `(1,8)`、`1.8.0` → `(1,8,0)`，Python 认为前者更小 → 同一个版本被判成「有新版本」，每次检查更新都提示一次并不存在的升级。
