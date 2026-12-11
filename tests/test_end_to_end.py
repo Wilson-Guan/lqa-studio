@@ -1428,3 +1428,28 @@ def test_cli_lang_search_only_empty(tmp_path, monkeypatch, capsys, count_only):
     assert output.err == ""
     assert output.out.splitlines() == (
         ["2"] if count_only else ["a2\tk2\t受损 2\t", "a3\tk3\t受损 3\t   "])
+
+
+@pytest.mark.parametrize("bogus", ["--only-emptyy", "--colr", "--dry"])
+def test_cli_lang_search_rejects_unknown_flags(tmp_path, monkeypatch, capsys, bogus):
+    """写错的开关不能静默忽略：脚本会以为退出码 0 就是查到了。"""
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.execute("insert into lp values ('a1','k1','受损','Damaged')")
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv",
+                        ["lqa_studio.py", "--lang-search", "受损", "--db", str(db), bogus])
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert bogus in output.err and "--only-empty" in output.err

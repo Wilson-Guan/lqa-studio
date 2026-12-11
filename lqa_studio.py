@@ -9508,6 +9508,29 @@ def _cli_print_err(text):
         pass
 
 
+def cli_unknown_flags(argv, values=(), switches=()):
+    """挑出这个模式下不认识的 `--xxx` 参数。
+
+    命令行是给脚本用的：写错的开关不能静默忽略，否则脚本退出码 0、结果却不是
+    它以为的那份（`--lang-search --only-empty` 曾经就这样把「有没有漏翻」判反）。
+    `values` 是后面要跟一个值的开关，`switches` 是独立的开关。
+    """
+    known = set(values) | set(switches)
+    unknown, expect_value = [], False
+    for raw in argv:
+        if expect_value:
+            expect_value = False
+            continue
+        if raw in values:
+            expect_value = True
+            continue
+        if raw in switches:
+            continue
+        if raw.startswith("--"):
+            unknown.append(raw)
+    return unknown
+
+
 def main():
     # 支持问答/脚本用的小开关：不进界面、不抢单实例锁
     if "--version" in sys.argv or "-V" in sys.argv:
@@ -9546,6 +9569,13 @@ def main():
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
                        "[--idx-prefix 19551501] [--limit N] [--count] [--only-empty] "
                        "[--db 语言包.sqlite]")
+            raise SystemExit(2)
+        unknown = cli_unknown_flags(sys.argv[1:], values=("--lang-search", "--col", "--db",
+                                                          "--idx-prefix", "--limit"),
+                                    switches=("--count", "--only-empty"))
+        if unknown:
+            _cli_print_err("不认识的参数：%s（--lang-search 支持 --col / --idx-prefix / "
+                           "--limit / --count / --only-empty / --db）" % unknown[0])
             raise SystemExit(2)
         explicit_db = "--db" in sys.argv
         if explicit_db:
