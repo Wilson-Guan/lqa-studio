@@ -172,6 +172,24 @@ def _save_generated_text(media_path, out_dir, body):
     return target, None
 
 
+def diagnostics_summary(path):
+    """诊断包里有什么：文件数、日志份数、体积。读不出来时返回 None。
+
+    成功提示只说一个文件名，用户分不清「12 个文件的完整包」和「只有两页的空包」，
+    发出去以后对方也得多问一句。
+    """
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as bundle:
+            names = bundle.namelist()
+        size = os.path.getsize(path)
+    except Exception:
+        return None
+    return {"files": len(names),
+            "logs": sum(1 for name in names if name.startswith("logs/")),
+            "size": size}
+
+
 def build_diagnostics(st, path, lite=False):
     """完整写好诊断包后再替换 path；打包失败时保留旧文件。
 
@@ -4950,7 +4968,13 @@ class Studio:
             return
         try:
             build_diagnostics(self.st, path, lite=self.is_lite)
-            self.toast.show(t("msg_diag_done") % os.path.basename(path), "ok")
+            detail = diagnostics_summary(path)
+            if detail:
+                self.toast.show(t("msg_diag_done_detail") % (
+                    os.path.basename(path), detail["files"],
+                    human_size(detail["size"]), detail["logs"]), "ok")
+            else:
+                self.toast.show(t("msg_diag_done") % os.path.basename(path), "ok")
             try:
                 self._open_any(path, reveal=True)
             except Exception:

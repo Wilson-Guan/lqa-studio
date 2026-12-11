@@ -1558,3 +1558,27 @@ def test_langpack_summary_flags_missing_file(tmp_path):
 
     empty = utils.langpack_summary("")
     assert empty["missing"] is False and empty["looks_wrong"] is False
+
+
+def test_diagnostics_summary_counts_files_and_logs(tmp_path):
+    """诊断包成功提示要说清里面有多少文件、几份日志、多大。"""
+    import zipfile
+
+    import lqa_studio
+
+    path = tmp_path / "diag.zip"
+    with zipfile.ZipFile(path, "w") as bundle:
+        bundle.writestr("selfcheck.txt", "x")
+        bundle.writestr("selfcheck.json", "{}")
+        bundle.writestr("settings.json", "{}")
+        bundle.writestr("logs/error.log", "x")
+        bundle.writestr("logs/failures.log", "x")
+
+    detail = lqa_studio.diagnostics_summary(str(path))
+    assert detail["files"] == 5 and detail["logs"] == 2
+    assert detail["size"] == path.stat().st_size
+
+    bad = tmp_path / "not-a-zip.zip"
+    bad.write_bytes(b"nope")
+    assert lqa_studio.diagnostics_summary(str(bad)) is None
+    assert lqa_studio.diagnostics_summary(str(tmp_path / "missing.zip")) is None
