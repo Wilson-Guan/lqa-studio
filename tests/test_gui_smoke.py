@@ -13220,3 +13220,39 @@ def test_lang_only_missing_filter(studio_app, tmp_path):
     assert [r[0] for r in studio._lang_rows] == ["k1", "k2", "k3", "k4"]
     assert studio._lang_only is False
     root.update()
+
+
+def test_lang_export_filename_shows_keyword_and_missing_filter(
+        studio_app, tmp_path, monkeypatch):
+    """导出文件名要能区分「查的哪个词」「是不是只看缺译」，否则同目录两份分不清。"""
+    import sqlite3
+
+    studio, root = studio_app
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("k1", "K1", "受损 1", "Damaged 1"),
+        ("k2", "K2", "受损 2", ""),
+    ])
+    con.commit()
+    con.close()
+
+    studio.st["langpack_db"] = db
+    studio.out_root = str(tmp_path)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+
+    studio.var_lang.set("受损")
+    studio._do_lang_search()
+    studio._export_lang_csv()
+    full, = tmp_path.glob("lang_search_*.csv")
+    assert "受损" in full.name and "missing" not in full.name, full.name
+
+    studio.sw_lang_empty.set(True)
+    studio._on_lang_empty_toggle(True)
+    studio._export_lang_csv()
+    names = sorted(p.name for p in tmp_path.glob("lang_search_*.csv"))
+    assert len(names) == 2, names
+    missing = [n for n in names if n.endswith(".csv") and "missing" in n]
+    assert missing and "受损" in missing[0], names
+    root.update()

@@ -2594,7 +2594,7 @@ class Studio:
             return t("msg_export_locked") % (name or "?")
         return t("msg_export_fail") % exc
 
-    def _export_path(self, prefix, ext="csv"):
+    def _export_path(self, prefix, ext="csv", tag=""):
         """导出文件落输出目录（用户自己选的、一定可写），而不是安装目录。
 
         安装到 Program Files 时 HERE 不可写，一键导出只会报「导出失败」。
@@ -2605,8 +2605,9 @@ class Studio:
         except Exception:
             base = HERE
         # 同一秒连点两次导出会撞名互相覆盖，交给 unique_path 加 -1/-2
-        return unique_path(os.path.join(base, "%s_%s.%s" % (
-            prefix, time.strftime("%Y%m%d_%H%M%S"), ext)))
+        # tag 用来区分「同一份搜索的不同筛法」：带不带只看缺译、查的是哪个词
+        return unique_path(os.path.join(base, "%s%s_%s.%s" % (
+            prefix, tag, time.strftime("%Y%m%d_%H%M%S"), ext)))
 
     def _export_term_csv(self):
         results = getattr(self, "_term_results", None)
@@ -3031,6 +3032,22 @@ class Studio:
             return
         self.toast.show(t("msg_exported_n_path") % (n, path), "ok")
 
+    def _lang_export_tag(self):
+        """导出文件名里带上「这次是哪份结果」：关键词 + 只看缺译。
+
+        不写清楚就会出现同一个目录里两份 `lang_search_20261211_093000.csv`，
+        一份是全部命中、一份只看缺译，事后分不出来；关键词也一样要能看出来。
+        """
+        tag = ""
+        words = getattr(self, "_lang_words", ()) or ()
+        if words:
+            part = re.sub(r"[^\w\-]+", "_", "_".join(words))[:24].strip("_")
+            if part:
+                tag += "_" + part
+        if getattr(self, "_lang_only", False):
+            tag += "_missing"
+        return tag
+
     def _export_lang_csv(self):
         if not getattr(self, "_lang_rows", None):
             self.toast.show(tr("先搜索"), "warn")
@@ -3048,7 +3065,7 @@ class Studio:
         truncated = len(rows) > LANG_EXPORT_CAP
         if truncated:
             rows = rows[:LANG_EXPORT_CAP]
-        path = self._export_path("lang_search")
+        path = self._export_path("lang_search", tag=self._lang_export_tag())
         try:
             with _csv_writer(path) as writer:
                 writer.writerow(["idx", "key", "zh", "en"])
