@@ -1578,39 +1578,12 @@ class Studio:
 
         转写稿可能落在「转写输出目录」里（自定义目录），按 `_txt_candidates` 找全，
         否则默认布局会删、自定义布局却留着——同一个按钮两种结果。
+        具体删除走 `_delete_media_files()`：与截图、录屏、历史页同一份实现。
         """
         if self._recording_in_progress(path):
             self.toast.show(t("msg_audio_recording_busy"), "warn")
             return
-        stem = os.path.splitext(path)[0]
-        candidates = [path] + self._txt_candidates(path) + [stem + "_seg.wav"]
-        targets, seen = [], set()
-        for p in candidates:
-            key = os.path.normcase(os.path.abspath(p))
-            if key in seen or not os.path.exists(p):
-                continue
-            seen.add(key)
-            targets.append(p)
-        if not targets:
-            self.toast.show(t("msg_delete_fail") % t("msg_file_missing_short"), "err")
-            self._load_audio_list()
-            return
-        if not messagebox.askyesno(
-                APP_NAME, t("msg_del_confirm") % (os.path.basename(path), len(targets) - 1)):
-            return
-        gone = 0
-        for p in targets:
-            try:
-                os.remove(p)
-                history.delete_by_path(p)
-                gone += 1
-            except Exception as ex:
-                self.toast.show(t("msg_delete_fail") % ex, "err")
-                break
-        self._load_audio_list()
-        if gone:
-            self.toast.show(t("msg_deleted") if gone == 1
-                            else t("msg_deleted_more") % gone, "ok")
+        self._delete_media_files(path, on_done=self._load_audio_list)
 
     def _retranscribe_selected(self):
         sel = self.audio_list.curselection()
@@ -4165,7 +4138,9 @@ class Studio:
                 return 0
             if on_done:
                 on_done()
-            self.toast.show(t("msg_hist_entry_gone"), "warn")
+            # 文件已经不在了：别再说「已从历史移除（文件保留）」——文件根本没保留
+            self.toast.show("%s：%s" % (t("msg_file_missing_short"),
+                                        shorten(os.path.basename(path), 40)), "warn")
             return 0
         derived = self._hist_derived_files(path)
         if not messagebox.askyesno(
@@ -6470,26 +6445,11 @@ class Studio:
         return found
 
     def _del_gal(self, path):
-        """删除截图：先确认（不可恢复），连同名派生物一起删，并清掉历史索引。"""
-        derived = self._shot_derived(path)
-        if not messagebox.askyesno(
-                APP_NAME, t("msg_del_shot_confirm") % (os.path.basename(path), len(derived))):
-            return
-        gone = 0
-        for target in [path] + derived:
-            try:
-                os.remove(target)
-                self._shot_window_titles.pop(target, None)
-                history.delete_by_path(target)
-                gone += 1
-            except Exception as ex:
-                self.toast.show(t("msg_delete_fail") % ex, "err")
-                break
-        self._load_gallery()
-        if gone:
-            # 截图这边删的是「OCR 文本/标注图」而不是转写/切段，别套录音那句文案
-            self.toast.show(t("msg_deleted") if gone == 1
-                            else t("msg_deleted_files") % gone, "ok")
+        """删除截图：确认后连同名派生物一起删，并清掉历史索引。
+
+        与录音/录屏/历史页共用 `_delete_media_files()`：确认文案与「删了几个」只有一份口径。
+        """
+        self._delete_media_files(path, on_done=self._load_gallery)
 
     def _gal_key(self, delta):
         """截图页按 ←/→ 翻画廊。焦点在输入类控件里时不动，避免抢走光标移动。"""

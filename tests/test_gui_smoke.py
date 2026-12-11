@@ -13662,3 +13662,43 @@ def test_recent_video_menu_opens_and_deletes(studio_app, tmp_path, monkeypatch):
     studio._recent_video_menu()
     assert list(items) == [L.t("msg_no_recording")]
     root.update()
+
+
+def test_audio_delete_uses_shared_sidecar_flow(studio_app, tmp_path, monkeypatch):
+    """录音删除走统一实现：确认一次、连同自定义目录里的 txt 与切段一起删。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shots = tmp_path / "out"
+    txts = tmp_path / "txt"
+    shots.mkdir()
+    txts.mkdir()
+    studio.st["txt_out_dir"] = str(txts)
+    audio = shots / "take.wav"
+    audio.write_bytes(b"x")
+    (shots / "take_seg.wav").write_bytes(b"x")
+    (txts / "take.txt").write_text("hello", encoding="utf-8")
+    (shots / "other.wav").write_bytes(b"x")
+
+    monkeypatch.setattr(studio, "_recording_in_progress", lambda path: False)
+    monkeypatch.setattr(L.history, "delete_by_path", lambda path: True)
+    monkeypatch.setattr(studio, "_load_audio_list", lambda: None)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+    asked = []
+    monkeypatch.setattr(L.messagebox, "askyesno",
+                        lambda *a, **k: asked.append(a[1]) or True)
+
+    studio._del_audio(str(audio))
+    assert asked and "2" in asked[-1], asked       # 两个同名派生物写进确认文案
+    assert not audio.exists() and not (shots / "take_seg.wav").exists()
+    assert not (txts / "take.txt").exists()
+    assert (shots / "other.wav").exists()
+
+    # 正在录的那一段不接受删除
+    monkeypatch.setattr(studio, "_recording_in_progress", lambda path: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._del_audio(str(shots / "other.wav"))
+    assert shown == [(L.t("msg_audio_recording_busy"), "warn")]
+    assert (shots / "other.wav").exists()
+    root.update()
