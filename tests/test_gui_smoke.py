@@ -15132,3 +15132,34 @@ def test_force_lite_session_can_deliberately_save_lite(studio_root, monkeypatch)
     assert studio.st.get("mode") == "lite"
     assert studio.is_lite is True
     studio_root.update()
+
+
+def test_selecting_a_recording_loads_its_transcript(studio_app, tmp_path, monkeypatch):
+    """列表里点一条录音：它的稿子要出现在正文里（以前正文不跟选中项）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+    for name, body in (("take_a", "稿件 A"), ("take_b", "稿件 B")):
+        (tmp_path / (name + ".wav")).write_bytes(b"RIFF" + b"\0" * 64)
+        (tmp_path / (name + ".txt")).write_text(body, encoding="utf-8")
+
+    studio._audio_paths = [str(tmp_path / "take_a.wav"), str(tmp_path / "take_b.wav")]
+    studio.audio_list.delete(0, "end")
+    for name in ("take_a", "take_b"):
+        studio.audio_list.insert("end", name)
+    studio.txt_a.configure(state="normal")
+    studio.txt_a.delete("1.0", "end")
+    studio.txt_a.configure(state="disabled")
+    studio.txt_a._ph = True
+
+    studio.audio_list.selection_clear(0, "end")
+    studio.audio_list.selection_set(1)
+    studio.audio_list.event_generate("<<ListboxSelect>>")
+    root.update()
+    assert "稿件 B" in studio.txt_a.get("1.0", "end")
+    assert studio._audio_txt_path == str(tmp_path / "take_b.txt")
+    root.update()

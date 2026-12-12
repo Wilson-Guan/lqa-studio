@@ -1369,6 +1369,8 @@ class Studio:
                                      selectforeground=T.on_accent, font=(T.f_ui, T.fs_label),
                                      height=1, activestyle="none")
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        # 点一条录音就把它的稿子调出来：以前只有「打开 txt」按钮跟着选中项，正文不跟
+        self.audio_list.bind("<<ListboxSelect>>", self._on_audio_select, add="+")
         self.audio_list.bind("<Button-3>", self._audio_menu)
         self.var_audio_q.trace_add("write", lambda *_: self._load_audio_list())
         self.audio_list.pack(fill="both", expand=True)
@@ -1609,21 +1611,49 @@ class Studio:
         except Exception:
             pass
 
+    def _show_audio_txt(self, path):
+        """把某份 txt 放进录音页正文；失败给出来源说明。"""
+        try:
+            content = read_text(path)
+        except Exception as e:
+            self.toast.show(tr("加载失败：%s") % e, "err")
+            return False
+        self.txt_a.configure(state="normal")
+        self.txt_a.delete("1.0", "end")
+        self.txt_a._ph = False
+        self.txt_a.insert("end", content)
+        self.txt_a.configure(state="disabled", fg=T.text)
+        self._audio_txt_path = path
+        return True
+
     def _load_hist_txt(self):
         paths = getattr(self, "_hist_txt_paths", [])
         idx = self.cb_hist_txt.current()
         if idx < 0 or idx >= len(paths):
             return
+        self._show_audio_txt(paths[idx])
+
+    def _on_audio_select(self, _event=None):
+        """列表里换一条录音：有稿子就顺手调出来（手改过正文时不自动覆盖）。"""
+        sel = self.audio_list.curselection()
+        paths = getattr(self, "_audio_paths", []) or []
+        if not sel or sel[0] >= len(paths):
+            return
+        media = paths[sel[0]]
+        txt = next((c for c in self._txt_candidates(media) if os.path.isfile(c)), "")
+        if not txt or txt == getattr(self, "_audio_txt_path", None):
+            return
         try:
-            content = read_text(paths[idx])
-            self.txt_a.configure(state="normal")
-            self.txt_a.delete("1.0", "end")
-            self.txt_a._ph = False
-            self.txt_a.insert("end", content)
-            self.txt_a.configure(state="disabled", fg=T.text)
-            self._audio_txt_path = paths[idx]
-        except Exception as e:
-            self.toast.show(tr("加载失败：%s") % e, "err")
+            if self.txt_a.edit_modified() and not self._save_transcript_before_discard():
+                return          # 手改过：先按现有规则保存/放弃，别悄悄盖掉
+        except Exception:
+            pass
+        if not self._show_audio_txt(txt):
+            return
+        values = list(self.cb_hist_txt["values"])
+        name = os.path.basename(txt)
+        if name in values:
+            self.cb_hist_txt.set(name)
 
     def _open_audio_txt(self):
         """打开当前选中录音的转写稿。
