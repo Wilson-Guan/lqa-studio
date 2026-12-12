@@ -15036,3 +15036,27 @@ def test_history_menu_copies_all_listed_paths(studio_app, monkeypatch):
     studio._copy_hist_all_paths()
     assert copied == [] and shown[-1] == (L.t("msg_no_history_rows"), "warn")
     root.update()
+
+
+def test_judgment_stats_says_when_list_is_truncated(studio_app, monkeypatch):
+    """台账窗口只列 20 类时要注明：否则用户以为台账里就这么多问题。"""
+    import lqa_studio as L
+    import index as history
+
+    studio, root = studio_app
+    windows = []
+    monkeypatch.setattr(studio, "_text_window",
+                        lambda title, body, export=None, extra=None, **k: windows.append(body))
+
+    many = [("term", "detail-%02d" % i, 3) for i in range(21)]
+    monkeypatch.setattr(history, "judgment_stats", lambda limit=20: (many[:limit], 63))
+    studio._show_judgment_stats()
+    body = windows[-1]
+    assert body.count("detail-") == 20, "只列前 20 类"
+    assert L.t("msg_judgments_top_n") % 20 in body, body
+
+    few = many[:5]
+    monkeypatch.setattr(history, "judgment_stats", lambda limit=20: (few[:limit], 15))
+    studio._show_judgment_stats()
+    assert L.t("msg_judgments_top_n") % 20 not in windows[-1]
+    root.update()

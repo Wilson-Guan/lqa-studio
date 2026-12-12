@@ -3103,13 +3103,19 @@ class Studio:
                         "ok" if copy_text(",".join(idxs)) else "err")
 
     def _show_judgment_stats(self):
-        rows, total = history.judgment_stats(20)
+        # 多取一行判断是否被截断：只列 20 类却不说，用户会以为台账里就这么多种问题
+        rows, total = history.judgment_stats(21)
         if not rows:
             self.toast.show(tr("还没有判读记录，先跑一次校验/扫描"), "warn")
             return
+        truncated = len(rows) > 20
+        rows = rows[:20]
         lines = [t("msg_judgments_summary") % total]
         for issue_type, detail, count in rows:
             lines.append("%-6s · %-24s · %d" % (issue_type, detail, count))
+        if truncated:
+            lines.append("")
+            lines.append(t("msg_judgments_top_n") % len(rows))
         self._text_window(t("btn_stats"), "\n".join(lines), self._export_judgment_csv,
                           extra=[(t("btn_clear_ledger"), lambda top: lambda: self._clear_ledger(top))])
 
