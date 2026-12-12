@@ -14729,3 +14729,68 @@ def test_lite_every_page_and_save_smoke(studio_root, monkeypatch, tmp_path):
     studio._copy_shot_report()          # 没图 → 只提示
     studio.select("about")
     studio_root.update()
+
+
+def test_pro_every_page_and_save_smoke(studio_root, monkeypatch):
+    """Pro 全页 smoke：页面切换 + 保存设置 + 各页的空状态入口都不能抛异常。
+
+    Lite 那条只覆盖 Lite 会建的东西；Pro 多出语言包页、判读面板等，同样需要一条
+    「所有入口点一遍」的兜底——回调异常会被 tkinter 吞掉，界面上只会「点了没反应」。
+    """
+    import lqa_studio as L
+    import utils
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings(), mode="pro"))
+    monkeypatch.setattr(L, "save_settings", lambda settings: True)
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: False)
+    studio = L.Studio(studio_root)
+    shown = []
+    studio.toast.show = lambda text, kind="ok": shown.append((text, kind))
+    studio_root.update()
+
+    assert studio.is_lite is False
+    assert "lang" in studio.pages
+
+    for page in tuple(studio.pages):
+        studio.select(page)
+        studio_root.update()
+
+    studio.save_st()
+    studio._show_shot_ocr("合成结果")
+    studio._show_shot_ocr(None)                 # 没有存过的图 → 占位
+    studio._refresh_langdb_labels()
+    studio._lang_reset_results("空")
+    studio._lang_info()
+    studio._sync_ann_undo()
+    studio._copy_lang_idx()                     # 没有结果 → 只提示
+    studio._enlarge_lang()                      # 没有结果 → 什么都不做
+    studio._export_lang_csv()                   # 没有结果 → 只提示
+    studio._copy_plain_transcript()             # 没有转写 → 只提示
+    # 「什么都没选」时点各页的动作：都要给一句提示（点了没反应最让人困惑），且不能抛异常
+    studio._gal_cur = ""
+    studio._audio_paths = []
+    cases = (("_copy_shot_image", L.t("msg_pick_shot")),
+             ("_diff_previous_shot", L.t("msg_pick_shot")),
+             ("_toggle_annotate_mode", L.t("msg_pick_shot")),
+             ("_match_transcript_to_lang", L.tr("先转写或粘贴文本")),
+             ("_match_ocr_to_lang", L.t("msg_need_ocr")),
+             ("_copy_lang_idx", L.tr("先搜索")),
+             ("_open_last_txt", L.tr("还没有转写结果 txt")),
+             ("_copy_plain_transcript", L.t("msg_need_text")))
+    for action, expected in cases:
+        shown.clear()
+        getattr(studio, action)()
+        assert shown and shown[-1][0] == expected, (action, shown)
+    studio._toggle_ann_mask()                   # 不在标注模式 → 只提示
+    studio._annotate_undo()                     # 不在标注模式 → 静默返回
+    studio._export_lang_update_csv()
+    studio._export_match_csv()
+    studio._open_txt_dir()
+    studio._open_audio_txt()
+    studio._do_term_check()                     # 没输入 → 只提示
+    # 批量/清理类入口（都不该在没有数据时抛异常）
+    studio._resume_batch()
+    studio._clear_hist_filters()
+    studio._load_more_hist()
+    studio.select("lang")
+    studio_root.update()
