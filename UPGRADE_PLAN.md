@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-13 · 命令行 --lang-search --json，v1.8.546）
+
+- `--lang-search` 只出 TSV；台词带引号/换行很常见，README 得专门叮嘱用保留换行的 TSV 解析器——对脚本是绊脚石。
+- 新增 `--json`：输出 `[{idx,key,zh,en}]`，配 `--count` 时输出 `{"count": N}`；可与 `--only-empty/--col/--idx-prefix/--limit` 组合；未知参数白名单、用法行、README 同步。
+- 对照：基线 `--json` 被判为不认识、退出 2；修后三种组合都退出 0 且 stdout 是合法 JSON。
+- 新增 1 个参数化用例；独立 Windows 桌面全量 **1,284 项全绿**（14m22s）。证据 `tmp/verification/lang-search-json-b0ea68e/README.md`。
+
 ## 最新一次升级（2026-12-13 · 术语比对/全量扫描导出提醒旧状态，v1.8.545）
 
 - 术语比对结果来自左侧文本框、全量扫描结果来自某个语言包库：改了文本或换了库再导出，仍是旧结论且无提示（与匹配结果、语录体检同类）。
