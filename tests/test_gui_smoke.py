@@ -10362,7 +10362,8 @@ def test_hist_export_reports_true_text_length(studio_app, tmp_path):
         rows = list(csv.DictReader(fh))
     row = [r for r in rows if r["名称"] == "long.png"][0]
     assert row["文本长度"] == "500", "要给出真实长度"
-    assert len(row["文本"]) == 200, "正文仍按 200 字截断"
+    # 表头就写清「前 200 字」，拿到表的人不用猜正文为什么比 文本长度 短
+    assert len(row["文本（前 200 字）"]) == 200, row.keys()
     root.update()
 
 
