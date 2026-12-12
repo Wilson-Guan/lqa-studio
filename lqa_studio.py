@@ -3219,6 +3219,8 @@ class Studio:
             menu.add_separator()
         menu.add_command(label=t("btn_lang_read"), command=self._enlarge_lang)
         menu.add_command(label=t("btn_copy_idx"), command=self._copy_lang_idx)
+        menu.add_command(label=t("btn_select_all"),
+                         command=lambda: self._select_all(self.txt_lang))
         try:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
@@ -5442,6 +5444,9 @@ class Studio:
         return t("msg_hotkeys_ready") % (ok, total)
 
     def _bind_keys(self):
+        # Ctrl+A：Tk 的 Text/Entry 默认不认这个快捷键（正文里按下去只会跳到行首）
+        self.root.bind("<Control-a>", self._select_all_focused, add="+")
+        self.root.bind("<Control-A>", self._select_all_focused, add="+")
         self.root.bind("<F1>", lambda e: self.select("shot"))
         self.root.bind("<F2>", lambda e: self.select("audio"))
         self.root.bind("<F3>", lambda e: self.select("screen"))
@@ -6073,6 +6078,29 @@ class Studio:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
             menu.grab_release()
+
+    def _select_all_focused(self, event=None):
+        """Ctrl+A：在获得焦点的文本框里全选。非文本控件原样放行。"""
+        widget = getattr(event, "widget", None)
+        if widget is None:
+            return None
+        try:
+            kind = widget.winfo_class()
+        except Exception:
+            return None
+        try:
+            if kind == "Text":
+                widget.tag_add("sel", "1.0", "end-1c")
+                widget.mark_set("insert", "1.0")
+                widget.see("insert")
+            elif kind in ("Entry", "TEntry", "TCombobox", "Combobox"):
+                widget.selection_range(0, "end")
+                widget.icursor("end")
+            else:
+                return None
+        except Exception:
+            return None
+        return "break"
 
     def _select_all(self, widget):
         try:

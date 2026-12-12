@@ -14913,3 +14913,32 @@ def test_ocr_box_right_click_copies_and_selects(studio_app, monkeypatch):
     items[L.t("btn_select_all")]()
     assert studio.txt_ocr.tag_ranges("sel")
     root.update()
+
+
+def test_ctrl_a_selects_all_in_text_widgets(studio_app, monkeypatch):
+    """Ctrl+A 要在文本框里全选（Tk 默认不认这个快捷键），非文本控件原样放行。"""
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.txt_a.configure(state="normal")
+    studio.txt_a.delete("1.0", "end")
+    studio.txt_a.insert("1.0", "[ 0.00- 1.50] Start the game.\n")
+    studio.txt_a._ph = False
+
+    event = types.SimpleNamespace(widget=studio.txt_a)
+    assert studio._select_all_focused(event) == "break"
+    assert studio.txt_a.tag_ranges("sel"), "正文该被全选"
+
+    # 另一个文本框（语言包结果区）同样生效
+    kind = types.SimpleNamespace(widget=studio.txt_lang)
+    studio._select_all_focused(kind)
+    root.update()
+
+    # 非文本控件：不拦，交给 Tk 默认处理
+    canvas = types.SimpleNamespace(widget=studio.shot_prev)
+    assert studio._select_all_focused(canvas) is None
+    root.update()
