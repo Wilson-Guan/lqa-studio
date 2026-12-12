@@ -14289,7 +14289,14 @@ def test_audio_list_says_it_shows_only_the_latest_20(studio_app, tmp_path):
 
     studio._load_audio_list()
     assert studio.audio_list.size() == 20
-    assert studio.lb_audio_hint.cget("text") == L.t("msg_audio_recent_only") % (20, 25)
+    assert studio.lb_audio_hint.cget("text") == (
+        L.t("msg_audio_recent_only") % (20, 25) + " · " + L.t("msg_audio_more") % 5)
+
+    # 点计数行：再放 20 条（这里是剩下的 5 条），提示转为「共 N 条」
+    studio._audio_show_more()
+    assert studio.audio_list.size() == 25
+    assert studio.lb_audio_hint.cget("text") == "", "全部显示后不该再留一行提示"
+    studio._audio_limit = 20
 
     studio.var_audio_q.set("take_1")
     # take_10 … take_19 共 10 个（take_1x 之外没有 take_1）

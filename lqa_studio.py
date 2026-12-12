@@ -1369,8 +1369,10 @@ class Studio:
         self.audio_list.pack(fill="both", expand=True)
         # 列表只显示最近 20 条：不写清楚的话，录到第 21 条起就以为「旧的丢了」
         self.lb_audio_hint = tk.Label(left.inner, text="", bg=T.surface, fg=T.dim2,
-                                      font=(T.f_ui, T.fs_caption), anchor="w")
+                                      font=(T.f_ui, T.fs_caption), anchor="w", cursor="hand2")
         self.lb_audio_hint.pack(fill="x", pady=(round(2 * S), 0))
+        # 列表只显示最近 N 条时，点这一行再放 20 条出来（以前更早的录音根本点不到）
+        self.lb_audio_hint.bind("<Button-1>", lambda e: self._audio_show_more())
 
         def fit_audio_list(_e=None):
             """按录音区和底部操作之外的高度预留 2–7 行。"""
@@ -1518,8 +1520,9 @@ class Studio:
         if q:
             files = [f for f in files if q in f[1].lower()]
         matched = len(files)
-        files = files[:20]
-        self._set_audio_hint(q, matched, total, len(files))
+        limit = max(20, int(getattr(self, "_audio_limit", 20) or 20))
+        files = files[:limit]
+        self._set_audio_hint(q, matched, total, len(files), limit)
         self._audio_paths = [p for _, _, p in files]
         self.audio_list.delete(0, "end")
         for _, fn, p in files:
@@ -1537,23 +1540,32 @@ class Studio:
             self.audio_list.selection_set(0)
         self._load_hist_txt_list()
 
-    def _set_audio_hint(self, query, matched, total, shown):
-        """列表下面的计数行：显示了几条、一共几条、是不是被搜索筛过。"""
+    def _set_audio_hint(self, query, matched, total, shown, limit=20):
+        """列表下面的计数行：显示了几条、一共几条、还有多少可以放出来。"""
         label = getattr(self, "lb_audio_hint", None)
         if label is None:
             return
+        remaining = matched - shown
         if not total:
             text = ""
         elif query:
             text = t("msg_audio_filtered") % (matched, total)
-        elif total > shown:
-            text = t("msg_audio_recent_only") % (shown, total)
+            if remaining > 0:
+                text += " · " + (t("msg_audio_more") % min(20, remaining))
+        elif remaining > 0:
+            text = (t("msg_audio_recent_only") % (shown, total)
+                    + " · " + t("msg_audio_more") % min(20, remaining))
         else:
-            text = ""
+            text = t("msg_audio_recent_only") % (shown, total) if shown < total else ""
         try:
             label.configure(text=text)
         except Exception:
             pass
+
+    def _audio_show_more(self):
+        """点计数行：再多显示 20 条；搜索时也按当前筛选继续放。"""
+        self._audio_limit = int(getattr(self, "_audio_limit", 20) or 20) + 20
+        self._load_audio_list()
 
     def _load_hist_txt_list(self):
         try:
