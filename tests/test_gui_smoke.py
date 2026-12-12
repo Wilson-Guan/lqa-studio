@@ -15163,3 +15163,27 @@ def test_selecting_a_recording_loads_its_transcript(studio_app, tmp_path, monkey
     assert "稿件 B" in studio.txt_a.get("1.0", "end")
     assert studio._audio_txt_path == str(tmp_path / "take_b.txt")
     root.update()
+
+
+def test_lang_match_results_belong_to_their_shot(studio_app, monkeypatch):
+    """匹配结果只属于产生它的那张截图：切图后不能再被导出成新图的结论。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("shot")
+    root.update()
+    rows = [("Damage", "19551501", "Damage", 0.9, [])]
+
+    # 回来时还在同一张图：收下
+    studio._gal_cur = "C:/shots/a.png"
+    studio._handle(("match_done", ("C:/shots/a.png", rows)))
+    assert studio._match_results == rows and studio._match_shot == "C:/shots/a.png"
+
+    # 回来时已经切到别的图：丢弃
+    studio._handle(("match_done", ("C:/shots/zzz.png", rows)))
+    assert studio._match_results == rows, "不该被另一张图的结果覆盖"
+
+    # 换图本身也要把旧图的结论清掉
+    studio._set_current_shot("C:/shots/b.png")
+    assert studio._match_results is None, "换图后旧结果要清掉"
+    root.update()

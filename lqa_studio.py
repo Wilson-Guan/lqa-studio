@@ -5866,7 +5866,11 @@ class Studio:
         elif kind == "scan_done":
             self._scan_results = val
         elif kind == "match_done":
-            self._match_results = val
+            owner, rows = val
+            if owner and owner != getattr(self, "_gal_cur", None):
+                return          # 结果回来时已经切到别的图了：丢弃，别挂到新图上
+            self._match_results = rows
+            self._match_shot = owner
         elif kind == "quotes_done":
             self._quote_results = val
             self._finish_job("quotes")
@@ -6955,6 +6959,10 @@ class Studio:
                 self._sync_ann_undo()
             if not self.is_lite:
                 self._show_shot_ocr()
+            # 匹配结果属于某一张图：换图后旧结果不能再被导出成「这一张」的
+            if getattr(self, "_match_shot", None) not in (None, path):
+                self._match_results = None
+                self._match_shot = None
 
     def _show_gal(self, path):
         if getattr(self, "_gal_cur", None) != path:
@@ -7918,7 +7926,8 @@ class Studio:
                     out.append("%s  =>  %s" % (line, t("out_no_match")))
                     results.append((line, "", "", 0.0, []))
             publish_result("\n".join(out))
-            self.q.put(("match_done", results))
+            # 带上所属截图：切到别的图以后，这份结果就不该再被当成「当前的」
+            self.q.put(("match_done", (shot_path, results)))
             self.q.put(("status", t("msg_match_done")))
             self.q.put(("toast", (t("msg_match_done"), "ok")))
         except Exception as e:
