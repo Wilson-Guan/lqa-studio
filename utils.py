@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.526"
+APP_VER = "1.8.527"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -306,11 +306,44 @@ def settings_broken():
 LANGPACK_MIN_ROWS = 100   # 少于这么多条几乎肯定是选错了库（真实语言包几万条）
 
 
-def langpack_summary(db):
+_LANGPACK_COUNT_CACHE = {}
+
+
+def _langpack_counts(db):
+    """数一遍 lp 表，带缓存（按「路径 + mtime + 大小」）。
+
+    只缓存「数库得到」的结果（条目数 / 读取错误）：临时目录、文件在不在这些
+    跟环境有关的结论每次都要现算——把整份结果一起缓存，改环境后就会读到旧判断。
+    """
+    key = None
+    try:
+        info = os.stat(db)
+        key = (os.path.normcase(os.path.abspath(db)), info.st_mtime_ns, info.st_size)
+    except OSError:
+        key = (os.path.normcase(os.path.abspath(db)), None, None)
+    hit = _LANGPACK_COUNT_CACHE.get(key)
+    if hit is not None:
+        return hit
+    try:
+        # 只读打开：自检/界面探一下不能把「不存在的库」创建出来
+        with closing(open_existing_sqlite(db)) as con:
+            rows = int(con.execute("select count(*) from lp").fetchone()[0])
+        out = (rows, "")
+    except Exception as error:
+        out = (0, str(error) or error.__class__.__name__)
+    if len(_LANGPACK_COUNT_CACHE) > 8:
+        _LANGPACK_COUNT_CACHE.clear()
+    _LANGPACK_COUNT_CACHE[key] = out
+    return out
+
+
+def langpack_summary(db, *, cache=True):
     """语言包库体检：{rows, error, temp, small, looks_wrong}。
 
     「选错库」在界面上只是「搜不到台词」，而设置页看起来一切正常；这里给出
     条目数、是否躺在临时目录（重启就没）、是否少得不像真库，供界面和自检提示。
+
+    条目数按文件缓存（设置页重建界面会反复调用）；`cache=False` 用于确实要重新数的场合。
     """
     out = {"rows": 0, "error": "", "temp": False, "small": False,
            "missing": False, "looks_wrong": False}
@@ -325,14 +358,16 @@ def langpack_summary(db):
         out["temp"] = folder == temp_root or folder.startswith(temp_root + os.sep)
     except Exception:
         pass
-    try:
-        # 只读打开：自检/界面探一下不能把「不存在的库」创建出来
-        with closing(open_existing_sqlite(db)) as con:
-            out["rows"] = int(con.execute("select count(*) from lp").fetchone()[0])
-    except Exception as error:
-        out["error"] = str(error) or error.__class__.__name__
+    if cache:
+        rows, error = _langpack_counts(db)
     else:
-        out["small"] = out["rows"] < LANGPACK_MIN_ROWS
+        _LANGPACK_COUNT_CACHE.clear()
+        rows, error = _langpack_counts(db)
+    out["rows"], out["error"] = rows, error
+    if error:
+        out["small"] = False
+    else:
+        out["small"] = rows < LANGPACK_MIN_ROWS
     out["looks_wrong"] = bool(out["error"] or out["small"] or out["temp"]
                               or out["missing"])
     return out

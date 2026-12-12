@@ -1582,3 +1582,65 @@ def test_diagnostics_summary_counts_files_and_logs(tmp_path):
     bad.write_bytes(b"nope")
     assert lqa_studio.diagnostics_summary(str(bad)) is None
     assert lqa_studio.diagnostics_summary(str(tmp_path / "missing.zip")) is None
+
+
+def test_langpack_summary_is_cached_until_the_file_changes(tmp_path, monkeypatch):
+    """体检结果按「路径+mtime+大小」缓存：设置页重建界面不该反复数 5 万行。"""
+    import sqlite3
+
+    import utils
+
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("k%d" % i, "k", "中", "en") for i in range(150)])
+    con.commit()
+    con.close()
+
+    calls = []
+    real_open = utils.open_existing_sqlite
+
+    def counting_open(path, **kwargs):
+        calls.append(path)
+        return real_open(path, **kwargs)
+
+    monkeypatch.setattr(utils, "open_existing_sqlite", counting_open)
+
+    first = utils.langpack_summary(str(db))
+    assert first["rows"] == 150 and len(calls) == 1
+    second = utils.langpack_summary(str(db))
+    assert second == first and len(calls) == 1, "同样内容不该再开库"
+
+    # 库被替换（内容变了，mtime/size 变）→ 重新体检
+    con = sqlite3.connect(db)
+    con.execute("delete from lp")
+    con.commit()
+    con.close()
+    os.utime(db, None)
+    third = utils.langpack_summary(str(db))
+    assert third["rows"] == 0 and len(calls) == 2
+
+    # 显式关闭缓存（自检想让结果始终新鲜时）
+    utils.langpack_summary(str(db), cache=False)
+    assert len(calls) == 3
+
+
+def test_langpack_summary_cache_ignores_environment(tmp_path, monkeypatch):
+    """缓存只存「数库得到的结果」：临时目录这类环境判断必须现算。"""
+    import sqlite3
+
+    import utils
+
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)",
+                    [("k%d" % i, "k", "中", "en") for i in range(150)])
+    con.commit()
+    con.close()
+
+    assert utils.langpack_summary(str(db))["temp"] is True      # pytest 的 tmp 在临时根下
+    monkeypatch.setattr(utils.tempfile, "gettempdir", lambda: str(tmp_path / "elsewhere"))
+    again = utils.langpack_summary(str(db))
+    assert again["rows"] == 150 and again["temp"] is False, "环境变了要重新判断"
