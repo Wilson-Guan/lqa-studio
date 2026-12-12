@@ -9006,7 +9006,7 @@ def test_transcript_autosave_keeps_window_open_on_conflict(studio_app, tmp_path,
     saved_settings = Mock(return_value=True)
     monkeypatch.setattr(sys, "argv", ["lqa_studio.py"])
     monkeypatch.setattr(studio_module.tk, "Tk", lambda: root)
-    monkeypatch.setattr(studio_module, "Studio", lambda _root: studio)
+    monkeypatch.setattr(studio_module, "Studio", lambda _root, **kwargs: studio)
     monkeypatch.setattr(studio_module, "claim_single_instance", lambda _name: True)
     monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
     monkeypatch.setattr(studio_module, "_install_crash_log", lambda _root: None)
