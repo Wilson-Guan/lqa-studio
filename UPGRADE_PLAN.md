@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-12 · 清掉只写不读的状态并加守卫，v1.8.530）
+
+- 上一轮修的 `_gal_limit` 是「写了没人读」的一类；我两轮前给历史页加的 `_history_dirty` 同样没人读（真正起作用的是 `select("history")` 里那句强制刷新），`_show_update` 存的 `(latest, html)` 也没人用。
+- 删掉 `_history_dirty`（两处写入）与 `self._update` 赋值；新增 `test_no_write_only_private_state_in_studio`：AST 扫 Studio，「写了但既没直接读、也没 getattr/hasattr 读」的私有属性一律失败；白名单仅 `_gal_big`/`_gal_orig`（Tk PhotoImage 需留引用）与 `_settings_unreadable`（测试断言）。
+- 对照：基线 5 个只写不读；修后只剩白名单 3 个。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,267 项全绿**（14m42s）。证据 `tmp/verification/dead-state-cleanup-fd0c972/README.md`。
+
 ## 最新一次升级（2026-12-12 · 修画廊「更多」点了不生效，v1.8.529）
 
 - `_more_gallery()` 加 `_gal_limit`，但 `_load_gallery()` 用的是 `_gal_page_size()`——`_gal_limit` 从没被读过；「更多」点了只重建同一页，第 13 张及更早的截图永远看不到。
