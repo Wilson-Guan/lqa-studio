@@ -131,6 +131,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 工具链/文档（2026-12-13 · README 补 --lite + 源码守卫，未升版本）
+
+- README 的「命令行开关」补 `--lite`（本次运行用 Lite，不写设置、不影响下次启动），并把 `--print-check` 标为 `--self-check` 别名。
+- 新增源码守卫 `test_lite_flag_is_not_persisted_into_settings`：禁止整行 `st["mode"] = "lite"`，允许设置页的条件赋值。
+- 只改 README 与测试，不动运行代码，按惯例不打标签。证据 `tmp/verification/readme-lite-guard-3b45147/README.md`。
+
 ## 最新一次升级（2026-12-13 · 修 --lite 把 Lite 永久写进设置，v1.8.541）
 
 - `--lite` 注释说「只影响本次运行」，实现却把 `st["mode"]` 改成 lite；关窗/保存设置会写回文件，**跑过一次之后永远变 Lite**，设置页那栏也显示 Lite。
