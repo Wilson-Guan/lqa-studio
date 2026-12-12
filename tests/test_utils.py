@@ -1640,7 +1640,9 @@ def test_langpack_summary_cache_ignores_environment(tmp_path, monkeypatch):
     con.commit()
     con.close()
 
-    assert utils.langpack_summary(str(db))["temp"] is True      # pytest 的 tmp 在临时根下
+    # 不能假定 pytest 的 tmp 就在系统临时根下（隔离桌面用 --basetemp 指到别处了）
+    monkeypatch.setattr(utils.tempfile, "gettempdir", lambda: str(tmp_path))
+    assert utils.langpack_summary(str(db))["temp"] is True
     monkeypatch.setattr(utils.tempfile, "gettempdir", lambda: str(tmp_path / "elsewhere"))
     again = utils.langpack_summary(str(db))
     assert again["rows"] == 150 and again["temp"] is False, "环境变了要重新判断"
