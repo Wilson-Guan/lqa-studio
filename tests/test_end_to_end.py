@@ -997,7 +997,8 @@ def test_quote_check_prefix_is_literal_in_both_readers(tmp_path, monkeypatch, re
     monkeypatch.setattr(studio_module, "segment_quotes", lambda _audio: [(0.0, 1.0)])
 
     app._quotes_worker("synthetic.wav", prefix, db, "en")
-    results, = [args for kind, args in app.q.queue if kind == "quotes_done"]
+    # 队列里的载荷现在带「来自哪个文件/前缀」：(_path, _prefix, rows)
+    _path, _prefix, results = [args for kind, args in app.q.queue if kind == "quotes_done"][0]
     assert [row[4] for row in results] == [matching[0]]
 
 
