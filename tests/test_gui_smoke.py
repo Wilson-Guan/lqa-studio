@@ -15187,3 +15187,32 @@ def test_lang_match_results_belong_to_their_shot(studio_app, monkeypatch):
     studio._set_current_shot("C:/shots/b.png")
     assert studio._match_results is None, "换图后旧结果要清掉"
     root.update()
+
+
+def test_quotes_export_warns_when_input_changed(studio_app, tmp_path, monkeypatch):
+    """体检完又改了音频路径：导出照做，但要提醒这份结果来自旧文件。"""
+    import csv
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("lang")
+    root.update()
+    studio.out_root = str(tmp_path)
+    rows = [(0.0, 1.25, "一致", 0.95, "qa_001", "Synthetic result")]
+    studio._handle(("quotes_done", ("C:/rec/old.wav", "1955", rows)))
+    assert studio._quote_source == ("C:/rec/old.wav", "1955")
+
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._export_quotes_csv()
+    path, = tmp_path.glob("quotes_*.csv")
+    assert shown[-1] == (L.t("msg_exported_n_path") % (1, str(path)), "ok")
+
+    studio.var_qpath.set("C:/rec/new.wav")
+    shown.clear()
+    studio._export_quotes_csv()
+    text, kind = shown[-1]
+    assert kind == "warn"
+    assert L.t("msg_quotes_stale") % ("old.wav", "new.wav") in text, text
+    root.update()

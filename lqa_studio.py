@@ -3515,13 +3515,31 @@ class Studio:
         if not results:
             self.toast.show(tr("先跑一次语录体检"), "warn")
             return
+        # 输入框已改成别的文件/前缀：导出照做，但要说清这份结果来自哪里
+        stale = ""
+        source = getattr(self, "_quote_source", None)
+        if source:
+            src_path, src_prefix = source
+            try:
+                now_path = self.var_qpath.get().strip()
+                now_prefix = self.var_qprefix.get().strip()
+            except Exception:
+                now_path = now_prefix = None
+            # 路径框空着（还没选）不算「换了输入」，别给一句莫名的提醒
+            if now_path and (now_path != src_path or now_prefix != src_prefix):
+                stale = t("msg_quotes_stale") % (shorten(os.path.basename(src_path), 32),
+                                                 shorten(os.path.basename(now_path or "-"), 32))
         try:
             path = self._export_path("quotes")
             with _csv_writer(path) as writer:
                 writer.writerow(["开始", "结束", "判定", "得分", "idx", "转写文本"])
                 for start, end, verdict, score, idx, text in results:
                     writer.writerow(["%.2f" % start, "%.2f" % end, verdict, "%.2f" % score, idx, text])
-            self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
+            if stale:
+                self.toast.show("%s · %s" % (t("msg_exported_n_path") % (len(results), path),
+                                             stale), "warn")
+            else:
+                self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
         except Exception as exc:
             self.toast.show(self._export_err(exc), "err")
 
@@ -3581,7 +3599,8 @@ class Studio:
             self.q.put(("log_lang", t("msg_quotes_fail") % e))
             self.q.put(("toast", (t("msg_quotes_fail") % e, "err")))
         finally:
-            self.q.put(("quotes_done", completed_rows))
+            # 带上「这份结果来自哪个文件/前缀」：换了输入还在导出旧结论是最容易误判的
+            self.q.put(("quotes_done", (path, prefix, completed_rows)))
 
     # ---------- 历史页 ----------
     def _page_history(self):
@@ -5872,7 +5891,9 @@ class Studio:
             self._match_results = rows
             self._match_shot = owner
         elif kind == "quotes_done":
-            self._quote_results = val
+            src_path, src_prefix, rows = val
+            self._quote_results = rows
+            self._quote_source = (src_path, src_prefix)
             self._finish_job("quotes")
         elif kind == "batch_pending":
             pending = self._sync_batch_resume_button()
