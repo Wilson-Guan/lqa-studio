@@ -14490,3 +14490,30 @@ def test_term_and_scan_exports_report_row_counts(studio_app, tmp_path, monkeypat
     with path.open(encoding="utf-8-sig", newline="") as handle:
         assert len(list(csv.reader(handle))) == 5
     root.update()
+
+
+def test_audio_auto_copy_switches_are_persisted(studio_app, monkeypatch):
+    """录音页「自动复制/自动打开」要和截图页一样落盘，不能重启就回到关。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    saved = []
+    monkeypatch.setattr(studio, "_save_soon", lambda: saved.append(1))
+
+    assert studio.sw_auto_copy.get() is False          # 默认关，行为不变
+    studio.sw_auto_copy.set(True)
+    studio.sw_auto_copy._cmd(True)
+    assert studio.st["audio_copy_after"] is True and saved, studio.st.get("audio_copy_after")
+
+    studio.sw_auto_open.set(True)
+    studio.sw_auto_open._cmd(True)
+    assert studio.st["audio_open_after"] is True
+
+    # 重建界面后开关回到已保存的值
+    studio._rebuild_ui()
+    root.update()
+    assert studio.sw_auto_copy.get() is True
+    assert studio.sw_auto_open.get() is True
+    root.update()

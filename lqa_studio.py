@@ -1406,11 +1406,19 @@ class Studio:
 
         opt = tk.Frame(right.inner, bg=T.surface)
         opt.pack(side="bottom", fill="x", pady=(row_gap, 0))
-        self.sw_auto_copy = Switch(opt, False, bg=T.surface)
+        # 这两个开关以前只是本次运行有效：界面上的开关和截图页那两个长得一样，
+        # 行为却不同（重启就回到关）。改成和截图页一样落盘。
+        self.sw_auto_copy = Switch(opt, bool(self.st.get("audio_copy_after", False)),
+                                   bg=T.surface,
+                                   command=lambda v: (self.st.__setitem__("audio_copy_after", v),
+                                                      self._save_soon()))
         self.sw_auto_copy.pack(side="left", padx=(0, 6))
         tk.Label(opt, text=t("label_auto_copy_t"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption)).pack(side="left")
-        self.sw_auto_open = Switch(opt, False, bg=T.surface)
+        self.sw_auto_open = Switch(opt, bool(self.st.get("audio_open_after", False)),
+                                   bg=T.surface,
+                                   command=lambda v: (self.st.__setitem__("audio_open_after", v),
+                                                      self._save_soon()))
         self.sw_auto_open.pack(side="left", padx=(14, 6))
         tk.Label(opt, text=t("label_auto_open"), bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_caption)).pack(side="left")
