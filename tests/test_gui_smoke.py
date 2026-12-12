@@ -14692,3 +14692,40 @@ def test_lite_select_missing_page_warns_instead_of_crashing(studio_app, monkeypa
     assert shown == [(L.t("msg_lite_no_page"), "warn")], shown
     assert studio.cur == "shot", "不该假装切到不存在的页面"
     root.update()
+
+
+def test_lite_every_page_and_save_smoke(studio_root, monkeypatch, tmp_path):
+    """Lite 全页 smoke：8 个页面逐个切、保存设置、刷新列表都不能抛异常。
+
+    这条是从一次临时排查里固化下来的：Lite 不建语言包页，但 F10 仍绑着它，
+    只有真按下去才炸（KeyError 被 tkinter 吞掉，界面上毫无反应）。
+    """
+    import lqa_studio as L
+    import utils
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings(), mode="lite"))
+    monkeypatch.setattr(L, "save_settings", lambda settings: True)
+    # 万一有残存的错误弹窗/提示，别在无人值守的用例里弹出来
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: False)
+    toasts = []
+    studio = L.Studio(studio_root)
+    studio.toast.show = lambda text, kind="ok": toasts.append((text[:30], kind))
+    studio_root.update()
+
+    assert studio.is_lite is True
+    assert "lang" not in studio.pages, "Lite 不该建语言包页"
+
+    for page in tuple(studio.pages):
+        studio.select(page)
+        studio_root.update()
+    assert studio.cur in studio.pages
+
+    # 这些入口在 Lite 下都点得动（不该抛 AttributeError/KeyError）
+    studio.save_st()
+    studio._load_audio_list()
+    studio._refresh_hist_stats()
+    studio._hist_menu_items("C:/shots/x.png")
+    studio._audio_menu_items("C:/rec/x.wav")
+    studio._copy_shot_report()          # 没图 → 只提示
+    studio.select("about")
+    studio_root.update()
