@@ -3262,7 +3262,8 @@ class Studio:
             if truncated:
                 self.toast.show(t("msg_export_truncated") % LANG_EXPORT_CAP, "warn")
             else:
-                self.toast.show(t("msg_exported_path") % path, "ok")
+                # 只说路径看不出导了多少条：配合「只看缺译」，条数本身就是结论
+                self.toast.show(t("msg_exported_rows") % (len(rows), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 

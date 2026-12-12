@@ -10493,7 +10493,8 @@ def test_lang_export_cap_matches_rows_written(studio_app, tmp_path, monkeypatch,
     if match_count > cap:
         assert shown == [(studio_module.t("msg_export_truncated") % cap, "warn")]
     else:
-        assert shown == [(studio_module.t("msg_exported_path") % str(path), "ok")]
+        assert shown == [(studio_module.t("msg_exported_rows") % (min(match_count, cap), str(path)),
+                          "ok")]
     root.update()
 
 
@@ -10595,7 +10596,7 @@ def test_lang_export_does_not_write_partial_results_on_query_failure(
     path, = output.glob("lang_search_*.csv")
     with path.open(encoding="utf-8-sig", newline="") as handle:
         assert sum(1 for _row in csv.DictReader(handle)) == match_count
-    assert shown[-1] == (studio_module.t("msg_exported_path") % str(path), "ok")
+    assert shown[-1] == (studio_module.t("msg_exported_rows") % (match_count, str(path)), "ok")
 
     monkeypatch.setattr(studio, "_lang_page", lambda offset, limit: [])
     studio._export_lang_csv()
@@ -14427,4 +14428,33 @@ def test_audio_right_click_targets_the_row_under_the_pointer(studio_app, monkeyp
     items[L.t("btn_del_file")]()
     items[L.t("btn_retranscribe")]()
     assert targets == [paths[2], paths[2]], targets
+    root.update()
+
+
+def test_lang_export_toast_reports_row_count(studio_app, tmp_path, monkeypatch):
+    """语言包导出回执要带条数：只说路径看不出导了多少条。"""
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = str(tmp_path / "lp.db")
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("k1", "K1", "受损 1", "Damaged 1"),
+        ("k2", "K2", "受损 2", ""),
+    ])
+    con.commit()
+    con.close()
+    studio.st["langpack_db"] = db
+    studio.out_root = str(tmp_path)
+    studio.var_lang.set("受损")
+    studio._do_lang_search()
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._export_lang_csv()
+
+    path, = tmp_path.glob("lang_search_*.csv")
+    assert shown[-1] == (L.t("msg_exported_rows") % (2, str(path)), "ok"), shown
     root.update()
