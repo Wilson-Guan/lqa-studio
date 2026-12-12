@@ -2768,6 +2768,7 @@ class Studio:
             return
         token = self._term_request = object()
         self._term_results = []
+        self._term_source = text          # 导出时据此判断「结果是不是改文本之前跑的」
         self.lb_lang_info.configure(text=t("msg_term_loading"))
         threading.Thread(target=self._term_worker, args=(text, token), daemon=True).start()
 
@@ -2866,7 +2867,20 @@ class Studio:
                 writer.writerow(["原文", "状态", "词", "对应中文"])
                 for src, st, word, zh in results:
                     writer.writerow([src, st, word, zh])
-            self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
+            stale = ""
+            source = getattr(self, "_term_source", None)
+            if source is not None:
+                try:
+                    now = self.txt_term.get("1.0", "end").strip()
+                except Exception:
+                    now = None
+                if now is not None and now != source:
+                    stale = t("msg_term_stale")
+            if stale:
+                self.toast.show("%s · %s" % (t("msg_exported_n_path") % (len(results), path),
+                                             stale), "warn")
+            else:
+                self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
@@ -3390,7 +3404,17 @@ class Studio:
                         writer.writerow([idx, en, word, zh])
                         written += 1
             # 按可疑词展开：报「写了多少行」比报「多少条」更接近用户看到的表
-            self.toast.show(t("msg_exported_n_path") % (written, path), "ok")
+            stale = ""
+            src_db = getattr(self, "_scan_db", None)
+            now_db = self.st.get("langpack_db", "")
+            if src_db and now_db and src_db != now_db:
+                stale = t("msg_scan_stale") % (shorten(os.path.basename(src_db), 30),
+                                               shorten(os.path.basename(now_db), 30))
+            if stale:
+                self.toast.show("%s · %s" % (t("msg_exported_n_path") % (written, path),
+                                             stale), "warn")
+            else:
+                self.toast.show(t("msg_exported_n_path") % (written, path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
@@ -3477,7 +3501,7 @@ class Studio:
             if len(lines) > len(shown):
                 head += "\n" + (t("msg_scan_truncated") % (len(shown), len(lines)))
             self.q.put(("lang_report", (head, shown, tr("(无可疑条目)"))))
-            self.q.put(("scan_done", results))
+            self.q.put(("scan_done", (db, results)))
             self.q.put(("toast", (t("msg_scan_done") % len(results), "ok")))
             self.q.put(("info", t("msg_scan_done") % len(results)))
             self.q.put(("status", t("msg_ready")))
@@ -5883,7 +5907,9 @@ class Studio:
                     spans.extend(("\n", (), str(idx), ("lang_idx",), " | " + detail, ()))
                 self._append(self.txt_lang, head, *spans)
         elif kind == "scan_done":
-            self._scan_results = val
+            src_db, rows = val
+            self._scan_results = rows
+            self._scan_db = src_db
         elif kind == "match_done":
             owner, rows = val
             if owner and owner != getattr(self, "_gal_cur", None):

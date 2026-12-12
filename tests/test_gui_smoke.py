@@ -15216,3 +15216,43 @@ def test_quotes_export_warns_when_input_changed(studio_app, tmp_path, monkeypatc
     assert kind == "warn"
     assert L.t("msg_quotes_stale") % ("old.wav", "new.wav") in text, text
     root.update()
+
+
+def test_term_and_scan_exports_note_stale_source(studio_app, tmp_path, monkeypatch):
+    """术语比对/全量扫描导出：输入或语言包库改过之后要说明结果来自旧状态。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("lang")
+    root.update()
+    studio.out_root = str(tmp_path)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    # 术语比对：比对时文本是 A，之后改成 B
+    studio.txt_term.configure(state="normal")
+    studio.txt_term.delete("1.0", "end")
+    studio.txt_term.insert("1.0", "Damage the door")
+    studio._term_source = "Damage the door"
+    studio._term_results = [("src", "可疑", "damage", "受损")]
+    studio.txt_term.delete("1.0", "end")
+    studio.txt_term.insert("1.0", "Open the bag")
+    studio._export_term_csv()
+    text, kind = shown[-1]
+    assert kind == "warn" and L.t("msg_term_stale") in text, shown
+
+    # 文本没改：回到 ok
+    studio._term_source = "Open the bag"
+    shown.clear()
+    studio._export_term_csv()
+    assert shown[-1][1] == "ok"
+
+    # 全量扫描：扫的是 old.db，当前是 new.db
+    studio._scan_results = [("idx1", "Damage", [("damage", "受损")])]
+    studio._scan_db = "C:/lp/old.db"
+    studio.st["langpack_db"] = "C:/lp/new.db"
+    shown.clear()
+    studio._export_scan_csv()
+    text, kind = shown[-1]
+    assert kind == "warn" and L.t("msg_scan_stale") % ("old.db", "new.db") in text, shown
+    root.update()
