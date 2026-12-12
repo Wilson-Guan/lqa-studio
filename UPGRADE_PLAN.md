@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-12 · Ctrl+A 全选，v1.8.533）
+
+- Tk 的 Text/Entry 默认不认 Ctrl+A：正文里按下去只把光标移到行首，想全选只能拖选或用右键菜单。
+- `root` 绑 `<Control-a>` / `<Control-A>`：焦点在 Text/Entry/Combobox 时全选并 `return "break"`，其他控件放行；语言包结果区右键菜单补「全选」，与录音/转写/OCR 三处一致。
+- 对照：基线无处理；修后选中 True、返回 'break'。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,270 项全绿**（14m35s）。证据 `tmp/verification/ctrl-a-e5ac6a9/README.md`。
+
 ## 最新一次升级（2026-12-12 · OCR 结果框右键复制/全选，v1.8.532）
 
 - OCR 结果框（跑过匹配后是判读行）没有右键菜单：复制得去右侧点按钮，选区只能键盘拖。
