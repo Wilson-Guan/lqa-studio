@@ -10703,7 +10703,7 @@ def test_quotes_export_reports_locked_path_and_retries(
         ["开始", "结束", "判定", "得分", "idx", "转写文本"],
         ["0.00", "1.25", "一致", "0.95", "qa_001", "Synthetic result"],
     ]
-    assert shown[-1] == (studio_module.t("msg_exported_path") % str(destination), "ok")
+    assert shown[-1] == (studio_module.t("msg_exported_n_path") % (1, str(destination)), "ok")
     root.update()
 
 
@@ -14457,4 +14457,36 @@ def test_lang_export_toast_reports_row_count(studio_app, tmp_path, monkeypatch):
 
     path, = tmp_path.glob("lang_search_*.csv")
     assert shown[-1] == (L.t("msg_exported_rows") % (2, str(path)), "ok"), shown
+    root.update()
+
+
+def test_term_and_scan_exports_report_row_counts(studio_app, tmp_path, monkeypatch):
+    """术语比对 / 全量扫描导出也要说清写了多少行。"""
+    import csv
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.out_root = str(tmp_path)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._term_results = [("src1", "可疑", "damage", "受损"),
+                            ("src2", "一致", "bag", "背包")]
+    studio._export_term_csv()
+    path, = tmp_path.glob("term_check_*.csv")
+    assert shown[-1] == (L.t("msg_exported_n_path") % (2, str(path)), "ok")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        assert len(list(csv.reader(handle))) == 3      # 表头 + 2 行
+
+    # 扫描按「可疑词」展开：两条结果里各有 2 个可疑词 → 写 4 行
+    studio._scan_results = [
+        ("idx1", "Damage the door", [("damage", "受损"), ("door", "门")]),
+        ("idx2", "Open the bag", [("bag", "背包"), ("open", "打开")]),
+    ]
+    studio._export_scan_csv()
+    path, = tmp_path.glob("term_scan_*.csv")
+    assert shown[-1] == (L.t("msg_exported_n_path") % (4, str(path)), "ok")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        assert len(list(csv.reader(handle))) == 5
     root.update()

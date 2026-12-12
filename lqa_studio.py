@@ -2772,7 +2772,7 @@ class Studio:
                 writer.writerow(["原文", "状态", "词", "对应中文"])
                 for src, st, word, zh in results:
                     writer.writerow([src, st, word, zh])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
@@ -3282,10 +3282,13 @@ class Studio:
         try:
             with _csv_writer(path) as writer:
                 writer.writerow(["idx", "en", "可疑词", "标准中文"])
+                written = 0
                 for idx, en, sus in results:
                     for word, zh in sus:
                         writer.writerow([idx, en, word, zh])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+                        written += 1
+            # 按可疑词展开：报「写了多少行」比报「多少条」更接近用户看到的表
+            self.toast.show(t("msg_exported_n_path") % (written, path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
@@ -3416,7 +3419,7 @@ class Studio:
                 writer.writerow(["开始", "结束", "判定", "得分", "idx", "转写文本"])
                 for start, end, verdict, score, idx, text in results:
                     writer.writerow(["%.2f" % start, "%.2f" % end, verdict, "%.2f" % score, idx, text])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
         except Exception as exc:
             self.toast.show(self._export_err(exc), "err")
 
