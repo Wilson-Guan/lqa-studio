@@ -13412,9 +13412,9 @@ def test_annotate_detail_lines_reach_the_ocr_box(studio_app, tmp_path, monkeypat
     monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
     monkeypatch.setattr(studio, "_finish_job", lambda key: None)
     import annotate
+    details = [("Line %02d" % i, [("damage", "受损")]) for i in range(23)]
     monkeypatch.setattr(annotate, "annotate_suspicious",
-                        lambda img, path, terms: (img.convert("RGB"), 2,
-                                                  [("Damage deal", [("damage", "受损")])]))
+                        lambda img, path, terms: (img.convert("RGB"), 23, details))
 
     studio._annotate_worker(str(src))
     payloads = []
@@ -13426,6 +13426,9 @@ def test_annotate_detail_lines_reach_the_ocr_box(studio_app, tmp_path, monkeypat
             out_path, text = val
     assert "ocr" in payloads, payloads
     assert out_path.endswith("_suspect.png") and "damage→受损" in text
+    # 明细只列前 20 条：末尾要写清还有几条
+    assert text.count("Line ") == 20, text.count("Line ")
+    assert L.t("msg_annotate_more") % 3 in text, text
 
     # 界面侧拿到这对方能正常显示（之前在这里 ValueError）
     studio._gal_cur = out_path

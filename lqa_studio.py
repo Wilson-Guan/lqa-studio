@@ -7434,9 +7434,13 @@ class Studio:
             # 结果图存出来了、界面却没反应
             self.q.put(("gallery_reload", None))
             self.q.put(("show_gal", out_path))
+            shown = details[:20]
             lines = ["%s  |  %s: %s" % (txt[:60], t("status_suspect"),
                                          "、".join("%s→%s" % (w, z) for w, z in sus))
-                     for txt, sus in details[:20]]
+                     for txt, sus in shown]
+            if len(details) > len(shown):
+                # 明细只列前 20 条：不说的话，用户会以为可疑的就这么多
+                lines.append(t("msg_annotate_more") % (len(details) - len(shown)))
             # 队列里 ocr 一律是 (图路径, 正文) 两元组：以前这里只塞了一个字符串，
             # 界面侧 `path, result = val` 直接 ValueError，判读明细一行都显示不出来
             self.q.put(("ocr", (out_path, "\n".join(lines))))
