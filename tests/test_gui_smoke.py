@@ -14825,3 +14825,50 @@ def test_gallery_more_button_really_loads_more(studio_app, tmp_path, monkeypatch
     # 数量少于累计值时按实际张数截断（_load_gallery 里 files[:limit] 就是这个语义）
     assert min(studio._gallery_limit(), 5) == 5
     root.update()
+
+
+def test_audio_transcript_menu_copies_without_timecodes(studio_app, monkeypatch):
+    """录音页稿件右键：能给「不带时间轴」的一档，也能全选。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.txt_a.configure(state="normal")
+    studio.txt_a.delete("1.0", "end")
+    studio.txt_a.insert("1.0", "[ 0.00- 1.50] Start the game.\n[ 1.50- 2.20] 开门\n")
+    studio.txt_a._ph = False
+
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+
+    items = {}
+
+    class FakeMenu:
+        def __init__(self, *a, **k):
+            pass
+
+        def add_command(self, label=None, command=None):
+            items[label] = command
+
+        def add_separator(self):
+            pass
+
+        def tk_popup(self, *a, **k):
+            pass
+
+        def grab_release(self):
+            pass
+
+    monkeypatch.setattr(L.tk, "Menu", FakeMenu)
+    studio._audio_txt_menu(type("E", (), {"x_root": 0, "y_root": 0})())
+
+    assert L.t("btn_copy_plain") in items and L.t("btn_select_all") in items
+    items[L.t("btn_copy_plain")]()
+    assert copied[-1] == "Start the game.\n开门", copied[-1]
+    assert "[ 0.00" not in copied[-1]
+
+    items[L.t("btn_select_all")]()
+    assert studio.txt_a.tag_ranges("sel"), "全选应选中内容"
+    root.update()

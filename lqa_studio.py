@@ -1481,6 +1481,9 @@ class Studio:
         self.txt_a.configure(state="disabled")
         self._placeholder(self.txt_a, t("ph_audio"))
         self._audio_txt_path = None
+        # 录音页的稿件同样带 `[起-止]`：右键给一档「不带时间轴」的复制，
+        # 免得为了贴 bug 单还要切到转写页
+        self.txt_a.bind("<Button-3>", self._audio_txt_menu)
 
     def _txt_candidates(self, media):
         """这份媒体的转写稿可能在哪：先看「转写输出目录」，再看媒体同目录。
@@ -6054,6 +6057,39 @@ class Studio:
             timing = match_transcript_timing(raw)
             out.append(raw[timing[0].end():].strip() if timing else raw.rstrip())
         return chr(10).join(out).strip()
+
+    def _audio_txt_menu(self, e):
+        """录音页稿件右键：带/不带时间轴复制、全选。"""
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=t("btn_copy_all"), command=self.copy_transcript)
+        menu.add_command(label=t("btn_copy_plain"),
+                         command=lambda: self._copy_plain_text(self.txt_a))
+        menu.add_separator()
+        menu.add_command(label=t("btn_select_all"),
+                         command=lambda: self._select_all(self.txt_a))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _select_all(self, widget):
+        try:
+            widget.tag_add("sel", "1.0", "end-1c")
+            widget.mark_set("insert", "1.0")
+        except Exception:
+            pass
+
+    def _copy_plain_text(self, widget):
+        """任意文本控件：去掉行首时间轴后复制。"""
+        text = "" if getattr(widget, "_ph", False) else widget.get("1.0", "end")
+        body = self._plain_transcript(text)
+        if not body:
+            self.toast.show(t("msg_need_text"), "warn")
+            return
+        if copy_text(body):
+            self.toast.show(t("msg_copied_plain") % len(body), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
 
     def _copy_plain_transcript(self):
         text = "" if getattr(self.txt_t, "_ph", False) else self.txt_t.get("1.0", "end")
