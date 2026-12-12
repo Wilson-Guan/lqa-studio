@@ -14651,3 +14651,27 @@ def test_video_died_is_reported_and_finalised(studio_app, monkeypatch):
     studio._handle(("video_died", types.SimpleNamespace(poll=lambda: 1)))
     assert stopped == [] and shown == []
     root.update()
+
+
+def test_audio_finish_reports_endpoint_timeout(studio_app, monkeypatch):
+    """采集超时收尾要在界面上说一句，不能悄悄少一段。"""
+    import queue as _q
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    cap = types.SimpleNamespace(stop=lambda: False)
+    piped = []
+    monkeypatch.setattr(studio, "_audio_pipeline", lambda path, *a: piped.append(path))
+    studio._audio_finish(cap, "C:/rec/a.wav")
+
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    assert ("log_a", L.t("msg_audio_stop_timeout")) in messages, messages
+    assert any(kind == "toast" and val[0] == L.t("msg_audio_stop_timeout") and val[1] == "warn"
+               for kind, val in messages), messages
+    assert piped == ["C:/rec/a.wav"], "收尾流水线照常要跑"
+    root.update()

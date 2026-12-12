@@ -293,9 +293,16 @@ class AudioCapture:
         return self.device_name
 
     def stop(self, timeout=15):
+        """停止采集。返回 True 表示线程已退出，False 表示加入超时（端点卡在 record 里）。
+
+        超时不是正常情况：文件能收尾，但尾部可能缺一点，调用方该告诉用户。
+        """
         self.stop_evt.set()
+        finished = True
         if self.thread:
             self.thread.join(timeout=timeout)
+            finished = not self.thread.is_alive()
         # join 超时（端点卡在 record 里）也别把未关闭的文件留在盘上：
         # _write 会看到 _wav 为 None 而跳过，收尾照常
         self._close_wav()
+        return finished

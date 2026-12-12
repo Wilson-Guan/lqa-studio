@@ -8654,9 +8654,14 @@ class Studio:
 
     def _audio_finish(self, cap, path, auto_copy=False, auto_open=False):
         try:
-            cap.stop()
+            finished = cap.stop()
         except Exception as e:
             self.q.put(("log_a", t("msg_process_fail") % e))
+        else:
+            if finished is False:
+                # 端点卡在 record 里：文件收尾了，但尾部可能缺一点，得说清楚
+                self.q.put(("log_a", t("msg_audio_stop_timeout")))
+                self.q.put(("toast", (t("msg_audio_stop_timeout"), "warn")))
         finally:
             self._audio_pipeline(path, auto_copy, auto_open)
 
