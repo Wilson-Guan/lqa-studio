@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-13 · 修 --lite 把 Lite 永久写进设置，v1.8.541）
+
+- `--lite` 注释说「只影响本次运行」，实现却把 `st["mode"]` 改成 lite；关窗/保存设置会写回文件，**跑过一次之后永远变 Lite**，设置页那栏也显示 Lite。
+- 改为 `Studio(root, force_lite=...)` 构造参数，不再碰 `st["mode"]`；`is_lite = force_lite or st mode`，`_rebuild_ui` 同公式；设置页那栏显示设置里的模式，用户在会话里主动选 Lite 则按保存值写入并撤掉临时强制。
+- 对照：基线 `--lite` 后 settings mode=lite；修后运行 is_lite=True、settings mode=pro、保存写的仍是 pro。
+- 新增 2 个用例；第一次全量跑出 1 个失败（某替身 `lambda _root: studio` 不接新参数），改成 `**kwargs`（`2d1a070`）后全量 **1,277 项全绿**（14m30s）。证据 `tmp/verification/force-lite-a584b4f/README.md`。
+
 ## 最新一次升级（2026-12-13 · 历史导出 CSV 表头写清前 200 字，v1.8.540）
 
 - 导出的 CSV「文本」列只写前 200 字、另配「文本长度」给真实长度，但表头只写「文本」：拿到表的人看到正文比长度短，会怀疑导出被截坏。
