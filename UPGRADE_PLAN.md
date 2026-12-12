@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-13 · 录音列表选中即调出转写稿，v1.8.542）
+
+- 录音列表点另一条录音时正文不跟着换（上一轮只让「打开 txt」按钮跟着选中项）；对照两条录音的转写只能去「历史稿件」下拉按文件名翻。
+- 列表 `<<ListboxSelect>>` → `_on_audio_select()`：有稿子（自定义目录优先）就调出来并同步下拉；没稿子保持原样；正文手改过先走 `_save_transcript_before_discard()`，不悄悄覆盖。抽出 `_show_audio_txt()` 与下拉共用。
+- 对照：基线正文仍是占位提示；修后为 `稿件 B`。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,279 项全绿**（14m10s）。证据 `tmp/verification/audio-select-transcript-831f81a/README.md`。
+
 ## 工具链/文档（2026-12-13 · README 补 --lite + 源码守卫，未升版本）
 
 - README 的「命令行开关」补 `--lite`（本次运行用 Lite，不写设置、不影响下次启动），并把 `--print-check` 标为 `--self-check` 别名。
