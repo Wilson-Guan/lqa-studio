@@ -4264,7 +4264,10 @@ class Studio:
             items.append((t("btn_preview"), self._preview_hist))
         if has_text:
             items.append((t("btn_copy_content"), self._copy_hist_text))
-        items += [(None, None), (t("btn_remove_from_hist"), self._remove_hist_selected),
+        items += [(None, None),
+                  (t("btn_copy_all_paths") % len(getattr(self, "_hist_paths", []) or []),
+                   self._copy_hist_all_paths),
+                  (t("btn_remove_from_hist"), self._remove_hist_selected),
                   (t("btn_delete_file"), self._delete_hist_file)]
         return items
 
@@ -4293,6 +4296,17 @@ class Studio:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
             menu.grab_release()
+
+    def _copy_hist_all_paths(self):
+        """复制当前列表里的全部路径（换行分隔）：一次贴进脚本或 bug 单。"""
+        paths = [p for p in (getattr(self, "_hist_paths", []) or []) if p]
+        if not paths:
+            self.toast.show(t("msg_no_history_rows"), "warn")
+            return
+        if copy_text(chr(10).join(paths)):
+            self.toast.show(t("msg_copied_paths") % len(paths), "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
 
     def _copy_hist_row(self):
         """复制列表里这一行的文字（类型 · 时间 · 大小 · 文件名）。

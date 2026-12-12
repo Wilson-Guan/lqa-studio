@@ -15010,3 +15010,29 @@ def test_restore_backup_receipt_names_the_snapshot(studio_app, tmp_path, monkeyp
     assert shown[-1] == ("%s · %s（%s）" % (L.t("msg_backup_restored"), when,
                                            "settings.json.bak-20261212_120000"), "ok"), shown
     root.update()
+
+
+def test_history_menu_copies_all_listed_paths(studio_app, monkeypatch):
+    """历史页右键「复制全部路径（N 条）」：把当前列表里的路径一次复制走。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio._hist_paths = ["C:/shots/a.png", "C:/rec/b.wav", "C:/vid/c.mp4"]
+    labels = [label for label, _ in studio._hist_menu_items("C:/shots/a.png")]
+    assert L.t("btn_copy_all_paths") % 3 in labels, labels
+
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._copy_hist_all_paths()
+    assert copied[-1] == "C:/shots/a.png\nC:/rec/b.wav\nC:/vid/c.mp4"
+    assert shown[-1] == (L.t("msg_copied_paths") % 3, "ok")
+
+    # 列表空时只提示，不复制空内容
+    studio._hist_paths = []
+    copied.clear()
+    studio._copy_hist_all_paths()
+    assert copied == [] and shown[-1] == (L.t("msg_no_history_rows"), "warn")
+    root.update()
