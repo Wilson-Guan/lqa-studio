@@ -10522,14 +10522,14 @@ def main():
         if not q.strip():
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
                        "[--idx-prefix 19551501] [--limit N] [--count] [--only-empty] "
-                       "[--db 语言包.sqlite]")
+                       "[--json] [--db 语言包.sqlite]")
             raise SystemExit(2)
         unknown = cli_unknown_flags(sys.argv[1:], values=("--lang-search", "--col", "--db",
                                                           "--idx-prefix", "--limit"),
-                                    switches=("--count", "--only-empty"))
+                                    switches=("--count", "--only-empty", "--json"))
         if unknown:
             _cli_print_err("不认识的参数：%s（--lang-search 支持 --col / --idx-prefix / "
-                           "--limit / --count / --only-empty / --db）" % unknown[0])
+                           "--limit / --count / --only-empty / --json / --db）" % unknown[0])
             raise SystemExit(2)
         explicit_db = "--db" in sys.argv
         if explicit_db:
@@ -10577,20 +10577,27 @@ def main():
         words = [w for w in q.split() if w] or [q]
         # 和界面上那个「只看缺译」同一个条件：只留有 idx/key/zh 但 en 还没填的条目
         only_empty = "--only-empty" in sys.argv
+        as_json = "--json" in sys.argv
         if "--count" in sys.argv:
             # 只要个数：脚本核对「这批术语在不在库里」时不必打印整页
             try:
-                _cli_print(str(langpack_count(db, words, col, prefix, only_empty)))
+                count = langpack_count(db, words, col, prefix, only_empty)
             except Exception as e:
                 _cli_print_err("查询失败：%s" % e)
                 raise SystemExit(1)
+            _cli_print(json.dumps({"count": count}) if as_json else str(count))
             raise SystemExit(0)
         try:
             rows = langpack_page(db, words, col, 0, limit, prefix, only_empty)
         except Exception as e:
             _cli_print_err("查询失败：%s" % e)
             raise SystemExit(1)
-        if rows and sys.stdout is not None:
+        if as_json and sys.stdout is not None:
+            # 带引号/换行的正文用 TSV 传很容易解析错（README 里得专门叮嘱），给一档 JSON
+            _cli_print(json.dumps(
+                [{"idx": i, "key": k, "zh": zh, "en": en} for i, k, zh, en in rows],
+                ensure_ascii=False))
+        elif rows and sys.stdout is not None:
             import csv
 
             stream = sys.stdout

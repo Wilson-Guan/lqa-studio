@@ -1454,3 +1454,41 @@ def test_cli_lang_search_rejects_unknown_flags(tmp_path, monkeypatch, capsys, bo
     output = capsys.readouterr()
     assert output.out == ""
     assert bogus in output.err and "--only-empty" in output.err
+
+
+@pytest.mark.parametrize("count_only", [False, True], ids=["rows", "count"])
+def test_cli_lang_search_json(tmp_path, monkeypatch, capsys, count_only):
+    """`--json` 给脚本一档结构化输出（TSV 里的引号/换行太容易解析错）。"""
+    import json as _json
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("19551501", "Key_A", "背包已满", "Bag is full"),
+            ("19551502", "Key_B", "受损", ""),
+        ])
+    command = ["lqa_studio.py", "--lang-search", "受损", "--db", str(db)]
+    if count_only:
+        command += ["--json", "--only-empty", "--count"]
+    else:
+        command.append("--json")
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+    monkeypatch.setattr(sys, "argv", command)
+
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    payload = _json.loads(output.out)
+    if count_only:
+        assert payload == {"count": 1}
+    else:
+        assert [row["idx"] for row in payload] == ["19551502"]
+        assert payload[0]["en"] == ""
