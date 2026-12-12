@@ -15088,3 +15088,47 @@ def test_batch_summary_says_how_many_names_are_hidden(studio_app, tmp_path, monk
     assert "bad_20.wav" not in body, "只列前 20 个"
     assert L.t("msg_summary_more") % 5 in body, body
     root.update()
+
+
+def test_force_lite_does_not_leak_into_settings(studio_root, monkeypatch, tmp_path):
+    """`--lite` 只影响本次运行：不能把 mode=lite 写进设置，重建界面也要保持 Lite。"""
+    import lqa_studio as L
+    import utils
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings(), mode="pro"))
+    saved = {}
+    monkeypatch.setattr(L, "save_settings", lambda settings: saved.update(settings) or True)
+    monkeypatch.setattr(L, "messagebox", lambda *a, **k: "ok")
+
+    studio = L.Studio(studio_root, force_lite=True)
+    studio_root.update()
+    assert studio.is_lite is True
+    assert studio.st.get("mode") == "pro", "设置里的模式不能被改掉"
+
+    studio._rebuild_ui()
+    studio_root.update()
+    assert studio.is_lite is True, "重建界面后仍是本次运行的 Lite"
+
+    studio.save_st()
+    assert saved.get("mode") == "pro", saved.get("mode")
+
+
+def test_force_lite_session_can_deliberately_save_lite(studio_root, monkeypatch):
+    """在 --lite 会话里主动把设置页选成 Lite：这次保存要真的写进去，并成为本次运行的模式。"""
+    import lqa_studio as L
+    import utils
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings(), mode="pro"))
+    saved = {}
+    monkeypatch.setattr(L, "save_settings", lambda settings: saved.update(settings) or True)
+    studio = L.Studio(studio_root, force_lite=True)
+    studio_root.update()
+    assert studio.cb_mode.get() == L.t("mode_pro"), "这一栏显示设置里的模式"
+
+    studio.cb_mode.set(L.t("mode_lite"))
+    monkeypatch.setattr(studio, "_rebuild_ui", lambda: None)
+    studio.save_st()
+    assert saved.get("mode") == "lite", "这次是用户主动选的，要真的写进设置"
+    assert studio.st.get("mode") == "lite"
+    assert studio.is_lite is True
+    studio_root.update()

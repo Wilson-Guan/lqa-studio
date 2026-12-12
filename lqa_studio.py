@@ -543,10 +543,13 @@ def _label_col_width(texts, floor=8):
 
 # --------------------------------------------------------------------------- 主应用
 class Studio:
-    def __init__(self, root):
+    def __init__(self, root, *, force_lite=False):
         self.root = root
+        # `--lite` 只是本次运行的模式，不能写进设置：以前它直接改 st["mode"]，
+        # 关窗保存/点保存设置就把 Lite 永久留下去了，下次启动莫名变成 Lite
+        self._force_lite = bool(force_lite)
         self.st = load_settings()
-        self.is_lite = self.st.get("mode", "pro") == "lite"
+        self.is_lite = self._force_lite or self.st.get("mode", "pro") == "lite"
         if not self.is_lite:
             try:
                 import terminology  # noqa: F401
@@ -4620,7 +4623,9 @@ class Studio:
         tk.Label(r_mode, text=t("label_mode"), width=LW, anchor="w", bg=T.surface, fg=T.dim,
                  font=(T.f_ui, T.fs_label)).pack(side="left")
         self.cb_mode = ttk.Combobox(r_mode, values=[t("mode_pro"), t("mode_lite")], state="readonly", width=14)
-        self.cb_mode.set(t("mode_lite") if self.is_lite else t("mode_pro"))
+        # 显示的是「设置里的模式」，不是本次运行强制的：`--lite` 跑一次不该让这一栏显示 Lite
+        self.cb_mode.set(t("mode_lite")
+                         if self.st.get("mode", "pro") == "lite" else t("mode_pro"))
         self.cb_mode.pack(side="left", padx=8)
         tk.Label(r_mode, text=t("hint_mode"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
@@ -9740,7 +9745,8 @@ class Studio:
     def _rebuild_ui(self):
         """重建全部界面。tk 控件的颜色与字号在创建时就定死了，换主题/语言/缩放/模式只能重建。"""
         cur = self.cur or "shot"
-        self.is_lite = self.st.get("mode", "pro") == "lite"
+        self.is_lite = getattr(self, "_force_lite", False) or \
+            self.st.get("mode", "pro") == "lite"
         if self.is_lite and cur == "lang":
             cur = "shot"
         try:
@@ -10088,6 +10094,9 @@ class Studio:
         settings["theme"] = self.cb_theme.get()
         settings["ui_scale"] = scale_value(self.cb_scale.get())
         settings["mode"] = "lite" if self.cb_mode.get() == t("mode_lite") else "pro"
+        # 用户在本次运行里改了模式：以保存的值为准，不再沿用 --lite 的临时强制
+        if settings["mode"] != ("lite" if self.is_lite else "pro"):
+            self._force_lite = False
         changed = (settings["ui_lang"] != old_lang or settings["theme"] != old_theme
                    or settings["ui_scale"] != old_scale or settings["mode"] != old_mode)
         if save_settings(settings) is False:
@@ -10594,9 +10603,8 @@ def main():
             raise SystemExit(1)
         _cli_print(target)
         raise SystemExit(0)
-    if "--lite" in sys.argv:
-        # 只影响本次运行，不写设置（否则跑一次 --lite 就永久变 Lite）
-        _st["mode"] = "lite"
+    # `--lite` 通过构造参数传入，不改 _st：设置里的 mode 保持原样
+    force_lite = "--lite" in sys.argv
     set_lang(_st.get("ui_lang", "zh"))
     if not claim_single_instance("LQAStudio"):
         # 两个实例会抢热键、互相覆盖 settings.json，直接提醒并退出
@@ -10624,7 +10632,7 @@ def main():
         pass
     apply_ttk_style(root)
     _install_crash_log(root)
-    app = Studio(root)
+    app = Studio(root, force_lite=force_lite)
     unknown_gui = gui_unknown_flags(sys.argv)
     if unknown_gui:
         # 参数写错（--lang-seach）：窗口照开，但要说清楚这个参数没人认，别让脚本以为跑过了
