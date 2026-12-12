@@ -1257,6 +1257,8 @@ class Studio:
             self._placeholder(self.txt_ocr, t("ph_ocr"))
             self.txt_ocr.bind("<Double-Button-1>", self._enlarge_ocr)
             self.txt_ocr.bind("<Control-Return>", self._enlarge_ocr)
+            # 和录音/转写页一致：右键能复制（含匹配行的整段文本）与全选
+            self.txt_ocr.bind("<Button-3>", self._ocr_txt_menu)
 
         stage.pack(fill="both", expand=True)
         self.shot_prev.pack(fill="both", expand=True)
@@ -7199,6 +7201,18 @@ class Studio:
         except Exception:
             self.toast.show(t("msg_copy_failed"), "err")
         return False
+
+    def _ocr_txt_menu(self, e):
+        """OCR 结果框右键：复制全文 / 全选（匹配结果也是文本，同样能复制）。"""
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=t("btn_copy_ocr"), command=self._copy_ocr_text)
+        menu.add_separator()
+        menu.add_command(label=t("btn_select_all"),
+                         command=lambda: self._select_all(self.txt_ocr))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
 
     def _copy_ocr_text(self):
         """OCR 识别结果一键复制（只有文本，不带路径/时间）。"""

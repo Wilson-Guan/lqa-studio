@@ -14872,3 +14872,44 @@ def test_audio_transcript_menu_copies_without_timecodes(studio_app, monkeypatch)
     items[L.t("btn_select_all")]()
     assert studio.txt_a.tag_ranges("sel"), "全选应选中内容"
     root.update()
+
+
+def test_ocr_box_right_click_copies_and_selects(studio_app, monkeypatch):
+    """OCR 结果框右键：复制全文 / 全选（和录音、转写页一致）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("shot")
+    root.update()
+    studio._show_shot_ocr("Damage deal  |  可疑: damage→受损")
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+
+    items = {}
+
+    class FakeMenu:
+        def __init__(self, *a, **k):
+            pass
+
+        def add_command(self, label=None, command=None):
+            items[label] = command
+
+        def add_separator(self):
+            pass
+
+        def tk_popup(self, *a, **k):
+            pass
+
+        def grab_release(self):
+            pass
+
+    monkeypatch.setattr(L.tk, "Menu", FakeMenu)
+    studio._ocr_txt_menu(type("E", (), {"x_root": 0, "y_root": 0})())
+
+    assert L.t("btn_copy_ocr") in items and L.t("btn_select_all") in items
+    items[L.t("btn_copy_ocr")]()
+    assert "damage→受损" in copied[-1]
+    items[L.t("btn_select_all")]()
+    assert studio.txt_ocr.tag_ranges("sel")
+    root.update()
