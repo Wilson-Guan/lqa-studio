@@ -14619,3 +14619,35 @@ def test_level_meter_resets_on_stop_and_start(studio_app):
     assert studio.lb_level.cget("text") == "0%"
     assert studio.meter._v == 0.0
     root.update()
+
+
+def test_video_died_is_reported_and_finalised(studio_app, monkeypatch):
+    """编码器自己退出时要说一声并走正常收尾，不能界面还写着「录屏中」。"""
+    import queue as _q
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    process = types.SimpleNamespace(poll=lambda: 1)
+    studio.video = process
+    stopped = []
+    monkeypatch.setattr(studio, "stop_video", lambda: stopped.append(1))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio._handle(("video_died", process))
+    assert shown[-1] == (L.t("msg_video_died"), "err"), shown
+    assert stopped == [1]
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait()[:1] + ())
+    assert ("log_v",) in messages, messages
+
+    # 已经换了别的录制：旧进程的消息不能误伤新的一段
+    stopped.clear()
+    shown.clear()
+    studio._handle(("video_died", types.SimpleNamespace(poll=lambda: 1)))
+    assert stopped == [] and shown == []
+    root.update()

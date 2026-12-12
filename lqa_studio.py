@@ -5879,6 +5879,13 @@ class Studio:
             self._show_gal(val)
         elif kind == "video_stop":
             self._auto_stop_video(val)
+        elif kind == "video_died":
+            if val is not self.video:
+                return
+            self.q.put(("log_v", t("msg_video_died")))
+            self.toast.show(t("msg_video_died"), "err")
+            # 交给正常收尾：把已录部分合流/登记，而不是留个半成品在目录里
+            self.stop_video()
         elif kind == "quit_app":
             try:
                 self.root.destroy()
@@ -9057,6 +9064,10 @@ class Studio:
                     break
             time.sleep(0.4)
         self.q.put(("vtime", process, 0))
+        if process is self.video and process.poll() is not None:
+            # ffmpeg 自己退出（编码器崩了、输出被占用、磁盘异常）：界面还写着「录屏中」，
+            # 计时器却停住，用户不知道已经没在录了
+            self.q.put(("video_died", process))
 
     def _auto_stop_video(self, free=None):
         """磁盘快满时自动收尾：保住已录内容，而不是等写满后得到一个碎文件。"""
