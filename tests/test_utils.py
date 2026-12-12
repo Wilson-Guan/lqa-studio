@@ -1686,3 +1686,19 @@ def test_no_write_only_private_state_in_studio():
     dead = sorted(attr for attr in stores if attr.startswith("_")
                   and attr not in loads and attr not in allowed)
     assert dead == [], "这些私有属性写了但没人读：%r" % (dead,)
+
+
+def test_lite_flag_is_not_persisted_into_settings():
+    """`--lite` 只影响本次运行：源码里不能再写 st["mode"] = "lite"。
+
+    上一版就是靠这句话把 Lite 永久留在设置里的（关窗保存就写回文件），
+    这里加一条源码级守卫，防止有人再「顺手」改回去。
+    """
+    import io as _io
+    import re
+
+    src = _io.open("lqa_studio.py", encoding="utf-8").read()
+    # 允许设置页那条条件赋值（settings["mode"] = "lite" if ... else "pro"），
+    # 不允许「无条件把运行模式写进设置」
+    offenders = re.findall(r'^(\s*)(\w*\.?st\["mode"\]\s*=\s*"lite"\s*)$', src, re.M)
+    assert offenders == [], "别再往设置里写 mode=lite：用 Studio(force_lite=...)"

@@ -41,9 +41,10 @@ python lqa_studio.py
 
 命令行开关：
 
+- `--lite` —— 本次运行用 Lite 模式（不写设置、不影响下次启动）：判读面板、语言包页等 Pro 功能隐藏
 - `--shot-once` —— 截一张全屏图、把路径打到 stdout 后退出（脚本/快捷键外部调用）
 - `--version` —— 打印版本号后退出（不开窗口、不抢单实例锁）
-- `--self-check` —— 无界面跑一遍环境自检并打印（缺依赖排查时直接复制发给同事）；加 `--json` 输出结构化结果（带 `schema_version`；`items[].level` 为 ok/warn/missing），缺必需组件时退出码 2，脚本可直接判断
+- `--self-check`（别名 `--print-check`）—— 无界面跑一遍环境自检并打印（缺依赖排查时直接复制发给同事）；加 `--json` 输出结构化结果（带 `schema_version`；`items[].level` 为 ok/warn/missing），缺必需组件时退出码 2，脚本可直接判断
 - `--lang-search <关键词> [--col all|key|zh|en] [--idx-prefix 19551501] [--limit N] [--count] [--only-empty] [--db 语言包.sqlite]` —— 不开窗口查语言包（`--only-empty` 只列 en 还没填的条目，对应界面上的「只看缺译」）；stdout 输出 TSV 行或 `--count` 的总数，未匹配时列表为空。关键词里的 `%`、`_` 按字面匹配。无匹配、查库失败和默认库路径提示走 stderr；写成不认识的开关（如 `--colr`）直接报错、退出码 2，不会被静默忽略。
   - TSV 不带表头，按 `idx/key/zh/en` 顺序输出；字段可能带双引号和换行，请用保留换行的 TSV 解析器（如 Python 的 `csv.reader(..., dialect="excel-tab")`，打开文件时设置 `newline=""`），不要逐行按制表符拆分。
 - `--prune-history <天数> [--kind shot|audio|screen|video] [--missing] [--dry-run]` —— 无界面清理旧索引（只删历史记录，不动产物文件；`--missing` 顺带清掉指向已删文件的记录）。只处理已有索引；备份、预览或删除失败时退出 1，不报清理成功。`--dry-run` 不建库、不修库、不写设置。
