@@ -14985,3 +14985,28 @@ def test_importing_config_refreshes_langdb_labels(studio_app, tmp_path, monkeypa
     assert "new.db" in text and "old.db" not in text, text
     assert studio._lang_rows == [], "旧库的结果要清掉"
     root.update()
+
+
+def test_restore_backup_receipt_names_the_snapshot(studio_app, tmp_path, monkeypatch):
+    """恢复备份后要说清「用的是哪一份」：备份是按时间自动挑最新的。"""
+    import lqa_studio as L
+    import utils
+
+    studio, root = studio_app
+    backup = str(tmp_path / "settings.json.bak-20261212_120000")
+    stamp = 1765000000.0
+    monkeypatch.setattr(utils, "settings_backups", lambda: [(backup, stamp)])
+    monkeypatch.setattr(utils, "read_settings_copy", lambda path: {"theme": "light"})
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    applied = []
+    monkeypatch.setattr(studio, "_apply_settings_dict",
+                        lambda data, key: applied.append(key) or L.t(key))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.restore_settings_backup()
+    assert applied == ["msg_backup_restored"]
+    when = __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(stamp))
+    assert shown[-1] == ("%s · %s（%s）" % (L.t("msg_backup_restored"), when,
+                                           "settings.json.bak-20261212_120000"), "ok"), shown
+    root.update()

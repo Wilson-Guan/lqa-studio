@@ -9995,7 +9995,8 @@ class Studio:
             return
         msg = self._apply_settings_dict(data, "msg_backup_restored")
         if msg:
-            self.toast.show(msg, "ok")
+            # 回执里带上「哪一份」：备份是按时间自动挑最新的，用户事后要能对上账
+            self.toast.show("%s · %s（%s）" % (msg, when, os.path.basename(path)), "ok")
 
     def save_st(self):
         settings = dict(self.st)
