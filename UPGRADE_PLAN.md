@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-12 · 修画廊「更多」点了不生效，v1.8.529）
+
+- `_more_gallery()` 加 `_gal_limit`，但 `_load_gallery()` 用的是 `_gal_page_size()`——`_gal_limit` 从没被读过；「更多」点了只重建同一页，第 13 张及更早的截图永远看不到。
+- 抽出 `_gallery_limit()`（至少一页 / 累计值），`_load_gallery()` 改用它；「更多」按页累加，全放完 `_gal_has_more` 为 False。
+- 对照：基线点「更多」tile 数不增；修后 2 → 4 → 5 张。
+- 新增 1 个用例（用例里不能直接调 `_load_gallery()`，套件 fixture 把它整类 stub 了，因此测 `_gallery_limit()` 与累加）；独立 Windows 桌面全量 **1,266 项全绿**（15m20s）。证据 `tmp/verification/gallery-more-6372a5c/README.md`。
+
 ## 最新一次升级（2026-12-12 · 录音列表可展开更早的录音，v1.8.528）
 
 - 上一轮只加了「最近 20 条」的计数，更早的录音在界面上依然点不到（除非记得名字去搜）：录到 21 条以后等于只能靠搜索找回旧录音。
