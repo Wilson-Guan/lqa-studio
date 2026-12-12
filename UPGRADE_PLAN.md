@@ -131,6 +131,12 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-12 · Lite 全页 smoke 固化成常驻用例，v1.8.525）
+
+- 上一轮靠临时脚本（切 8 页 + 保存设置 + 画廊 + 复制报告）才发现 Lite 按 F10 崩；脚本用完即弃，同类问题下次还要重写。
+- 新增 `test_lite_every_page_and_save_smoke`：以 `mode=lite` 构造，断言无 `lang` 页，遍历所有页面 `select()`，再依次跑 `save_st()` / `_load_audio_list()` / `_refresh_hist_stats()` / 历史与录音右键菜单构造 / `_copy_shot_report()`；任何 AttributeError、KeyError 都会失败。
+- 三条 Lite 相关用例（页面适配、F10 提示、全页 smoke）一起通过；独立 Windows 桌面全量 **1,262 项全绿**（14m19s）。证据 `tmp/verification/lite-smoke-suite-1a2fb49/README.md`。
+
 ## 最新一次升级（2026-12-12 · Lite 按 F10 不再崩，v1.8.524）
 
 - Lite 版不建语言包页，但 F10 仍绑着 `select("lang")`：按下 `KeyError: 'lang'`，异常被 tkinter 吞掉，界面上什么都不会发生。用一段 Lite 全页 smoke 才挖出来。
