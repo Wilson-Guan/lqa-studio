@@ -862,6 +862,15 @@ class Studio:
     def select(self, key):
         if self.cur == key:
             return
+        page = self.pages.get(key)
+        if page is None:
+            # Lite 版没有语言包页，但 F10 仍然绑着 select("lang")：直接按下去会抛 KeyError
+            # （整段回调被 tkinter 吞掉，界面上什么都不会发生）
+            try:
+                self.toast.show(t("msg_lite_no_page"), "warn")
+            except Exception:
+                pass
+            return
         for k, item in self.nav.items():
             item.set_active(k == key)
         self.cur = key

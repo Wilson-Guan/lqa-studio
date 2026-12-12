@@ -14675,3 +14675,20 @@ def test_audio_finish_reports_endpoint_timeout(studio_app, monkeypatch):
                for kind, val in messages), messages
     assert piped == ["C:/rec/a.wav"], "收尾流水线照常要跑"
     root.update()
+
+
+def test_lite_select_missing_page_warns_instead_of_crashing(studio_app, monkeypatch):
+    """Lite 版没有语言包页，但 F10 仍绑着 select("lang")：按下去要提示，不能抛 KeyError。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.is_lite = True
+    studio.pages.pop("lang", None)
+    studio.cur = "shot"
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.select("lang")            # 以前这里 KeyError，被 tkinter 吞掉、界面毫无反应
+    assert shown == [(L.t("msg_lite_no_page"), "warn")], shown
+    assert studio.cur == "shot", "不该假装切到不存在的页面"
+    root.update()
