@@ -2969,7 +2969,7 @@ class Studio:
                 writer.writerow(["中文", "English"])
                 for zh, en in local.items():
                     writer.writerow([zh, en])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            self.toast.show(t("msg_exported_n_path") % (len(local), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
@@ -3312,7 +3312,7 @@ class Studio:
                 writer.writerow(["OCR文本", "idx", "en", "得分", "术语可疑"])
                 for line, idx, en, sc, term_bad in results:
                     writer.writerow([line, idx, en, "%.2f" % sc, "、".join(term_bad)])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            self.toast.show(t("msg_exported_n_path") % (len(results), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 
@@ -3340,7 +3340,7 @@ class Studio:
                 for idx, en, line in rows:
                     difference = word_diff(normalize_quotes(line), normalize_quotes(en))
                     writer.writerow([idx, en, line, difference])
-            self.toast.show(t("msg_exported_path") % path, "ok")
+            self.toast.show(t("msg_exported_n_path") % (len(rows), path), "ok")
         except Exception as e:
             self.toast.show(self._export_err(e), "err")
 

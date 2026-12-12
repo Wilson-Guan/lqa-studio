@@ -10100,7 +10100,7 @@ def test_local_terms_csv_exports_original_columns_and_skips_empty(
     exported, = tmp_path.glob("local_terms_*.csv")
     with exported.open(encoding="utf-8-sig", newline="") as stream:
         assert list(csv.reader(stream)) == [["中文", "English"], ["一", "first, synthetic"], ["二", "second"]]
-    assert shown[-1] == (studio_module.t("msg_exported_path") % str(exported), "ok")
+    assert shown[-1] == (studio_module.t("msg_exported_n_path") % (2, str(exported)), "ok")
     assert not list(tmp_path.glob(".lqa-csv-*"))
     root.update()
 
