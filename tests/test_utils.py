@@ -1646,3 +1646,43 @@ def test_langpack_summary_cache_ignores_environment(tmp_path, monkeypatch):
     monkeypatch.setattr(utils.tempfile, "gettempdir", lambda: str(tmp_path / "elsewhere"))
     again = utils.langpack_summary(str(db))
     assert again["rows"] == 150 and again["temp"] is False, "环境变了要重新判断"
+
+
+def test_no_write_only_private_state_in_studio():
+    """Studio 里不该有「只写不读」的私有属性。
+
+    上一个真问题就是这么来的：`_gal_limit` 被「更多」反复加，但读的地方用的是另一套值，
+    按钮点了等于没点。这里把「写了却没人读（包括 getattr/hasattr）」的属性挑出来，
+    想保留必须写进白名单并注明原因。
+    """
+    import ast
+    import io as _io
+
+    allowed = {
+        # Tk 的 PhotoImage 必须留一个引用，否则图片会被回收、画布空白
+        "_gal_big",
+        "_gal_orig",
+        # 供测试断言「设置读不出来」这个状态
+        "_settings_unreadable",
+    }
+
+    src = _io.open("lqa_studio.py", encoding="utf-8").read()
+    cls = next(node for node in ast.parse(src).body
+               if isinstance(node, ast.ClassDef) and node.name == "Studio")
+    stores, loads = {}, set()
+    for node in ast.walk(cls):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id == "self"):
+            if isinstance(node.ctx, ast.Store):
+                stores.setdefault(node.attr, node.lineno)
+            else:
+                loads.add(node.attr)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in ("getattr", "hasattr") and len(node.args) >= 2
+                and isinstance(node.args[0], ast.Name) and node.args[0].id == "self"
+                and isinstance(node.args[1], ast.Constant)):
+            loads.add(node.args[1].value)
+
+    dead = sorted(attr for attr in stores if attr.startswith("_")
+                  and attr not in loads and attr not in allowed)
+    assert dead == [], "这些私有属性写了但没人读：%r" % (dead,)

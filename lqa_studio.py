@@ -3719,13 +3719,11 @@ class Studio:
     def _hist_add(self, kind, path, text=""):
         ok = history.add(kind, path, text)
         self._hist_check_write()
-        self._history_dirty = True      # 进历史页时按这个刷新（以前只有视频合流会标）
         return ok
 
     def _hist_update_text(self, path, text):
         ok = history.update_text(path, text)
         self._hist_check_write()
-        self._history_dirty = True
         return ok
 
     def _refresh_video_history(self, previous=None, final=None):
@@ -5545,7 +5543,6 @@ class Studio:
             pass
 
     def _show_update(self, latest, html):
-        self._update = (latest, html)
         self._set_update_state(t("msg_update_available") % latest, "warn")
         self.toast.show(t("msg_update_available") % latest, "ok")
         self.status(t("msg_update_available") % latest)
