@@ -14942,3 +14942,46 @@ def test_ctrl_a_selects_all_in_text_widgets(studio_app, monkeypatch):
     canvas = types.SimpleNamespace(widget=studio.shot_prev)
     assert studio._select_all_focused(canvas) is None
     root.update()
+
+
+def test_importing_config_refreshes_langdb_labels(studio_app, tmp_path, monkeypatch):
+    """导入配置换了语言包库：设置页那行路径/体检要立刻跟着变，旧库的搜索结果要清掉。"""
+    import json as _json
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    old_db = str(tmp_path / "old.db")
+    new_db = str(tmp_path / "new.db")
+    for path, rows in ((old_db, 3), (new_db, 150)):
+        con = sqlite3.connect(path)
+        con.execute("create table lp (idx text, key text, zh text, en text)")
+        con.executemany("insert into lp values (?,?,?,?)",
+                        [("k%d" % i, "k", "中", "en") for i in range(rows)])
+        con.commit()
+        con.close()
+    studio.st["langpack_db"] = old_db
+    studio._refresh_langdb_labels()
+    assert "old.db" in studio.lb_langdb_lang.cget("text")
+
+    # 假装界面上还挂着旧库的搜索结果
+    studio._lang_rows = [("k0", "Key", "中", "en")]
+    studio.txt_lang.configure(state="normal")
+    studio.txt_lang.insert("1.0", "k0 | Key | 中 | en")
+    studio.txt_lang.configure(state="disabled")
+
+    src = tmp_path / "others.json"
+    src.write_text(_json.dumps({"langpack_db": new_db}), encoding="utf-8")
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(src))
+    monkeypatch.setattr(L, "save_settings", lambda settings: True)
+    monkeypatch.setattr(studio, "_dirs", lambda: None)
+    monkeypatch.setattr(studio, "_apply_watch_setting", lambda: None)
+    monkeypatch.setattr(studio, "_refresh_backup_row", lambda: None)
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": None)
+
+    studio.import_settings()
+    text = studio.lb_langdb_lang.cget("text")
+    assert "new.db" in text and "old.db" not in text, text
+    assert studio._lang_rows == [], "旧库的结果要清掉"
+    root.update()

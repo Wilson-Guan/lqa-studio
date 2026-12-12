@@ -9911,6 +9911,7 @@ class Studio:
         old_theme = self.st.get("theme", "dark")
         old_lang = self.st.get("ui_lang", "zh")
         old_scale = self.st.get("ui_scale", "auto")
+        old_langdb = self.st.get("langpack_db", "")
         merged = dict(self.st)
         merged.update(data)
         clean, fixed = utils_mod.sanitize_settings(merged)
@@ -9938,6 +9939,17 @@ class Studio:
             msg = t(done_key)
         if fixed:
             msg += " · " + (t("msg_cfg_fixed") % len(fixed))
+        # 没重建界面时（只换了路径/模型等），设置页那几行路径与体检结论还是旧的
+        try:
+            self._refresh_langdb_labels()
+        except Exception:
+            pass
+        # 语言包库换了：之前搜出来的结果属于旧库，继续留着会和新路径对不上
+        if self.st.get("langpack_db", "") != old_langdb:
+            try:
+                self._reset_lang_search()
+            except Exception:
+                pass
         self._refresh_backup_row()
         return msg
 
