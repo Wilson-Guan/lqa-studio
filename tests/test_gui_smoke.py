@@ -14517,3 +14517,37 @@ def test_audio_auto_copy_switches_are_persisted(studio_app, monkeypatch):
     assert studio.sw_auto_copy.get() is True
     assert studio.sw_auto_open.get() is True
     root.update()
+
+
+def test_burst_dialogs_remember_last_values(studio_app, monkeypatch):
+    """连拍的数量/间隔要记住上次填的：同一组参数往往连着用。"""
+    import sys
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.st.pop("burst_count", None)
+    studio.st.pop("burst_interval", None)
+    asked = []
+
+    def fake_askinteger(title, prompt, **kwargs):
+        asked.append(kwargs.get("initialvalue"))
+        return 8 if len(asked) == 1 else 3
+
+    fake = types.SimpleNamespace(askinteger=fake_askinteger)
+    monkeypatch.setitem(sys.modules, "tkinter.simpledialog", fake)
+    monkeypatch.setattr("tkinter.simpledialog", fake, raising=False)
+    monkeypatch.setattr(studio, "_burst_next", lambda: None)
+    monkeypatch.setattr(studio, "_save_soon", lambda: None)
+
+    studio._do_burst()
+    assert asked[:2] == [5, 2], asked           # 第一次用默认
+    assert studio.st["burst_count"] == 8 and studio.st["burst_interval"] == 3
+
+    # 第二次：对话框默认值就是上次填的
+    studio._burst_running = False
+    asked.clear()
+    studio._do_burst()
+    assert asked[:2] == [8, 3], asked
+    root.update()

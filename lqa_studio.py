@@ -7840,14 +7840,19 @@ class Studio:
             return
         try:
             from tkinter import simpledialog
+            # 上次用的数量/间隔直接当默认值：连拍往往是同一组参数反复用
             n = simpledialog.askinteger(t("burst_title"), t("burst_count"), parent=self.root,
-                                        minvalue=1, maxvalue=60, initialvalue=5)
+                                        minvalue=1, maxvalue=60,
+                                        initialvalue=int(self.st.get("burst_count", 5) or 5))
             if not n:
                 return
             iv = simpledialog.askinteger(t("burst_title"), t("burst_interval"), parent=self.root,
-                                         minvalue=1, maxvalue=60, initialvalue=2)
+                                         minvalue=1, maxvalue=60,
+                                         initialvalue=int(self.st.get("burst_interval", 2) or 2))
             if not iv:
                 return
+            self.st["burst_count"], self.st["burst_interval"] = n, iv
+            self._save_soon()
         except Exception:
             return
         self._burst_n = n
