@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-12 · 录音页两个开关落盘，v1.8.517）
+
+- 录音页「自动复制转写 / 自动打开 txt」建时没给 `command`、也不读设置：只有本次运行有效，重启回关；而截图页同名开关是落盘的，两个长得一样的开关行为不同。
+- 两个开关分别绑定 `audio_copy_after` / `audio_open_after`，切换即 `_save_soon()`，初始值读设置，默认仍为关。
+- 对照：基线开关无回调、settings 里不出现；修后写入 `audio_copy_after/audio_open_after = true`。
+- 新增 1 个用例；独立 Windows 桌面全量 **1,253 项全绿**（14m03s）。证据 `tmp/verification/audio-switch-persist-1c3ebbb/README.md`。
+
 ## 最新一次升级（2026-12-12 · 剩余三处导出回执也带行数，v1.8.516）
 
 - 本地术语、匹配结果、语言包更新建议三处导出仍只报路径，导了几条得打开 CSV 数。
