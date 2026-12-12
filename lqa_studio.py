@@ -1277,7 +1277,13 @@ class Studio:
         tk.Label(auto_row, text=t("label_auto_stop"), bg=T.surface, fg=T.dim, font=(T.f_ui, T.fs_caption)).pack(side="left")
         self.cb_a_autostop = ttk.Combobox(auto_row, values=["0", "30", "60", "120", "300"],
                                           state="readonly", width=6)
-        self.cb_a_autostop.set("0")
+        # 定时停止要记住上次的选择：设成 60 秒的人每次都要重选一遍
+        self.cb_a_autostop.set(self._autostop_value("audio_autostop",
+                                                    self.cb_a_autostop["values"]))
+        self.cb_a_autostop.bind("<<ComboboxSelected>>",
+                                lambda e: (self.st.__setitem__(
+                                    "audio_autostop", self.cb_a_autostop.get()),
+                                    self._save_soon()))
         self.cb_a_autostop.pack(side="left", padx=6)
         tk.Label(auto_row, text=tr("秒（0=不限）"), bg=T.surface, fg=T.dim2, font=(T.f_ui, T.fs_caption)).pack(side="left", padx=4)
 
@@ -1898,7 +1904,11 @@ class Studio:
                  font=(T.f_ui, T.fs_caption), bd=0, padx=0, pady=0, anchor="w").pack(fill="x")
         self.cb_autostop = ttk.Combobox(auto, values=["0", "10", "30", "60", "120", "300"],
                                         state="readonly", width=5)
-        self.cb_autostop.set("0")
+        self.cb_autostop.set(self._autostop_value("video_autostop", self.cb_autostop["values"]))
+        self.cb_autostop.bind("<<ComboboxSelected>>",
+                              lambda e: (self.st.__setitem__("video_autostop",
+                                                             self.cb_autostop.get()),
+                                         self._save_soon()))
         self.cb_autostop.pack(side="left")
         # 录完的录像以前只能去文件夹里找；给一个「最近录像」入口，删也在这里删
         recent = Button(row2, t("btn_recent_video") + " ▾", "ghost", self._recent_video_menu,
@@ -6461,6 +6471,14 @@ class Studio:
     OUT_DIR_LABELS = {"shot": "msg_out_dir_gone_shot",
                       "audio": "msg_out_dir_gone_audio",
                       "screen": "msg_out_dir_gone_screen"}
+
+    def _autostop_value(self, key, choices):
+        """读设置里的定时停止秒数；不在可选列表里就退回「0（不限）」。"""
+        try:
+            stored = str(self.st.get(key, "0") or "0").strip()
+        except Exception:
+            stored = "0"
+        return stored if stored in tuple(choices) else "0"
 
     def _warn_out_dir_gone(self, folder, kind="shot"):
         """输出目录被删/换盘时提醒一次：列表只会空着，看起来像「什么都没做」。

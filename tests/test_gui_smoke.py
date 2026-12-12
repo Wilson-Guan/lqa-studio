@@ -14551,3 +14551,30 @@ def test_burst_dialogs_remember_last_values(studio_app, monkeypatch):
     studio._do_burst()
     assert asked[:2] == [8, 3], asked
     root.update()
+
+
+def test_autostop_choices_are_remembered(studio_app, monkeypatch):
+    """录音/录屏的「定时停止」要记住上次选的值；非法值退回「不限」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    saved = []
+    monkeypatch.setattr(studio, "_save_soon", lambda: saved.append(1))
+
+    assert studio._autostop_value("audio_autostop", ["0", "30"]) == "0"
+    studio.st["audio_autostop"] = "60"
+    assert studio._autostop_value("audio_autostop", ["0", "30", "60"]) == "60"
+    studio.st["audio_autostop"] = "999"
+    assert studio._autostop_value("audio_autostop", ["0", "30", "60"]) == "0"
+
+    # 录音页选 60 → 写入设置；重建界面后仍然显示 60
+    studio.select("audio")
+    root.update()
+    studio.cb_a_autostop.set("60")
+    studio.cb_a_autostop.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio.st["audio_autostop"] == "60" and saved, studio.st.get("audio_autostop")
+    studio._rebuild_ui()
+    root.update()
+    assert studio.cb_a_autostop.get() == "60"
+    root.update()
