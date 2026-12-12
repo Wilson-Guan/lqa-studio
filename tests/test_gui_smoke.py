@@ -14601,3 +14601,21 @@ def test_open_out_dir_recreates_missing_folder(studio_app, tmp_path, monkeypatch
     studio._open_out_dir(str(gone))
     assert opened == [str(gone)] and len(shown) == 1
     root.update()
+
+
+def test_level_meter_resets_on_stop_and_start(studio_app):
+    """停录/开录时电平和波形要清零：否则表上留着上一段的读数，看着像还在监听。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio._wave = [0.4] * 105
+    studio.meter.set(0.5)
+    studio.lb_level.configure(text="42%")
+
+    studio._reset_level_meter()
+    assert studio._wave == [0.0] * 105
+    assert studio.lb_level.cget("text") == "0%"
+    assert studio.meter._v == 0.0
+    root.update()

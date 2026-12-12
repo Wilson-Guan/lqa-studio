@@ -8557,6 +8557,7 @@ class Studio:
                 self._append(self.txt_a, t("msg_audio_err_reason") % reason)
             return
         self._draw_rec_button(True)
+        self._reset_level_meter()      # 上一段的波形不能留在新一段上
         self._adev_idle = dev          # 收尾时把「处理中…」换回设备名
         self.lb_adev.configure(text=dev)
         self.status(tr("录音中"))
@@ -8594,6 +8595,26 @@ class Studio:
         self.toast.show(tr("还没采集到音频：确认游戏/播放器正在出声，或换一个端点"), "warn")
         self.status(tr("已开始，但还没收到声音"))
 
+    def _reset_level_meter(self):
+        """把电平与波形清零：停录/开录时都要做，否则表上留着上一段的读数。
+
+        停录后电平还停在最后一个值（比如 42%）、波形也还是上一段的形状，
+        看起来像还在监听——设备拔了声音没了也不一定能看出来。
+        """
+        try:
+            self.meter.set(0.0)
+        except Exception:
+            pass
+        try:
+            self._wave = [0.0] * 105
+            self._draw_wave()
+        except Exception:
+            pass
+        try:
+            self.lb_level.configure(text="0%")
+        except Exception:
+            pass
+
     def stop_audio(self):
         cap = self.cap
         # 连点两次停止 / 自动停与手停撞车：第二遍 cap.capturing 已是 False，
@@ -8608,6 +8629,7 @@ class Studio:
         path = self.cap_path
         self._set_title_state("")
         self._draw_rec_button(False)
+        self._reset_level_meter()
         self.status(tr("已停止"))
         self.lb_adev.configure(text=tr("处理中…"))
         self._load_audio_list()
