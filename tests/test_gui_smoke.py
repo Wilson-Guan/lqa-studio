@@ -14334,3 +14334,48 @@ def test_hist_txt_dropdown_says_it_lists_only_15(studio_app, tmp_path):
     studio._load_hist_txt_list()
     assert studio.lb_hist_txt_count.cget("text") == ""
     root.update()
+
+
+def test_open_audio_txt_follows_the_selected_recording(studio_app, tmp_path, monkeypatch):
+    """「打开 txt」要跟着列表里选中的那条录音，不能还打开上一条的稿子。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+    names = ["take_a", "take_b"]
+    for name in names:
+        (tmp_path / (name + ".wav")).write_bytes(b"RIFF" + b"\0" * 64)
+        (tmp_path / (name + ".txt")).write_text(name, encoding="utf-8")
+
+    studio.audio_list.delete(0, "end")
+    studio._audio_paths = [str(tmp_path / (n + ".wav")) for n in names]
+    for name in names:
+        studio.audio_list.insert("end", name)
+
+    opened = []
+    monkeypatch.setattr(studio, "_open_any", lambda path, **k: opened.append(path) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    # 上次转写落在 A；现在选中 B：应打开 B 的稿子
+    studio._audio_txt_path = str(tmp_path / "take_a.txt")
+    studio.audio_list.selection_clear(0, "end")
+    studio.audio_list.selection_set(1)
+    studio._open_audio_txt()
+    assert opened[-1] == str(tmp_path / "take_b.txt"), opened
+
+    # 选中的录音还没转写：只提示这条没有，不打开别人的稿子
+    (tmp_path / "take_b.txt").unlink()
+    opened.clear()
+    studio._open_audio_txt()
+    assert opened == []
+    assert shown[-1] == (L.t("msg_audio_txt_missing") % "take_b.wav", "warn"), shown
+
+    # 没有选中行时退回「上次结果」
+    studio.audio_list.selection_clear(0, "end")
+    studio._open_audio_txt()
+    assert opened == [str(tmp_path / "take_a.txt")]
+    root.update()

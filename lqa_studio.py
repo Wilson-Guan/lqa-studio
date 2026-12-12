@@ -1583,7 +1583,26 @@ class Studio:
             self.toast.show(tr("加载失败：%s") % e, "err")
 
     def _open_audio_txt(self):
-        path = self._audio_txt_path
+        """打开当前选中录音的转写稿。
+
+        以前直接用 `_audio_txt_path`（最近一次转写落下的那份）：在列表里点中另一条录音
+        再点这个按钮，打开的还是上一条的稿子——看起来「打开了错误的文件」。
+        """
+        sel = self.audio_list.curselection()
+        media = ""
+        if sel and getattr(self, "_audio_paths", []):
+            index = sel[0]
+            if 0 <= index < len(self._audio_paths):
+                media = self._audio_paths[index]
+        path = ""
+        if media:
+            path = next((c for c in self._txt_candidates(media) if os.path.isfile(c)), "")
+            if not path:
+                self.toast.show(t("msg_audio_txt_missing") % shorten(
+                    os.path.basename(media), 40), "warn")
+                return
+        else:
+            path = self._audio_txt_path
         if path and os.path.isfile(path):
             self._open_any(path)
         else:
