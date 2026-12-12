@@ -14578,3 +14578,26 @@ def test_autostop_choices_are_remembered(studio_app, monkeypatch):
     root.update()
     assert studio.cb_a_autostop.get() == "60"
     root.update()
+
+
+def test_open_out_dir_recreates_missing_folder(studio_app, tmp_path, monkeypatch):
+    """「打开目录」在目录被删/换盘时应先重建，而不是只弹一句「路径不存在」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    gone = tmp_path / "deleted_shots"
+    opened = []
+    monkeypatch.setattr(studio, "_open_any", lambda path, **k: opened.append(path) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    assert studio._open_out_dir(str(gone)) is True
+    assert gone.is_dir(), "目录应被重建"
+    assert opened == [str(gone)]
+    assert shown[-1] == (L.t("msg_out_dir_recreated") % L.shorten(str(gone), 48), "ok")
+
+    # 目录已存在：直接打开，不再提示「已重建」
+    opened.clear()
+    studio._open_out_dir(str(gone))
+    assert opened == [str(gone)] and len(shown) == 1
+    root.update()

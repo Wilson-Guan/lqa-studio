@@ -1078,8 +1078,8 @@ class Studio:
         output = tk.Frame(foot, bg=T.surface)
         output.pack(fill="x", padx=gutter, pady=px(6))
         label(output, "shot_delivery", bold=True, fg=T.text).pack(side="left", padx=(0, gutter))
-        action(output, "btn_open_dir", after_closing(lambda: self._open_any(self.out_shot)),
-               keyboard=True).pack(side="left")
+        action(output, "btn_open_dir", after_closing(
+            lambda: self._open_out_dir(self.out_shot)), keyboard=True).pack(side="left")
         # 回到画廊里翻到之前那张图，想再贴一次：以前只能打开文件复制，或重截一张
         action(output, "btn_copy_image", after_closing(self._copy_shot_image),
                keyboard=True).pack(side="left", padx=(gap, 0))
@@ -2734,6 +2734,23 @@ class Studio:
             collect = None
             report = tr("术语比对失败：%s") % error
         self.q.put(("term_done", token, collect, report))
+
+    def _open_out_dir(self, folder):
+        """打开输出目录；目录被删/换盘时按需重建再打开。
+
+        点了「打开目录」却只收获一句「路径不存在」，用户还得自己去设置里改或手动建目录；
+        这个目录本来就是程序自己在用的，建回来就行。
+        """
+        if not folder:
+            return False
+        if not os.path.isdir(folder):
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except Exception as exc:
+                self.toast.show(t("msg_out_dir_missing") % (shorten(folder, 40), exc), "err")
+                return False
+            self.toast.show(t("msg_out_dir_recreated") % shorten(folder, 48), "ok")
+        return self._open_any(folder)
 
     def _open_any(self, path, reveal=False):
         """打开文件/目录（或在文件夹里定位）。失败要说话——点了没反应最让人困惑。"""
