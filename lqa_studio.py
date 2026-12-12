@@ -8590,14 +8590,20 @@ class Studio:
         看不出少了谁（toast 一消失就查不到了）。
         """
         try:
+            def name_list(items):
+                # 名单太长只列前 20 个，但要说清还有几个——汇总文件是留下来的凭证
+                shown = "、".join(list(items)[:20])
+                extra = len(items) - 20
+                return "%s %s" % (shown, t("msg_summary_more") % extra) if extra > 0 else shown
+
             parts = []
             if failed or no_speech:
                 parts.append(t("msg_summary_counts") % (len(outputs), len(failed),
                                                         len(no_speech)))
                 if failed:
-                    parts.append(t("msg_summary_failed") % "、".join(list(failed)[:20]))
+                    parts.append(t("msg_summary_failed") % name_list(failed))
                 if no_speech:
-                    parts.append(t("msg_summary_no_speech") % "、".join(list(no_speech)[:20]))
+                    parts.append(t("msg_summary_no_speech") % name_list(no_speech))
             for media in files:
                 path = outputs.get(media)
                 if not path:

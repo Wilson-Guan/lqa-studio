@@ -15060,3 +15060,27 @@ def test_judgment_stats_says_when_list_is_truncated(studio_app, monkeypatch):
     studio._show_judgment_stats()
     assert L.t("msg_judgments_top_n") % 20 not in windows[-1]
     root.update()
+
+
+def test_batch_summary_says_how_many_names_are_hidden(studio_app, tmp_path, monkeypatch):
+    """汇总文件里失败名单超过 20 个时，要写清「等 N 个」，不能只列 20 个。"""
+    import queue as _q
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    monkeypatch.setattr(studio, "_open_any", lambda path, **k: True)
+    media = tmp_path / "ok.wav"
+    media.write_bytes(b"RIFF" + b"\0" * 64)
+    out = tmp_path / "ok.txt"
+    out.write_text("hello", encoding="utf-8")
+
+    failed = ["bad_%02d.wav" % i for i in range(25)]
+    studio._batch_summary([str(media)], {str(media): str(out)}, failed=failed)
+    summary = sorted(tmp_path.glob("batch_summary_*.txt"))[-1]
+    body = summary.read_text(encoding="utf-8")
+    assert "bad_00.wav" in body and "bad_19.wav" in body
+    assert "bad_20.wav" not in body, "只列前 20 个"
+    assert L.t("msg_summary_more") % 5 in body, body
+    root.update()
