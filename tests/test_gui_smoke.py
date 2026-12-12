@@ -14379,3 +14379,52 @@ def test_open_audio_txt_follows_the_selected_recording(studio_app, tmp_path, mon
     studio._open_audio_txt()
     assert opened == [str(tmp_path / "take_a.txt")]
     root.update()
+
+
+def test_audio_right_click_targets_the_row_under_the_pointer(studio_app, monkeypatch):
+    """右键第 3 行时，菜单里的删除/重转必须针对第 3 行，而不是还选着的第 1 行。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    paths = ["C:/rec/a.wav", "C:/rec/b.wav", "C:/rec/c.wav"]
+    studio._audio_paths = list(paths)
+    studio.audio_list.delete(0, "end")
+    for name in ("a", "b", "c"):
+        studio.audio_list.insert("end", name)
+    studio.audio_list.selection_clear(0, "end")
+    studio.audio_list.selection_set(0)          # 还选着第一条
+
+    monkeypatch.setattr(studio.audio_list, "nearest", lambda y: 2)
+    targets = []
+    monkeypatch.setattr(studio, "_del_audio", lambda path: targets.append(path))
+    monkeypatch.setattr(studio, "_retranscribe_selected",
+                        lambda: targets.append(studio._audio_paths[
+                            studio.audio_list.curselection()[0]]))
+    items = {}
+
+    class FakeMenu:
+        def __init__(self, *a, **k):
+            pass
+
+        def add_command(self, label=None, command=None):
+            items[label] = command
+
+        def add_separator(self):
+            pass
+
+        def tk_popup(self, *a, **k):
+            pass
+
+        def grab_release(self):
+            pass
+
+    monkeypatch.setattr(L.tk, "Menu", FakeMenu)
+    studio._audio_menu(type("E", (), {"y": 40, "x_root": 0, "y_root": 0})())
+
+    assert studio.audio_list.curselection()[0] == 2
+    items[L.t("btn_del_file")]()
+    items[L.t("btn_retranscribe")]()
+    assert targets == [paths[2], paths[2]], targets
+    root.update()

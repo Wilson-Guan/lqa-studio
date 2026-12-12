@@ -1630,10 +1630,19 @@ class Studio:
         self.toast.show(t("已复制路径") if ok else t("msg_copy_failed"), "ok" if ok else "err")
 
     def _audio_menu(self, e):
-        sel = self.audio_list.curselection()
-        if not sel or not getattr(self, "_audio_paths", []):
+        """右键：先选中指针下的那一行，再按它出菜单。
+
+        以前用的是**当前选中行**：右键第 3 行、而第 1 行还选着时，菜单里
+        「删除/重新转写」作用在第 1 行上——删错录音。
+        """
+        paths = getattr(self, "_audio_paths", []) or []
+        index = self.audio_list.nearest(e.y)
+        if index < 0 or index >= len(paths):
             return
-        path = self._audio_paths[sel[0]]
+        self.audio_list.selection_clear(0, "end")
+        self.audio_list.selection_set(index)
+        self.audio_list.activate(index)
+        path = paths[index]
         menu = tk.Menu(self.root, tearoff=0)
         for label, cmd in self._audio_menu_items(path):
             if label is None:
