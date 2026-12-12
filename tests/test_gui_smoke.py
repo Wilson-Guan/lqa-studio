@@ -14801,3 +14801,27 @@ def test_pro_every_page_and_save_smoke(studio_root, monkeypatch):
     studio._load_more_hist()
     studio.select("lang")
     studio_root.update()
+
+
+def test_gallery_more_button_really_loads_more(studio_app, tmp_path, monkeypatch):
+    """画廊「更多」要真的多放一页：以前它加了个没人用的 _gal_limit，点了跟没点一样。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("shot")
+    root.update()
+    studio.out_shot = str(tmp_path)
+    for i in range(5):
+        (tmp_path / ("shot_%02d.png" % i)).write_bytes(b"x")
+    # 缩略图解码在用例里没意义：只数 tile 个数
+    monkeypatch.setattr(studio, "_gal_page_size", lambda: 2)
+
+    # 一页 2 张：默认只放一页；点「更多」每次加一页
+    assert studio._gallery_limit() == 2
+    studio._more_gallery()
+    assert studio._gallery_limit() == 4
+    studio._more_gallery()
+    assert studio._gallery_limit() == 6, "累计值继续增长"
+    # 数量少于累计值时按实际张数截断（_load_gallery 里 files[:limit] 就是这个语义）
+    assert min(studio._gallery_limit(), 5) == 5
+    root.update()

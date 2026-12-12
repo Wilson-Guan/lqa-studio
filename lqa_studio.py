@@ -6586,7 +6586,7 @@ class Studio:
 
         files.sort(key=_order, reverse=True)
         self._gal_all = [p for _, p in files]
-        limit = self._gal_page_size()
+        limit = self._gallery_limit()
         files = files[:limit]
         for w in self._gal_viewport.winfo_children():
             w.destroy()
@@ -6702,6 +6702,22 @@ class Studio:
                                  more=self._gal_more_width)
         except Exception:
             return 12
+
+    def _gallery_limit(self):
+        """当前显示几张缩略图：至少一页，或「更多」累计到的数量。
+
+        以前 `_more_gallery` 只加了 `_gal_limit`，`_load_gallery` 却硬用一页的数，
+        于是「更多」点了跟没点一样，更早的截图在界面上永远看不到。
+        """
+        try:
+            page = int(self._gal_page_size())
+        except Exception:
+            page = 1
+        try:
+            wanted = int(getattr(self, "_gal_limit", 0) or 0)
+        except Exception:
+            wanted = 0
+        return max(page, wanted)
 
     def _more_gallery(self):
         self._gal_limit = getattr(self, "_gal_limit", self._gal_page_size()) + self._gal_page_size()
