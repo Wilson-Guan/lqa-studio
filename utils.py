@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.560"
+APP_VER = "1.8.561"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -1722,6 +1722,47 @@ def self_check_items(st, out_dirs=None, logs_dir=None):
             add("语言包条目", "%d 条" % n)
         except Exception as e:
             add("语言包条目", "读取失败：%s" % e, "warn")
+
+    # 术语表：空表或很旧的缓存会让「术语检查」一条都查不出来，界面却看着正常。
+    # 延迟导入 terminology：它在模块级依赖 utils，放到函数里才不成环。
+    if not lite:
+        try:
+            import terminology
+            count, days, local = 0, 0, 0
+            cache = getattr(terminology, "CACHE_PATH", "")
+            try:
+                with io.open(cache, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if isinstance(data, dict):
+                    count = len([k for k, v in data.items()
+                                 if k and isinstance(v, str) and v.strip()])
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError):
+                add("术语表", "缓存读不出来（%s）：术语检查只能靠本地覆盖"
+                    % os.path.basename(cache or "?"), "warn")
+                count = -1
+            if count == 0:
+                add("术语表", "缓存为空（点「刷新术语表」拉一次，否则术语检查不会发现问题）",
+                    "warn")
+            elif count > 0:
+                try:
+                    days = int(max(0, (time.time() - os.path.getmtime(cache)) // 86400))
+                except OSError:
+                    days = 0
+                try:
+                    with io.open(getattr(terminology, "LOCAL_TERMS_PATH", ""),
+                                 encoding="utf-8") as fh:
+                        local_data = json.load(fh)
+                    local = len(local_data) if isinstance(local_data, dict) else 0
+                except (OSError, ValueError):
+                    local = 0
+                text = "%d 条，%s" % (count, "今天更新过" if not days else "缓存 %d 天前" % days)
+                if local:
+                    text += "（另有本地覆盖 %d 条）" % local
+                add("术语表", text, "warn" if days > 60 else "ok")
+        except Exception:
+            pass
 
     # 程序目录可写：只读安装位置会让历史/设置/自更新全部悄悄失效
     if can_write_dir(HERE):

@@ -1161,6 +1161,42 @@ def test_self_check_items_and_report_are_the_same_source():
     assert utils.APP_VER in version_line
 
 
+def test_self_check_reports_glossary_state(monkeypatch, tmp_path):
+    """自检要能看出术语表是空的或很旧：术语检查查不出问题时，先看这一行。"""
+    import json as _json
+    import time as _time
+
+    import terminology
+
+    cache = tmp_path / "terms.json"
+    local = tmp_path / "local.json"
+    cache.write_text(_json.dumps({"金币": "Gold Coin", "城堡": "Castle"},
+                                 ensure_ascii=False), encoding="utf-8")
+    local.write_text(_json.dumps({"金币": "Local Coin"}, ensure_ascii=False),
+                     encoding="utf-8")
+    monkeypatch.setattr(terminology, "CACHE_PATH", str(cache))
+    monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(local))
+
+    items = {it["key"]: it for it in utils.self_check_items(dict(utils.default_settings()))}
+    assert "术语表" in items, sorted(items)
+    assert "2 条" in items["术语表"]["value"], items["术语表"]
+    assert "本地覆盖 1 条" in items["术语表"]["value"]
+    assert items["术语表"]["level"] == "ok"
+
+    # 很旧的缓存：warn，提醒该刷新了
+    old = _time.time() - 61 * 86400
+    os.utime(cache, (old, old))
+    items = {it["key"]: it for it in utils.self_check_items(dict(utils.default_settings()))}
+    assert items["术语表"]["level"] == "warn"
+    assert "61 天前" in items["术语表"]["value"]
+
+    # 空缓存：明说术语检查不会发现问题
+    cache.write_text("{}", encoding="utf-8")
+    items = {it["key"]: it for it in utils.self_check_items(dict(utils.default_settings()))}
+    assert items["术语表"]["level"] == "warn"
+    assert "缓存为空" in items["术语表"]["value"]
+
+
 def test_self_check_marks_missing_pieces_as_missing(monkeypatch):
     """缺组件要标成 missing（脚本靠它决定退出码），不能只有一句中文说明。"""
     import builtins
