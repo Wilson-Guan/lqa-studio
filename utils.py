@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.554"
+APP_VER = "1.8.555"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -1217,7 +1217,10 @@ def mark_matches(text, words, left="【", right="】"):
     words = [w for w in (words or []) if w]
     if not text or not words:
         return text
-    pat = re.compile("(" + "|".join(re.escape(w) for w in words) + ")", re.IGNORECASE)
+    # 长词优先：查询里同时有 `Player` 和 `PlayerName` 时，短词先命中的话
+    # 高亮会变成「【Player】Name」，看起来像只匹配了一半。同长度按原顺序。
+    ordered = sorted(dict.fromkeys(words), key=len, reverse=True)
+    pat = re.compile("(" + "|".join(re.escape(w) for w in ordered) + ")", re.IGNORECASE)
     return pat.sub(lambda m: left + m.group(1) + right, text)
 
 

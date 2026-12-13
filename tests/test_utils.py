@@ -1032,6 +1032,12 @@ def test_mark_matches():
     assert mark_matches("abc", []) == "abc"
     assert mark_matches("", ["a"]) == ""
     assert mark_matches("a.b c", ["a.b"]) == "【a.b】 c", "正则元字符要转义"
+    # 长词优先：短词先命中会把长词切成两半（【Player】Name）
+    assert mark_matches("PlayerName here", ["Player", "PlayerName"]) == "【PlayerName】 here"
+    assert mark_matches("HP% done", ["HP", "HP%"]) == "【HP%】 done"
+    assert mark_matches("玩家名字", ["玩家", "玩家名字"]) == "【玩家名字】"
+    # 同长度保持传入顺序，结果稳定
+    assert mark_matches("ab cd", ["ab", "cd"]) == "【ab】 【cd】"
 
 
 def test_text_out_path_avoids_overwriting_other_content(tmp_path):
