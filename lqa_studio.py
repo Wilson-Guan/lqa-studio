@@ -1542,6 +1542,16 @@ class Studio:
         limit = max(20, int(getattr(self, "_audio_limit", 20) or 20))
         files = files[:limit]
         self._set_audio_hint(q, matched, total, len(files), limit)
+        # 搜索框每敲一个字都会重载列表：先记住选中的是哪条，
+        # 重载后尽量把选择放回去，别让右边正在看的那份稿子与高亮行对不上
+        selected = ""
+        try:
+            sel = self.audio_list.curselection()
+            previous = getattr(self, "_audio_paths", []) or []
+            if sel and 0 <= sel[0] < len(previous):
+                selected = previous[sel[0]]
+        except tk.TclError:
+            selected = ""
         self._audio_paths = [p for _, _, p in files]
         self.audio_list.delete(0, "end")
         for _, fn, p in files:
@@ -1557,7 +1567,17 @@ class Studio:
                 label += "  " + t("msg_audio_transcribed_badge")
             self.audio_list.insert("end", label)
         if files:
-            self.audio_list.selection_set(0)
+            index = 0
+            if selected:
+                try:
+                    key = os.path.normcase(os.path.abspath(selected))
+                except Exception:
+                    key = selected
+                for i, (_, _, path) in enumerate(files):
+                    if os.path.normcase(os.path.abspath(path)) == key:
+                        index = i
+                        break
+            self.audio_list.selection_set(index)
         self._load_hist_txt_list()
 
     def _set_audio_hint(self, query, matched, total, shown, limit=20):
@@ -1617,7 +1637,10 @@ class Studio:
                 label.configure(text=(t("msg_hist_txt_limited") % (15, len(files)))
                                 if len(files) > 15 else "")
             if files:
-                self.cb_hist_txt.set(files[0][1])
+                names = [fn for _, fn, _ in files[:15]]
+                # 重载不该把用户从下拉里挑过的稿子换掉（默认才回到最新一份）
+                if (self.cb_hist_txt.get() or "").strip() not in names:
+                    self.cb_hist_txt.set(names[0])
         except Exception:
             pass
 

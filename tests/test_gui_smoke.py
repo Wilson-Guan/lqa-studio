@@ -15818,3 +15818,41 @@ def test_push_failures_explain_non_json_output(studio_app, tmp_path, monkeypatch
     assert kind == "err"
     assert (L.t("msg_push_exit_code") % 127) in text, text
     root.update()
+
+
+def test_audio_page_refresh_keeps_selection_and_transcript_choice(studio_app, tmp_path):
+    """搜索框每敲一个字都会重载录音列表：选中行和「历史稿」下拉都不能自己跳走。
+
+    以前重载后强制选第 0 条、下拉强制回到最新那份：右边正文还是 A，
+    高亮行与下拉却已经指向 B，看起来像「打开错了文件」。
+    """
+    import os
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+    for name, stamp in (("take_a", 1000), ("take_b", 2000)):
+        wav = tmp_path / (name + ".wav")
+        wav.write_bytes(b"RIFF" + b"\0" * 64)
+        os.utime(str(wav), (stamp, stamp))
+        txt = tmp_path / (name + ".txt")
+        txt.write_text("稿件 " + name, encoding="utf-8")
+        os.utime(str(txt), (stamp, stamp))
+
+    studio._load_audio_list()
+    assert studio.cb_hist_txt.get() == "take_b.txt", "默认仍是最近一份"
+    paths = list(studio._audio_paths)
+    assert paths[0].endswith("take_b.wav")
+    studio.audio_list.selection_clear(0, "end")
+    studio.audio_list.selection_set(1)               # 选中较早的 take_a
+    studio.cb_hist_txt.set("take_a.txt")             # 下拉也挑 A
+
+    studio._load_audio_list()                        # 相当于搜索框敲了一下
+    sel = studio.audio_list.curselection()
+    assert sel and studio._audio_paths[sel[0]].endswith("take_a.wav"), sel
+    assert studio.cb_hist_txt.get() == "take_a.txt", "下拉不该跳回最新一份"
+    root.update()
