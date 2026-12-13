@@ -4488,6 +4488,11 @@ class Studio:
         if not path:
             return 0
         if not os.path.exists(path):
+            if not is_path_confirmed_missing(path):
+                # 盘/共享整块不在（U 盘拔掉、映射盘断开）：文件很可能还在，
+                # 这时删索引等于把它从历史里弄丢，先让用户把盘接回来
+                self.toast.show(t("msg_file_volume_gone") % shorten(path, 60), "warn")
+                return 0
             # 文件已经不在了：只剩索引这条，直接清索引比弹「删除失败」有用
             try:
                 history.delete_by_path(path)

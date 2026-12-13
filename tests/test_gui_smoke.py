@@ -15680,3 +15680,44 @@ def test_batch_transcribe_asks_before_reusing_old_transcripts(studio_app, tmp_pa
     assert not asked, "没有旧稿时不该多点一下"
     assert started and started[-1][1] is True, started
     root.update()
+
+
+def test_delete_on_unplugged_drive_keeps_history_row(studio_app, monkeypatch, tmp_path):
+    """盘不在时点删除：保留索引并说清楚，不提示「文件已不存在」。
+
+    和「清理失效」同一类问题：Q: 整块不在时文件很可能还在盘上；以前直接删
+    索引，那条记录就再也找不回来了（文件接回来也不会重新出现）。
+    """
+    import os
+
+    import index as history
+    import lqa_studio as L
+
+    if os.name != "nt":
+        pytest.skip("盘符语义只在 Windows 上成立")
+    drive = next((letter + ":" for letter in "QRSTUVWXYZ"
+                  if not os.path.exists(letter + ":\\")), "")
+    if not drive:
+        pytest.skip("本机没有空着的盘符")
+
+    studio, root = studio_app
+    path = drive + "/captures/shot_1.png"
+    history.add("shot", path)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+
+    assert studio._delete_media_files(path) == 0
+    assert shown and shown[-1] == (L.t("msg_file_volume_gone") % L.shorten(path, 60), "warn"), shown
+    assert [row[1] for row in history.search("")] == [path], "盘不在时不能删记录"
+
+    # 本机真删掉的文件：照旧只清索引，并说「文件已不存在」
+    local = tmp_path / "gone.png"
+    local.write_bytes(b"x")
+    history.add("shot", str(local))
+    local.unlink()
+    shown.clear()
+    assert studio._delete_media_files(str(local)) == 0
+    assert shown and shown[-1][1] == "warn", shown
+    assert shown[-1][0].startswith(L.t("msg_file_missing_short")), shown
+    assert [row[1] for row in history.search("")] == [path]
