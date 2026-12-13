@@ -6732,7 +6732,13 @@ class Studio:
         )
         try:
             with staged:
-                img.save(staged, format="JPEG" if fmt == "jpg" else "PNG")
+                if fmt == "jpg":
+                    # 截图大多是文字：Pillow 默认 quality=75 且 4:2:0 色度抽样，
+                    # 小字边缘会被糊出彩色噪点。92 + 不做抽样能把字形留住
+                    # （体积约为默认档的 1.5–2 倍，仍远小于 PNG）。
+                    img.save(staged, format="JPEG", quality=92, subsampling=0)
+                else:
+                    img.save(staged, format="PNG")
             for attempt in range(3):
                 path = unique_path(preferred)
                 try:

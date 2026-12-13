@@ -16146,3 +16146,37 @@ def test_gallery_rescan_keeps_the_current_shot(studio_app, monkeypatch, tmp_path
     studio._refresh_gallery_if_changed()
     assert len(seen) == before
     root.update()
+
+
+def test_jpg_screenshots_keep_small_text_sharp(studio_app, tmp_path):
+    """JPG 截图按 quality=92 + 4:4:4 保存：默认 75 + 色度抽样会把小字糊出彩色边缘。"""
+    import io as _io
+
+    from PIL import Image, ImageDraw
+
+    studio, root = studio_app
+    shot_dir = tmp_path / "shots"
+    shot_dir.mkdir()
+    studio.out_shot = str(shot_dir)
+    studio.st["shot_format"] = "jpg"
+    studio.st["shot_watermark"] = False
+    studio.sw_after.set(False)          # 不写剪贴板
+    studio.sw_ocr_after.set(False) if hasattr(studio, "sw_ocr_after") else None
+
+    img = Image.new("RGB", (240, 90), (250, 250, 250))
+    draw = ImageDraw.Draw(img)
+    for i in range(6):
+        draw.text((6, 6 + i * 13), "Damage 123% status: knocked back", fill=(20, 20, 20))
+    path = studio._save_shot(img, "_jpgtest")
+    assert path.endswith(".jpg"), path
+    with open(path, "rb") as fh:
+        saved = fh.read()
+
+    reference = _io.BytesIO()
+    img.save(reference, format="JPEG", quality=92, subsampling=0)
+    assert saved == reference.getvalue(), "JPG 截图应按 quality=92 / subsampling=0 保存"
+
+    loose = _io.BytesIO()
+    img.save(loose, format="JPEG", quality=75)
+    assert len(saved) > len(loose.getvalue()), (len(saved), len(loose.getvalue()))
+    root.update()
