@@ -3566,8 +3566,10 @@ class Studio:
             self.q.put(("status", t("msg_ready")))
         except Exception as e:
             self.q.put(("info", t("msg_ready")))
-            self.q.put(("log_lang", tr("全量扫描失败：%s") % e))
-            self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
+            # 以前 toast 借用的是「更新失败」：扫描出错时提示去更新，看着莫名其妙
+            message = tr("全量扫描失败：%s") % e
+            self.q.put(("log_lang", message))
+            self.q.put(("toast", (message, "err")))
         finally:
             self._finish_job("scan")
 
@@ -7637,8 +7639,15 @@ class Studio:
             self.q.put(("ocr", (out_path, "\n".join(lines))))
             self.q.put(("toast", (t("msg_annotate_done") % n, "ok")))
             self.q.put(("status", t("msg_ready")))
+        except FileNotFoundError:
+            # tesseract 没装：以前只说「更新失败」，和 OCR 页那句可操作的提示对不上
+            append_failure_log(log_dir(), "annotate", "tesseract 未找到")
+            self.q.put(("toast", (t("msg_ocr_no_tool"), "err")))
+            self.q.put(("status", t("msg_ready")))
         except Exception as e:
-            self.q.put(("toast", (t("msg_apply_fail") % e, "err")))
+            detail = " ".join(str(e).split())[:160]
+            append_failure_log(log_dir(), "annotate", detail)
+            self.q.put(("toast", (t("msg_annotate_fail") % detail, "err")))
             self.q.put(("status", t("msg_ready")))
         finally:
             self._finish_job("annotate")

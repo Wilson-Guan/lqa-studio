@@ -15906,3 +15906,70 @@ def test_term_check_and_annotate_refuse_with_empty_glossary(studio_app, monkeypa
     finally:
         set_lang(previous)
         root.update()
+
+
+def test_annotate_and_scan_failures_name_the_real_step(studio_app, monkeypatch, tmp_path):
+    """圈注/扫描失败时提示要说对是哪一步：以前借的是「更新失败」，还不上报 tesseract 缺失。"""
+    import os
+    import sqlite3
+    from contextlib import closing
+
+    import annotate
+    import lqa_studio as L
+    import terminology
+
+    from PIL import Image
+
+    studio, root = studio_app
+    monkeypatch.setattr(terminology, "load_terms", lambda: {"开始": "Start"})
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (20, 20), (18, 18, 20)).save(shot)
+
+    def drain():
+        messages = []
+        while not studio.q.empty():
+            messages.append(studio.q.get_nowait())
+        return messages
+
+    # tesseract 不在：给 OCR 页同一句「装好并加入 PATH」的提示，并记进失败日志
+    def no_tool(*args, **kwargs):
+        raise FileNotFoundError("tesseract")
+
+    monkeypatch.setattr(annotate, "annotate_suspicious", no_tool)
+    studio._annotate_worker(str(shot))
+    messages = drain()
+    toasts = [val for kind, val in messages if kind == "toast"]
+    assert toasts and toasts[-1] == (L.t("msg_ocr_no_tool"), "err"), toasts
+    with open(os.path.join(L.LOG_DIR, "failures.log"), encoding="utf-8") as fh:
+        assert "tesseract 未找到" in fh.read()
+
+    # 其它异常：说「标注失败」并带上细节，不是「更新失败」
+    def broken(*args, **kwargs):
+        raise ValueError("image is broken")
+
+    monkeypatch.setattr(annotate, "annotate_suspicious", broken)
+    studio._annotate_worker(str(shot))
+    toasts = [val for kind, val in drain() if kind == "toast"]
+    assert toasts and toasts[-1][0].startswith(L.t("msg_annotate_fail") % "image is broken"), toasts
+    assert L.t("msg_apply_fail") % "" not in toasts[-1][0]
+
+    # 全量扫描失败：日志与 toast 都用「全量扫描失败」，不再弹「更新失败」
+    db = tmp_path / "pack.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+    studio.st["langpack_db"] = str(db)
+
+    def scan_boom(*args, **kwargs):
+        raise OSError("database is locked")
+
+    monkeypatch.setattr(terminology, "scan_all_terms", scan_boom)
+    studio._scan_worker()
+    messages = drain()
+    toasts = [val for kind, val in messages if kind == "toast"]
+    logs = [val for kind, val in messages if kind == "log_lang"]
+    expected = L.tr("全量扫描失败：%s") % "database is locked"
+    texts = [text for text, _kind in toasts]
+    assert expected in texts, toasts
+    assert expected in logs, logs
+    assert not any((L.t("msg_apply_fail") % "") in text for text in texts), toasts
+    root.update()
