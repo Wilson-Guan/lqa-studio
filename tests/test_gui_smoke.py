@@ -6929,7 +6929,13 @@ def test_gallery_loads_only_when_shot_page_shown(monkeypatch, make_tk_root):
     monkeypatch.setattr(L, "quick_check", lambda: (True, []))
     monkeypatch.setattr(L.Studio, "_deps", lambda self: [])
     monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
-    monkeypatch.setattr(L.Studio, "_load_gallery", lambda self: calls.append(1))
+
+    def fake_gallery(studio):
+        # 与真实实现一致：扫完记下目录版本，切页时的「目录变了吗」才有得比
+        calls.append(1)
+        studio._gal_dir_stamp = studio._shot_dir_stamp(studio.out_shot)
+
+    monkeypatch.setattr(L.Studio, "_load_gallery", fake_gallery)
 
     root = make_tk_root()
     root.withdraw()
@@ -15973,3 +15979,47 @@ def test_annotate_and_scan_failures_name_the_real_step(studio_app, monkeypatch, 
     assert expected in logs, logs
     assert not any((L.t("msg_apply_fail") % "") in text for text in texts), toasts
     root.update()
+
+
+def test_gallery_rescans_when_shot_folder_changes(studio_app, monkeypatch, tmp_path):
+    """切回截图页时，目录变了才重扫画廊：外部拷进来的图能看到，删掉的也不留残影。"""
+    import os
+    import time
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    studio.out_shot = str(shots)
+    studio._gal_loaded = True
+
+    loads = []
+
+    def fake_load():
+        loads.append(True)
+        studio._gal_dir_stamp = studio._shot_dir_stamp(studio.out_shot)
+
+    monkeypatch.setattr(studio, "_load_gallery", fake_load)
+    studio._gal_dir_stamp = studio._shot_dir_stamp(str(shots))
+
+    studio._refresh_gallery_if_changed()
+    assert loads == [], "目录没变不该重扫"
+
+    (shots / "dropped.png").write_bytes(b"x")
+    future = time.time() + 5          # 目录 mtime 有秒级粒度，测试里显式推晚
+    os.utime(str(shots), (future, future))
+    studio._refresh_gallery_if_changed()
+    assert loads == [True], "目录变了要重扫"
+
+    studio._refresh_gallery_if_changed()
+    assert loads == [True], "扫过一次后不应再重复"
+
+    # 切页的动作真的会调用它（之前只有首次进入才加载）
+    calls = []
+    monkeypatch.setattr(studio, "_refresh_gallery_if_changed", lambda: calls.append(True))
+    studio.select("history")
+    root.update()
+    studio.select("shot")
+    root.update()
+    assert calls, "切回截图页没触发目录检查"

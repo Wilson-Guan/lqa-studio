@@ -877,8 +877,13 @@ class Studio:
         for k, item in self.nav.items():
             item.set_active(k == key)
         self.cur = key
-        if key == "shot" and not getattr(self, "_gal_loaded", False):
-            self.root.after(200, self._schedule_gallery)
+        if key == "shot":
+            if not getattr(self, "_gal_loaded", False):
+                self.root.after(200, self._schedule_gallery)
+            else:
+                # 目录里有新文件（外部拷进来）或在资源管理器里被删掉：
+                # 切回这一页就重扫一次，别让画廊一直停在打开程序那一刻
+                self.root.after(0, self._refresh_gallery_if_changed)
         if key == "history":
             # 每次进历史页都对一次数据库：刚截的图/刚删的条目要立刻反映出来，
             # 不能只等「视频合流完」那一次
@@ -6803,6 +6808,23 @@ class Studio:
         self.status(msg)
         self.toast.show(msg, "warn")
 
+    @staticmethod
+    def _shot_dir_stamp(folder):
+        """截图目录的「版本号」：文件增删会改动目录 mtime。"""
+        try:
+            return os.stat(folder).st_mtime_ns
+        except (OSError, ValueError):
+            return None
+
+    def _refresh_gallery_if_changed(self):
+        """目录变了才重扫画廊：外部拷进来的截图、被删掉的文件都能反映出来。"""
+        if not getattr(self, "_gal_loaded", False):
+            return
+        stamp = self._shot_dir_stamp(self.out_shot)
+        if stamp is not None and stamp == getattr(self, "_gal_dir_stamp", None):
+            return
+        self._load_gallery()
+
     def _load_gallery(self):
         try:
             if not self.root.winfo_exists() or not self.gal_frame.winfo_exists():
@@ -6836,6 +6858,7 @@ class Studio:
             return (mtime, stem[:m.start()] if m else stem, int(m.group(1)) if m else 0)
 
         files.sort(key=_order, reverse=True)
+        self._gal_dir_stamp = self._shot_dir_stamp(d)
         self._gal_all = [p for _, p in files]
         limit = self._gallery_limit()
         files = files[:limit]
