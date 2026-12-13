@@ -7233,8 +7233,11 @@ class Studio:
             except Exception:
                 pass
         else:
-            # 原因写在状态栏里没人看得到：toast 也带上，token 过期/表 id 写错时才知道改哪
-            err = ((r.stderr or "").strip() or (r.stdout or "").strip() or "?")
+            # 原因写在状态栏里没人看得到：toast 也带上，token 过期/表 id 写错时才知道改哪。
+            # 认不出 JSON 说明 lark-cli 根本没按约定回话（没装、登录态失效、只打了横幅）：
+            # 原因取 stderr，什么都没有就报退出码
+            err = ((r.stderr or "").strip() or (r.stdout or "").strip()
+                   or (t("msg_push_exit_code") % r.returncode))
             hint_key = feishu_error_hint(err)
             # 认得出原因就先把「该去改什么」说在前面，原文仍然附在后面备查
             head = t(hint_key) if hint_key else ""
@@ -7297,14 +7300,23 @@ class Studio:
                 try:
                     r = run_hidden(cmd, shell=True, cwd=d, capture_output=True,
                                        text=True, encoding="utf-8", timeout=90)
-                    if json.loads(r.stdout or "{}").get("ok"):
+                except Exception as e:
+                    reason = str(e)[:160]
+                else:
+                    try:
+                        payload = json.loads(r.stdout or "{}")
+                    except ValueError:
+                        # stdout 不是 JSON：以前这里把 JSONDecodeError 当成失败原因，
+                        # 界面上只剩「Expecting value: line 1 column 1」，
+                        # 真正有用的 stderr（比如 token 过期）反而被丢掉
+                        payload = None
+                    if isinstance(payload, dict) and payload.get("ok"):
                         ok += 1
                     else:
                         # 优先用 stderr：stdout 往往只是那行 {"ok": false} 的 JSON
                         reason = ((r.stderr or "").strip()
-                                  or (r.stdout or "").strip())[:160]
-                except Exception as e:
-                    reason = str(e)[:160]
+                                  or (r.stdout or "").strip()
+                                  or (t("msg_push_exit_code") % r.returncode))[:160]
                 if reason:
                     # 失败原因得留下：lark-cli 的报错原来被 except: pass 全吞了
                     failed.append(fn)
@@ -10575,6 +10587,8 @@ def gui_unknown_flags(argv, known=GUI_LAUNCH_FLAGS):
 FEISHU_HINTS = (
     # (匹配用的关键字, 文案键)：lark-cli 的错误原文是一长串 JSON/英文，
     # 直接甩给用户等于没说；按最常见的几类翻成「该去改什么」
+    (("is not recognized", "command not found", "no such file or directory",
+      "不是内部或外部命令"), "msg_push_hint_cli"),
     (("99991663", "99991661", "invalid access token", "token expired", "unauthorized"),
      "msg_push_hint_auth"),
     (("forbidden", "permission", "no_permission", "99991672"), "msg_push_hint_perm"),

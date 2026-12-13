@@ -15770,3 +15770,51 @@ def test_term_scan_failure_message_follows_ui_language(studio_app, monkeypatch, 
     finally:
         set_lang(previous)
         root.update()
+
+
+def test_push_failures_explain_non_json_output(studio_app, tmp_path, monkeypatch):
+    """lark-cli 没按约定回话时：原因取 stderr / 退出码，不再只剩 JSONDecodeError。
+
+    以前 stdout 不是 JSON 就把 `Expecting value: line 1 column 1 (char 0)`
+    当成失败原因，真正有用的 stderr（token 过期、命令不存在）反而看不到。
+    """
+    import queue as _q
+    import types
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio.st["feishu_token"] = "tok"
+    studio.st["feishu_sheet"] = "sht"
+    studio.st["feishu_col"] = "I"
+    studio._push_busy = True
+    logged = []
+    monkeypatch.setattr(studio, "_push_log", lambda line: logged.append(line))
+    monkeypatch.setattr(L, "run_hidden", lambda *a, **k: types.SimpleNamespace(
+        returncode=1, stdout="console banner, not json",
+        stderr='{"code":99991663,"msg":"invalid access token"}'))
+    shot = tmp_path / "a.png"
+    shot.write_bytes(b"x")
+    studio._batch_worker([str(shot)], 5)
+
+    lines = []
+    while not studio.q.empty():
+        lines.append(studio.q.get_nowait())
+    toasts = [val for kind, val in lines if kind == "toast"]
+    assert toasts and all(L.t("msg_push_hint_auth") in text for text, _ in toasts), toasts
+    assert logged and "invalid access token" in logged[0], logged
+    assert not any("Expecting value" in text for text in logged), logged
+
+    # 一点输出都没有：至少报退出码，别只剩一个「?」
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._gal_cur = str(shot)
+    studio.var_feishu_row.set("5")
+    monkeypatch.setattr(L, "run_hidden", lambda *a, **k: types.SimpleNamespace(
+        returncode=127, stdout="", stderr=""))
+    studio._push_to_feishu()
+    text, kind = shown[-1]
+    assert kind == "err"
+    assert (L.t("msg_push_exit_code") % 127) in text, text
+    root.update()

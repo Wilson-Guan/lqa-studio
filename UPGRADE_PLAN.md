@@ -132,6 +132,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-13 · 批量插图失败原因不再只剩 JSON 解析错，v1.8.562）
+
+- 批量插图解析 `json.loads(r.stdout or "{}")`，把「stdout 不是 JSON」的 JSONDecodeError 当成失败原因：lark-cli 没装、登录态失效或只打印了横幅时，界面上每条失败都写着「Expecting value: line 1 column 1 (char 0)」，真正有用的 stderr 被丢掉。
+- 改为单独 catch `ValueError`：原因取 stderr，其次 stdout，最后报「lark-cli 退出码 N（没有任何输出）」；单张插图同样补上退出码兜底。`FEISHU_HINTS` 新增「找不到 lark-cli」一组（Windows 中英文报错、`command not found`），四语新增 `msg_push_hint_cli` / `msg_push_exit_code`。
+- 对照：stdout 非 JSON + stderr 是 token 过期时，修前提示只含 `Expecting value`；修后带「飞书授权过期或无效…」且 `logs/push.log` 记的是 `invalid access token`。一点输出都没有时，修前只有一个「?」，修后是「lark-cli 退出码 127（没有任何输出）」。
+- 新增 1 个用例 + 3 条 hint 参数；全量 **1,304 项全绿**（25m51s）。
+
 ## 最新一次升级（2026-12-13 · 自检能看出术语表空了或太旧，v1.8.561）
 
 - 「术语检查一条都没查出来」，常见的真因不是译文没问题，而是术语缓存为空或很久没刷新；以前只有点「刷新术语表」时的一句 toast，重启后无从判断。

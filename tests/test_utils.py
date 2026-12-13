@@ -1582,6 +1582,9 @@ def test_update_zip_rejects_symlink_member(tmp_path):
 
 
 @pytest.mark.parametrize(("message", "key"), [
+    ("'lark-cli' is not recognized as an internal or external command", "msg_push_hint_cli"),
+    ("lark-cli: command not found", "msg_push_hint_cli"),
+    ("'lark-cli' 不是内部或外部命令，也不是可运行的程序", "msg_push_hint_cli"),
     ('{"code":99991663,"msg":"invalid access token"}', "msg_push_hint_auth"),
     ("Error: forbidden: no_permission", "msg_push_hint_perm"),
     ("sheet not found: shtXXX", "msg_push_hint_sheet"),
