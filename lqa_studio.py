@@ -5947,6 +5947,19 @@ class Studio:
             self._append(self.txt_a, val)
         elif kind == "audio_txt_path":
             self._audio_txt_path = val
+            if val:
+                # 刚转写出的稿子：把「历史稿」下拉也指到它，别让下拉还停在上一条
+                self._load_hist_txt_list()
+                name = os.path.basename(val)
+                if name in list(self.cb_hist_txt["values"]):
+                    self.cb_hist_txt.set(name)
+        elif kind == "audio_reload":
+            # 转写收尾后重载列表：新录音的时长、✓已转写标记要立刻出现，
+            # 而不是等到下次搜索/改设置才刷新
+            try:
+                self._load_audio_list()
+            except Exception:
+                pass
         elif kind == "auto_copy_a":
             if copy_text(val):
                 self.toast.show(tr("已自动复制转写结果"), "ok")
@@ -9200,6 +9213,7 @@ class Studio:
             except Exception:
                 pass
             self.q.put(("status", t("msg_ready")))
+            self.q.put(("audio_reload", None))
 
     # ---------- 录屏 ----------
     def _res_options(self):

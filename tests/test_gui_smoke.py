@@ -16023,3 +16023,56 @@ def test_gallery_rescans_when_shot_folder_changes(studio_app, monkeypatch, tmp_p
     studio.select("shot")
     root.update()
     assert calls, "切回截图页没触发目录检查"
+
+
+def test_audio_transcription_refreshes_list_and_dropdown(studio_app, tmp_path, monkeypatch):
+    """录音转写完：列表的时长/「✓已转写」要立刻出现，「历史稿」下拉指向新稿。
+
+    以前收尾里不重载列表：刚录的一段在列表上一直没有已转写标记，下拉也还停在上一条，
+    正文却已经换成新稿子——三个地方各说各话。
+    """
+    import wave
+
+    import numpy as np
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+
+    wav = tmp_path / "take.wav"
+    rate = 8000
+    with wave.open(str(wav), "wb") as fh:
+        fh.setnchannels(1)
+        fh.setsampwidth(2)
+        fh.setframerate(rate)
+        tone = (0.5 * np.sin(2 * np.pi * 440 * np.arange(rate) / rate) * 32767).astype("<i2")
+        fh.writeframes(tone.tobytes())
+    txt = tmp_path / "take.txt"
+    txt.write_text("[ 0.00- 1.00] hello", encoding="utf-8")
+
+    def fake_transcribe(*args, **kwargs):
+        # 真实实现转写完会推一条 audio_txt_path；替身也要发，界面才对得上
+        studio.q.put(("audio_txt_path", str(txt)))
+        return str(txt)
+
+    monkeypatch.setattr(studio, "_transcribe", fake_transcribe)
+
+    studio._audio_pipeline(str(wav))
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    kinds = [kind for kind, _val in messages]
+    assert "audio_txt_path" in kinds and "audio_reload" in kinds, kinds
+
+    loads = []
+    monkeypatch.setattr(studio, "_load_audio_list", lambda: loads.append(True))
+    for kind, val in messages:
+        if kind in ("audio_txt_path", "audio_reload"):
+            studio._handle((kind, val))
+    assert loads, "转写收尾后没有重载列表"
+    assert studio.cb_hist_txt.get() == "take.txt", studio.cb_hist_txt.get()
+    root.update()
