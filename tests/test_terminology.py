@@ -475,3 +475,47 @@ def test_clear_local_terms_leaves_valid_empty_file(tmp_path, monkeypatch):
     terminology.add_local_term("甲", "A")
     assert terminology.clear_local_terms() is True
     assert json.loads(path.read_text(encoding="utf-8")) == {}
+
+
+def test_fetch_terms_reports_missing_cli_output(monkeypatch, tmp_path):
+    """lark-cli 没跑起来（没装、登录失效）时给可读原因，不再只剩 JSONDecodeError。"""
+    import types
+
+    monkeypatch.setattr(terminology, "CACHE_PATH", str(tmp_path / "cache.json"))
+    monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(tmp_path / "local.json"))
+    monkeypatch.setattr(terminology, "feishu_token", lambda: "fake")
+    monkeypatch.setattr(terminology.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(
+                            returncode=1, stdout="",
+                            stderr="'lark-cli' is not recognized as a command"))
+    assert terminology.load_terms(force_refresh=True) == {}
+    assert terminology.LAST_FETCH_ERROR_CODE == "fetch_failed"
+    assert "退出码 1" in terminology.LAST_FETCH_ERROR
+    assert "not recognized" in terminology.LAST_FETCH_ERROR
+
+
+def test_fetch_terms_reports_non_json_output_and_error_payload(monkeypatch, tmp_path):
+    """返回的不是 JSON、或 ok=false，都要带上真正的原因（不再「Expecting value」）。"""
+    import json as _json
+    import types
+
+    monkeypatch.setattr(terminology, "CACHE_PATH", str(tmp_path / "cache.json"))
+    monkeypatch.setattr(terminology, "LOCAL_TERMS_PATH", str(tmp_path / "local.json"))
+    monkeypatch.setattr(terminology, "feishu_token", lambda: "fake")
+
+    monkeypatch.setattr(terminology.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(
+                            returncode=0, stdout="<html>login required</html>", stderr=""))
+    assert terminology.load_terms(force_refresh=True) == {}
+    assert terminology.LAST_FETCH_ERROR_CODE == "fetch_failed"
+    assert "不是 JSON" in terminology.LAST_FETCH_ERROR
+
+    monkeypatch.setattr(terminology.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(
+                            returncode=0,
+                            stdout=_json.dumps({"ok": False,
+                                                "error": {"message": "token expired"}}),
+                            stderr=""))
+    assert terminology.load_terms(force_refresh=True) == {}
+    assert terminology.LAST_FETCH_ERROR_CODE == "fetch_failed"
+    assert "token expired" in terminology.LAST_FETCH_ERROR

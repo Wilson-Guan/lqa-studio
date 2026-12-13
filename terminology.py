@@ -69,9 +69,27 @@ def fetch_terms():
                          "未配置飞书表格 token（设置页填写，或设置环境变量 LQA_TERMS_TOKEN）")
     cmd = ('lark-cli sheets +csv-get --as user --spreadsheet-token %s '
            '--sheet-id %s --range %s' % (token, feishu_sheet(), TERMS_RANGE))
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
-                       timeout=120, shell=True)
-    d = json.loads(r.stdout)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
+                           timeout=120, shell=True)
+    except subprocess.TimeoutExpired:
+        raise TermsError("fetch_failed", "lark-cli 120 秒无响应")
+    out = (r.stdout or "").strip()
+    if not out:
+        # 命令根本没跑起来（没装 lark-cli、登录态失效）时 stdout 是空的：
+        # 以前这里直接 json.loads("")，界面只看到「Expecting value: line 1 column 1」
+        detail = " ".join((r.stderr or "").split())[:160]
+        raise TermsError("fetch_failed", "lark-cli 没有输出（退出码 %d）%s" % (
+            r.returncode, ("：" + detail) if detail else ""))
+    try:
+        d = json.loads(out)
+    except ValueError:
+        raise TermsError("fetch_failed", "lark-cli 返回的不是 JSON（退出码 %d）：%s" % (
+            r.returncode, out[:120]))
+    if isinstance(d, dict) and d.get("ok") is False:
+        error = d.get("error")
+        message = error.get("message") if isinstance(error, dict) else error
+        raise TermsError("fetch_failed", "lark-cli 返回失败：%s" % (str(message or "?")[:160]))
     csv_text = d.get('data', {}).get('annotated_csv', '')
     terms = {}
     for line in csv_text.split('\n'):

@@ -15721,3 +15721,52 @@ def test_delete_on_unplugged_drive_keeps_history_row(studio_app, monkeypatch, tm
     assert shown and shown[-1][1] == "warn", shown
     assert shown[-1][0].startswith(L.t("msg_file_missing_short")), shown
     assert [row[1] for row in history.search("")] == [path]
+
+
+def test_term_scan_failure_message_follows_ui_language(studio_app, monkeypatch, tmp_path):
+    """全量扫描拉不到术语表时，提示跟当前语言，原始错误只进 failures.log。
+
+    以前这里直接把 `LAST_FETCH_ERROR`（简中 + 原始异常）塞进日志框和 toast：
+    英文/日文/韩文界面一跑全量扫描就弹一整句中文。
+    """
+    import os
+    import re
+    import sqlite3
+    from contextlib import closing
+
+    import lqa_studio as L
+    import terminology
+    from i18n import get_lang, set_lang
+
+    studio, root = studio_app
+    db = tmp_path / "pack.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+    studio.st["langpack_db"] = str(db)
+
+    def fake_load(*args, **kwargs):
+        terminology.LAST_FETCH_ERROR = "拉取术语表失败：Expecting value: line 1 column 1"
+        terminology.LAST_FETCH_ERROR_CODE = "fetch_failed"
+        return {}
+
+    monkeypatch.setattr(terminology, "load_terms", fake_load)
+    previous = get_lang()
+    try:
+        set_lang("en")
+        studio._scan_worker()
+        messages = []
+        while not studio.q.empty():
+            messages.append(studio.q.get_nowait())
+        toasts = [item[1][0] for item in messages if item[0] == "toast"]
+        log_lines = [item[1] for item in messages if item[0] == "log_lang"]
+        expected = L.t("msg_term_fetch_failed")
+        assert expected in toasts, toasts
+        assert expected in log_lines, log_lines
+        assert not any(re.search(r"[\u4e00-\u9fff]", text)
+                       for text in toasts + log_lines), toasts + log_lines
+
+        with open(os.path.join(L.LOG_DIR, "failures.log"), encoding="utf-8") as fh:
+            assert "Expecting value" in fh.read(), "原始错误要留在 failures.log"
+    finally:
+        set_lang(previous)
+        root.update()

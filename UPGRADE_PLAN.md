@@ -132,6 +132,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-13 · 术语拉取失败说人话且跟界面语言，v1.8.560）
+
+- 全量扫描拉不到术语表时，直接把 `LAST_FETCH_ERROR`（简中 + 原始异常）塞进日志框和 toast：英/日/韩界面会弹一整句中文，内容还可能是「Expecting value: line 1 column 1 (char 0)」这种解码报错。
+- `terminology.fetch_terms()` 现在分辨三种真原因：lark-cli 没有输出（带退出码与 stderr 摘要）、输出不是 JSON、返回 `ok:false` 的 message，都归到 `fetch_failed` 码。扫描与「刷新术语表」共用 `_term_warn_text(code)`，界面按当前语言给话，原文只写 `logs/failures.log`。
+- 对照：lark-cli 缺失时修前失败信息是 `Expecting value: line 1 column 1 (char 0)`，en 界面扫描弹简中；修后 en 提示 "Could not fetch the glossary; details are in logs/failures.log"，failures.log 里仍留着退出码与 stderr。
+- 新增 3 个用例（缺输出 / 非 JSON / ok:false，另加 GUI 侧语言与日志去向）；全量 **1,299 项全绿**（24m28s）。
+
 ## 最新一次升级（2026-12-13 · 粘贴 file:// 链接能还原成本地路径，v1.8.559）
 
 - 转写页「粘贴路径」走 `clean_path()`：只认 `file:///` 前缀、把所有 `/` 换成 `\`。从浏览器或开发工具复制出来的是 `file:///C:/…/a%20b.mp4` 这类链接——`%20` 不解码，带空格的路径照样报「路径不存在」；`file://server/share/...` 被拼成怪路径；Mac 上正斜杠全被换掉，整条失效。

@@ -2910,6 +2910,14 @@ class Studio:
         self.lb_lang_info.configure(text=t("msg_term_loading"))
         threading.Thread(target=self._term_refresh_worker, daemon=True).start()
 
+    @staticmethod
+    def _term_warn_text(code):
+        """术语表拉取失败 → 当前语言的提示；原始错误只进 failures.log。"""
+        return {"need_token": t("msg_term_need_token"),
+                "empty": t("msg_term_glossary_empty"),
+                "fetch_failed": t("msg_term_fetch_failed")}.get(code) \
+            or t("msg_term_fetch_failed")
+
     def _term_refresh_worker(self):
         try:
             import terminology
@@ -2919,15 +2927,9 @@ class Studio:
             if warn:
                 # 「0 条」不是刷新成功：术语检查会一条都查不出来。
                 # 中文原文只进日志/命令行；界面按 code 翻，别让英日韩界面弹简中。
-                msg = {"need_token": t("msg_term_need_token"),
-                       "empty": t("msg_term_glossary_empty"),
-                       "fetch_failed": t("msg_term_fetch_failed")}.get(code)
-                if msg is None:
+                if code != "need_token":
                     append_failure_log(log_dir(), "terms", warn)
-                    msg = tr("刷新失败：%s") % warn
-                elif code == "fetch_failed":
-                    append_failure_log(log_dir(), "terms", warn)
-                self.q.put(("toast", (msg, "err")))
+                self.q.put(("toast", (self._term_warn_text(code), "err")))
             else:
                 self.q.put(("info", tr("术语表已刷新：%d 条") % n))
                 self.q.put(("toast", (tr("术语表已刷新：%d 条") % n, "ok")))
@@ -3500,8 +3502,14 @@ class Studio:
             terms = terminology.load_terms()
             warn = getattr(terminology, "LAST_FETCH_ERROR", "")
             if warn:
-                self.q.put(("log_lang", warn))
-                self.q.put(("toast", (warn, "err")))
+                # 与「刷新术语表」同一套：原始中文错误只进 failures.log，
+                # 日志框与弹窗都按当前语言说（以前英日韩界面会弹一整句简中）
+                if getattr(terminology, "LAST_FETCH_ERROR_CODE", "") != "need_token":
+                    append_failure_log(log_dir(), "terms", warn)
+                message = self._term_warn_text(
+                    getattr(terminology, "LAST_FETCH_ERROR_CODE", ""))
+                self.q.put(("log_lang", message))
+                self.q.put(("toast", (message, "err")))
             self.q.put(("log_lang", tr("全量扫描中（%d 条术语）…") % len(terms)))
 
             def prog(a, b):
