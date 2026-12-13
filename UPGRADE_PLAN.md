@@ -131,6 +131,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-13 · 界面里拼死的中文跟着语言走，v1.8.550）
+
+- 四处把中文直接拼在字符串里：编码器标签（`_enc_label` → 「NVENC（硬件加速）」「libx264（CPU 软编）」「未知」）、Mac 录屏的区域名「主屏」、批量插图/批量转写的进度尾巴（「成功 N」「已完成 N · 失败 M」「a.mp4、b.mp4等」）、录音列表的时长与「✓已转写」。英文/日文/韩文界面下，这四处会在英文句子中间突然冒出中文。
+- 文案全部收进 i18n（`enc_nvenc/videotoolbox/libx264/unknown`、`label_primary_screen`、`msg_batch_done/ok/failed_sofar`、`msg_name_sep`、`msg_names_more`、`msg_audio_list_len`、`msg_audio_transcribed_badge`，四语齐）；名单与进度尾巴抽成 `_names_brief()` / `_batch_counts()`，两条批量流程共用一份写法。中文文案一字未改。
+- 对照：修前 en 下编码器写「libx264（CPU 软编）」、状态行写「已完成 3」、列表写「✓已转写」；修后是 `libx264 (CPU)` / `3 done · 1 failed` / `✓ transcribed`，ja/ko 也不再露中文。
+- 新增 1 个用例（中英日韩逐项对照）；独立 Windows 桌面全量 **1,288 项全绿**。证据 `tmp/verification/i18n-labels/`。
+
 ## 最新一次升级（2026-12-13 · 没在录音时点「停止」给提示，v1.8.549）
 
 - `stop_audio()` 在「没有采集中」时静默返回：设备中途异常断了、或本来没开录时，再点「停止」毫无反应，分不清按钮坏了还是本来没在录。

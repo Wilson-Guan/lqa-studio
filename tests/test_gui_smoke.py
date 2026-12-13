@@ -15329,3 +15329,75 @@ def test_stop_audio_says_when_nothing_is_recording(studio_app, monkeypatch):
     studio.stop_audio()
     assert shown == []
     root.update()
+
+
+def test_status_labels_follow_ui_language(studio_app, monkeypatch, tmp_path):
+    """编码器标签、区域名、批量进度、失败名单和录音列表徽标不再拼死中文。
+
+    这几处以前把中文直接拼在字符串里：英文界面里编码器一列写着
+    「NVENC（硬件加速）」、批量转写状态行写着「已完成 3 · 失败 1」、
+    失败名单写成「a.mp4、b.mp4等」、录音列表带着「✓已转写」。
+    """
+    import re
+    import wave
+
+    import lqa_studio as L
+    from i18n import get_lang, set_lang
+
+    cjk = re.compile(r"[\u4e00-\u9fff]")
+    studio, root = studio_app
+
+    media_dir = tmp_path / "audio"
+    media_dir.mkdir()
+    wav = media_dir / "line_a.wav"
+    with wave.open(str(wav), "wb") as fh:
+        fh.setnchannels(1)
+        fh.setsampwidth(2)
+        fh.setframerate(48000)
+        fh.writeframes(b"\x00\x00" * 480)
+    (media_dir / "line_a.txt").write_text("hi", encoding="utf-8")
+    studio.out_audio = str(media_dir)
+    studio.st["txt_out_dir"] = ""
+    monkeypatch.setattr(studio.var_audio_q, "get", lambda: "")
+
+    def snapshot():
+        studio._load_audio_list()
+        return ([studio._enc_label(x) for x in
+                 ("h264_nvenc", "h264_videotoolbox", "libx264", "weird")],
+                [L.t("label_primary_screen"), studio._batch_counts(3, 1),
+                 studio._batch_counts(3, 1, "msg_batch_ok_sofar"),
+                 studio._names_brief(["a.mp4", "b.mp4", "c.mp4"])],
+                [studio.audio_list.get(i) for i in range(studio.audio_list.size())])
+
+    previous = get_lang()
+    try:
+        # 中文照旧：徽标与旧文案一字不差，老用户的截图对照不会变
+        set_lang("zh")
+        zh_enc, zh_texts, zh_labels = snapshot()
+        assert zh_labels and "✓已转写" in zh_labels[0], zh_labels
+        assert zh_enc[-1] == "未知", zh_enc
+
+        # 英文界面：五处都不能再冒中文
+        set_lang("en")
+        enc, texts, labels = snapshot()
+        assert all(enc), enc
+        assert not any(cjk.search(s) for s in enc), enc
+        assert not any(cjk.search(s) for s in texts), texts
+        assert labels, labels
+        assert not any(cjk.search(s) for s in labels), labels
+        assert L.t("msg_audio_transcribed_badge") in labels[0], labels
+        assert "%.1f" in L.t("msg_audio_list_len")
+        # 「等」只在名单超过两个时出现
+        assert studio._names_brief(["a.mp4", "b.mp4"]) == \
+            L.t("msg_name_sep").join(["a.mp4", "b.mp4"])
+
+        # 日/韩不能直接拄中文（日文里的汉字词不算）
+        for lang in ("ja", "ko"):
+            set_lang(lang)
+            enc, texts, labels = snapshot()
+            assert enc != zh_enc, (lang, enc)
+            assert texts != zh_texts, (lang, texts)
+            assert labels != zh_labels, (lang, labels)
+    finally:
+        set_lang(previous)
+    root.update()

@@ -1540,11 +1540,12 @@ class Studio:
             try:
                 import wave as _wave
                 with _wave.open(p) as w:
-                    label = "%s  （%.1fs）" % (fn, w.getnframes() / (w.getframerate() or 1))
+                    label = fn + (t("msg_audio_list_len")
+                                  % (w.getnframes() / (w.getframerate() or 1)))
             except Exception:
                 pass
             if any(os.path.exists(c) for c in self._txt_candidates(p)):
-                label += "  ✓已转写"
+                label += "  " + t("msg_audio_transcribed_badge")
             self.audio_list.insert("end", label)
         if files:
             self.audio_list.selection_set(0)
@@ -7270,10 +7271,10 @@ class Studio:
                     self.q.put(("toast", (t("msg_push_one_fail") % (fn, head + reason[:80]),
                                           "err")))
                 self.q.put(("status", t("msg_batch_progress") % (i + 1, len(paths))
-                            + " · %s · 成功 %d%s" % (fn, ok,
-                                                     (" 失败 %d" % len(failed)) if failed else "")))
+                            + " · " + fn + " · "
+                            + self._batch_counts(ok, len(failed), "msg_batch_ok_sofar")))
             if failed:
-                head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
+                head = self._names_brief(failed)
                 body = (t("msg_batch_done") % (ok, len(paths))
                         + " · " + t("msg_push_failed_list") % head)
                 # 整批都栽在同一个原因上时，把「该改什么」补在最后：一次修好就能重跑
@@ -8626,8 +8627,7 @@ class Studio:
                     continue
                 self.q.put(("log_t", "==== [%d/%d] %s ====" % (i, total, name)))
                 self.q.put(("status", t("msg_transcribe_progress") % (i, total)
-                            + " · 已完成 %d" % done
-                            + ((" · 失败 %d" % len(failed)) if failed else "")))
+                            + " · " + self._batch_counts(done, len(failed))))
                 res = self._transcribe(media, "log_t", quiet=True)
                 if res is None:          # 用户点了停止
                     cancelled = True
@@ -8645,7 +8645,7 @@ class Studio:
             if cancelled:
                 self.q.put(("toast", (t("msg_batch_cancelled") % (done, total), "warn")))
             elif failed:
-                head = "、".join(failed[:2]) + ("等" if len(failed) > 2 else "")
+                head = self._names_brief(failed)
                 self.q.put(("toast", (t("msg_batch_partial") % (done, len(failed), head), "err")))
             elif no_speech:
                 self.q.put(("toast", (t("msg_batch_no_speech") % (done, len(no_speech)), "warn")))
@@ -8680,6 +8680,23 @@ class Studio:
             return
         self._start_batch(files, reuse_sidecars=False)
 
+    def _names_brief(self, names):
+        """失败名单的短写：最多两个名字 + 「等」。
+
+        以前分隔符和「等」都写死在字符串里，英文/日文/韩文界面跑批量
+        会看到「a、b等」这种半截中文。
+        """
+        names = list(names)
+        head = t("msg_name_sep").join(names[:2])
+        return head + t("msg_names_more") if len(names) > 2 else head
+
+    def _batch_counts(self, done, failed=0, done_key="msg_batch_done_sofar"):
+        """批量进度行的尾部：「已完成 N · 失败 M」，标签跟界面语言。"""
+        text = t(done_key) % done
+        if failed:
+            text += " · " + (t("msg_batch_failed_sofar") % failed)
+        return text
+
     def _batch_summary(self, files, outputs, failed=(), no_speech=()):
         """把这一批的转写正文拼成一份汇总；有失败/无语音时先在开头写清是哪几个。
 
@@ -8689,7 +8706,7 @@ class Studio:
         try:
             def name_list(items):
                 # 名单太长只列前 20 个，但要说清还有几个——汇总文件是留下来的凭证
-                shown = "、".join(list(items)[:20])
+                shown = t("msg_name_sep").join(list(items)[:20])
                 extra = len(items) - 20
                 return "%s %s" % (shown, t("msg_summary_more") % extra) if extra > 0 else shown
 
@@ -9145,12 +9162,12 @@ class Studio:
 
     def _enc_label(self, enc):
         if enc == "h264_nvenc":
-            return "NVENC（硬件加速）"
+            return t("enc_nvenc")
         if enc == "h264_videotoolbox":
-            return "VideoToolbox（硬件加速）"
+            return t("enc_videotoolbox")
         if enc == "libx264":
-            return "libx264（CPU 软编）"
-        return "未知"
+            return t("enc_libx264")
+        return t("enc_unknown")
 
     def toggle_video(self):
         if self.video:
@@ -9229,7 +9246,7 @@ class Studio:
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "avfoundation",
                    "-framerate", str(fps), "-i", "1:none", "-an"] + enc_args + \
                 ["-pix_fmt", "yuv420p", "-y", self.video_path]
-            area_label = "主屏"
+            area_label = t("label_primary_screen")
         elif win_title:
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "gdigrab",
                    "-framerate", str(fps), "-i", "title=%s" % win_title, "-an"] + enc_args + \
