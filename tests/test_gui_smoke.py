@@ -15535,3 +15535,47 @@ def test_capture_options_panel_compacts_and_aligns(studio_app):
     finally:
         set_lang(previous)
         root.withdraw()
+
+
+def test_delete_key_removes_selected_history_and_audio(studio_app, monkeypatch):
+    """列表里按 Delete 删选中项：以前只能右键，整理一批产物要来回点菜单。
+
+    删除本身仍走原来的确认弹窗与派生物清单（这里只验证按键真的接上了），
+    而且只在焦点落在列表上时生效——搜索框里的 Delete 还得是删字符。
+    """
+    studio, root = studio_app
+    root.deiconify()
+    calls = []
+    monkeypatch.setattr(studio, "_delete_hist_file", lambda: calls.append("hist"))
+    monkeypatch.setattr(studio, "_del_audio", lambda path: calls.append(("audio", path)))
+
+    studio.select("history")
+    root.update()
+    studio.lb_hist.focus_force()
+    root.update()
+    studio.lb_hist.event_generate("<Delete>")
+    root.update()
+    assert calls == ["hist"], calls
+
+    studio.select("audio")
+    root.update()
+    studio._audio_paths = ["C:/tmp/line_a.wav"]
+    studio.audio_list.delete(0, "end")
+    studio.audio_list.insert("end", "line_a.wav")
+    studio.audio_list.selection_set(0)
+    studio.audio_list.focus_force()
+    root.update()
+    studio.audio_list.event_generate("<Delete>")
+    root.update()
+    assert ("audio", "C:/tmp/line_a.wav") in calls, calls
+
+    # 没选中时给提示，不静默
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio.audio_list.selection_clear(0, "end")
+    studio.audio_list.focus_force()
+    root.update()
+    studio.audio_list.event_generate("<Delete>")
+    root.update()
+    assert shown and shown[-1][1] == "warn", shown
+    root.withdraw()

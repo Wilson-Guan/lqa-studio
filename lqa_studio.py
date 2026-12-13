@@ -1373,6 +1373,8 @@ class Studio:
                                      selectforeground=T.on_accent, font=(T.f_ui, T.fs_label),
                                      height=1, activestyle="none")
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        # Delete 删选中那条（与右键同一套确认与派生物清理）：整理一批录音时不用每次右键
+        self.audio_list.bind("<Delete>", self._audio_delete_key)
         # 点一条录音就把它的稿子调出来：以前只有「打开 txt」按钮跟着选中项，正文不跟
         self.audio_list.bind("<<ListboxSelect>>", self._on_audio_select, add="+")
         self.audio_list.bind("<Button-3>", self._audio_menu)
@@ -1755,6 +1757,16 @@ class Studio:
             self.toast.show(t("msg_audio_recording_busy"), "warn")
             return
         self._delete_media_files(path, on_done=self._load_audio_list)
+
+    def _audio_delete_key(self, _event=None):
+        """录音列表里按 Delete：删除选中那条（确认与派生物清理都复用 `_del_audio`）。"""
+        sel = self.audio_list.curselection()
+        paths = getattr(self, "_audio_paths", []) or []
+        if not sel or sel[0] >= len(paths):
+            self.toast.show(tr("先选一条录音"), "warn")
+            return "break"
+        self._del_audio(paths[sel[0]])
+        return "break"
 
     def _retranscribe_selected(self):
         sel = self.audio_list.curselection()
@@ -3786,6 +3798,8 @@ class Studio:
         self._hist_hover_row = None
         self.lb_hist.bind("<<ListboxSelect>>", self._hist_sel_changed)
         self.lb_hist.bind("<Return>", self._open_hist_selected)
+        # Delete 删选中那件（函数自带确认弹窗与派生物清单），整理产物不用每次右键
+        self.lb_hist.bind("<Delete>", self._delete_hist_key)
         self.lb_hist.bind("<Double-Button-1>", self._open_hist_selected)
         self.lb_hist.bind("<Button-3>", self._hist_menu)
         self.lb_hist.bind("<Motion>", self._hist_row_hover, add="+")
@@ -4503,6 +4517,11 @@ class Studio:
             self.toast.show(t("msg_deleted") if gone == 1
                             else t("msg_deleted_files") % gone, "ok")
         return gone
+
+    def _delete_hist_key(self, _event=None):
+        """历史列表里按 Delete：删除选中那个文件（没选中时 `_hist_selected_path` 会提示）。"""
+        self._delete_hist_file()
+        return "break"
 
     def _delete_hist_file(self):
         """删除选中的文件（连同派生物）。
