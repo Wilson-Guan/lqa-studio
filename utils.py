@@ -19,7 +19,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from osutil import (open_path, reveal_in_folder, claim_single_instance, activate_window,
+from osutil import (IS_WIN, open_path, reveal_in_folder, claim_single_instance, activate_window,
                     foreground_window_title, run_hidden, popen_hidden,
                     message_box, virtual_screen, enum_windows, enum_monitors,
                     grab_all, copy_image, copy_text, get_clipboard_text,
@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.558"
+APP_VER = "1.8.559"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -1071,12 +1071,28 @@ def text_out_path(media_path, out_dir, text=""):
 
 
 def clean_path(text):
-    """资源管理器「复制为路径」会带双引号，去空白、去引号、展开 ~。"""
+    """资源管理器「复制为路径」会带双引号，去空白、去引号、展开 ~。
+
+    浏览器/开发工具复制出来的是 `file://` 链接：以前只认 `file:///` 前缀、
+    把所有斜杠换成反斜杠——`%20` 不解码，带空格的路径照样打不开；
+    网络路径会被拼坏；Mac 上则整条被换成正斜杠以外的写法（路径直接失效）。
+    """
     if not text:
         return ""
-    p = text.strip().strip('"').strip("'").strip()
-    if p.startswith("file:///"):
-        p = p[8:].replace("/", "\\")
+    p = str(text).strip().strip('"').strip("'").strip()
+    if p[:7].lower() == "file://":
+        from urllib.parse import unquote, urlparse
+        parts = urlparse(p)
+        path = unquote(parts.path or "")
+        if parts.netloc:
+            path = ("\\\\" + parts.netloc + path.replace("/", "\\")) if IS_WIN \
+                else ("/" + parts.netloc + path)
+        elif IS_WIN:
+            path = path.replace("/", "\\")
+            if re.match(r"^\\[A-Za-z]:", path):
+                path = path[1:]      # file:///C:/... → 去掉开头的斜杠
+        if path:
+            p = path
     return os.path.expanduser(p)
 
 

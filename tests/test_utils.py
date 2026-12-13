@@ -103,9 +103,16 @@ def test_unique_path(tmp_path):
     assert unique_path(str(tmp_path / "not_exist.png")) == str(tmp_path / "not_exist.png")
 
 
-def test_clean_path():
+def test_clean_path(monkeypatch):
     assert clean_path('"C:\\foo\\bar.png"') == "C:\\foo\\bar.png"
     assert clean_path("") == ""
+
+    # 浏览器/开发工具复制的是 file:// 链接：要能还原成本地路径
+    monkeypatch.setattr(utils, "IS_WIN", True)
+    assert clean_path("file:///C:/Users/x/a%20b.mp4") == "C:\\Users\\x\\a b.mp4"
+    assert clean_path("file://server/share/a%20b.mp4") == "\\\\server\\share\\a b.mp4"
+    monkeypatch.setattr(utils, "IS_WIN", False)
+    assert clean_path("file:///Users/x/a%20b.mp4") == "/Users/x/a b.mp4"
 
 
 def test_disk_free():
