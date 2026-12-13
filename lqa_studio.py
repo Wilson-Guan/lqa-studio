@@ -9179,6 +9179,16 @@ class Studio:
             pass
         return None
 
+    def _fallback_encoder(self):
+        """NVENC 起不来：退回软编，并把「编码器」状态一起改掉。
+
+        以前只改内部变量、只写一行日志，页面上仍写着「NVENC（硬件加速）」，
+        实际用的是 CPU——卡顿时对不上号。
+        """
+        self._video_enc = "libx264"
+        self.q.put(("log_v", t("msg_nvenc_fallback")))
+        self.q.put(("enc_status", "libx264"))
+
     def start_video(self):
         if self._capture_conflict("video"):
             return
@@ -9252,8 +9262,7 @@ class Studio:
         if self.video.poll() is not None:
             self.video = None
             if enc == "h264_nvenc":
-                self._video_enc = "libx264"
-                self.q.put(("log_v", t("msg_nvenc_fallback")))
+                self._fallback_encoder()
                 self.start_video()
                 return
             self.toast.show(t("msg_enc_unavailable"), "err")

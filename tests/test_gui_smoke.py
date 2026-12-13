@@ -15282,3 +15282,27 @@ def test_refreshing_windows_keeps_the_picked_window(studio_app, monkeypatch):
     assert studio._selected_window_title() is None
     assert studio.cb_win_vid.current() == 0
     root.update()
+
+
+def test_nvenc_fallback_updates_encoder_label(studio_app):
+    """NVENC 起不来退回软编时，界面上的「编码器」状态要跟着改，不能还写着 NVENC。"""
+    import queue as _q
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    studio._video_enc = "h264_nvenc"
+    studio._fallback_encoder()
+
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    assert studio._video_enc == "libx264"
+    assert ("enc_status", "libx264") in messages, messages
+    assert any(kind == "log_v" for kind, _ in messages), messages
+
+    # 状态行/标签按新编码器渲染
+    studio._handle(("enc_status", "libx264"))
+    assert studio.lb_enc.cget("text").startswith("libx264")
+    root.update()
