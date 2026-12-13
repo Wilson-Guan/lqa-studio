@@ -1492,3 +1492,44 @@ def test_cli_lang_search_json(tmp_path, monkeypatch, capsys, count_only):
     else:
         assert [row["idx"] for row in payload] == ["19551502"]
         assert payload[0]["en"] == ""
+
+
+def test_cli_help_lists_switches_without_touching_settings():
+    """`--help` 要能逐条列出开关，且不读不写设置、不开窗口。
+
+    两个独立 CLI（批量插图.py / 语录体检.py）早就有 --help；主程序以前只能去
+    README 里翻开关名。这里顺带盯住「问用法不该产生副作用」：
+    --help 在读设置之前就返回，老机器上没有 settings.json 的也不该被创建。
+    """
+    import os
+    import subprocess
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    settings = os.path.join(root, "settings.json")
+    existed = os.path.exists(settings)
+    before = os.stat(settings).st_mtime_ns if existed else None
+
+    utf8_env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    for flag in ("--help", "-h"):
+        out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"), flag],
+                             cwd=root, capture_output=True, encoding="utf-8",
+                             timeout=120, env=utf8_env)
+        assert out.returncode == 0, out.stderr
+        for marker in ("--version", "--lite", "--shot-once", "--smoke-shot",
+                       "--smoke-win-shot", "--smoke-video", "--self-check", "--diag",
+                       "--lang-search", "--prune-history"):
+            assert marker in out.stdout, (flag, marker)
+
+    if existed:
+        assert os.stat(settings).st_mtime_ns == before, "问用法不该改设置"
+    else:
+        assert not os.path.exists(settings), "问用法不该创建设置文件"
+
+    # 中文控制台（CI 的 cp1252）打不出来时也不能崩：退出码 0，ASCII 开关名照常出现
+    env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    out = subprocess.run([sys.executable, os.path.join(root, "lqa_studio.py"), "--help"],
+                         cwd=root, capture_output=True, encoding="cp1252",
+                         timeout=120, env=env)
+    assert out.returncode == 0, out.stderr
+    assert "--prune-history" in out.stdout

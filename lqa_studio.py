@@ -10487,6 +10487,27 @@ def _cli_print_err(text):
         pass
 
 
+# 命令行走法：两个独立 CLI（批量插图.py / 语录体检.py）早就有 --help，
+# 主程序以前只能去 README 里翻。这里保持一份人读的清单，--help 原样打印。
+CLI_HELP = (
+    "用法：LQA Studio [开关]",
+    "",
+    "不带开关直接启动界面。",
+    "",
+    "  --version, -V            打印版本后退出",
+    "  --help, -h               打印这份用法后退出",
+    "  --lite                   本次以极速版运行，不写进设置",
+    "  --shot-once              截一张全屏图后退出，并打印文件路径",
+    "  --smoke-shot             冒烟：存一张截图，打印 SMOKE_SHOT_OK",
+    "  --smoke-win-shot         冒烟：按窗口截一张，打印窗口标题与尺寸",
+    "  --smoke-video            冒烟：录约 4 秒，打印 SMOKE_VIDEO_OK",
+    "  --self-check [--json]    环境自检；--json 机器可读，缺依赖退出码 2",
+    "  --diag [目标.zip]        不开界面生成诊断包（目录不可写时落到临时目录）",
+    "  --lang-search 关键词     查语言包：--col --idx-prefix --limit --count --only-empty --json --db",
+    "  --prune-history 天数     清理早于 N 天的索引：--dry-run --kind shot|audio|screen|video --missing",
+)
+
+
 GUI_LAUNCH_FLAGS = ("--lite", "--shot-once", "--smoke-shot", "--smoke-win-shot",
                     "--smoke-video")
 
@@ -10550,6 +10571,10 @@ def main():
     if "--version" in sys.argv or "-V" in sys.argv:
         # 走 _cli_print：打包成窗口程序时 sys.stdout 是 None，print 会抛异常
         _cli_print("%s v%s" % (APP_NAME, APP_VER))
+        return
+    if "--help" in sys.argv or "-h" in sys.argv:
+        # 先于读设置与单实例锁：问用法不该改任何东西，也不该被「已在运行」拦住
+        _cli_print(chr(10).join(CLI_HELP))
         return
     # 先按设置把主题定下来，再建窗口和 ttk 样式；顺序反了浅色主题就不完整
     preview_prune = "--prune-history" in sys.argv and "--dry-run" in sys.argv
