@@ -2,7 +2,7 @@
 type: reference
 title: Visual and non-functional work in LQA Studio
 description: How to check visual changes with real screenshots, and robustness fixes that must not regress
-updatedAt: "2026-12-03T19:30:00.000Z"
+updatedAt: "2026-12-13T04:25:00.000Z"
 ---
 **Visual checks need real screenshots.** On 2026-11-30 the model could not see images and "verified" Lite by code structure; after switching to a vision-capable model and running the app, eight real layout defects appeared: clipped switches on an over-wide row, an OCR toggle left in Lite, a ~1000 px judgment button row cut off, a 1000×680 window that squeezed the bottom bar, `--lite` permanently writing the mode to settings, system overlay/IME windows in the window dropdown, a "more" button squeezed into a vertical line, and a clipped "copy path" label.
 
@@ -10,6 +10,8 @@ How to check a visual change:
 - Run the app, capture at the minimum window size (1000×700) and at the default (1180×820).
 - Cover Pro and Lite, light and dark, and all four languages; look for clipped or overlapping controls, missing bottom bars, wrong gallery counts, stray system windows in dropdowns.
 - A widget measured before layout returns width 1 — fall back to a sensible default instead of sizing from it.
+
+**Full pytest runtime (owner's Windows box, 2026-12-13):** `python -m pytest tests/ -q` is ~24 minutes (1,288-1,289 tests, ~1.1 s each; the GUI smoke file is the bulk). Start it in the background with a log and poll instead of running it in one foreground call, and budget the wait into the cycle.
 
 **Robustness fixes that must not regress:**
 - `--lite` affects only the current run; never persist the mode unless the user changes it in settings.
