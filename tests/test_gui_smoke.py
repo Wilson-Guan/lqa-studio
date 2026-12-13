@@ -2591,7 +2591,8 @@ def test_annotate_worker_hands_work_to_main_thread(monkeypatch, tmp_path, make_t
                         lambda img, path, terms: (img, 1, [("Play", [("Start", "开始")])]))
     monkeypatch.setattr(L, "sibling_with_suffix", lambda p, suf: str(out))
     import terminology as term_mod
-    monkeypatch.setattr(term_mod, "load_terms", lambda: {})
+    # 非空术语表：空表时判读圈注会先拒绝（「没有可疑术语」是假结论）
+    monkeypatch.setattr(term_mod, "load_terms", lambda: {"开始": "Start"})
 
     direct = []
     monkeypatch.setattr(app, "_load_gallery", lambda: direct.append("gallery"))
@@ -5281,7 +5282,8 @@ def pending_term_checks(studio_app, tmp_path, monkeypatch):
     studio.out_root = str(exports)
     pending = {}
     failing = set()
-    monkeypatch.setattr(terminology, "load_terms", lambda: {})
+    # 非空术语表：空表时术语比对会先拒绝（不再给出「(无匹配)」这种假结论）
+    monkeypatch.setattr(terminology, "load_terms", lambda: {"测试": "Test"})
 
     def check(text, _terms):
         if text in failing:
@@ -11309,7 +11311,7 @@ def test_suspect_pass_does_not_overwrite_manual_annotation(monkeypatch, tmp_path
         return out, 1, [("Play", [("Start", "开始")])]
 
     monkeypatch.setattr(annotate, "annotate_suspicious", fake_suspect)
-    monkeypatch.setattr(term_mod, "load_terms", lambda: {})
+    monkeypatch.setattr(term_mod, "load_terms", lambda: {"开始": "Start"})
     monkeypatch.setattr(app, "_load_gallery", lambda: None)
     monkeypatch.setattr(app, "_show_gal", lambda p: None)
     app._annotate_worker(str(shot))
@@ -12459,7 +12461,7 @@ def test_scan_and_annotate_reports_use_ui_language(studio_app, monkeypatch, tmp_
     Image.new("RGB", (40, 30), (5, 5, 5)).save(shot)
     monkeypatch.setattr(annotate, "annotate_suspicious",
                         lambda img, path, terms: (img, 1, [("Play", [("Start", "开始")])]))
-    monkeypatch.setattr(term_mod, "load_terms", lambda: {})
+    monkeypatch.setattr(term_mod, "load_terms", lambda: {"开始": "Start"})
     monkeypatch.setattr(studio, "_load_gallery", lambda: None)
     monkeypatch.setattr(studio, "_show_gal", lambda p: None)
     try:
@@ -15856,3 +15858,51 @@ def test_audio_page_refresh_keeps_selection_and_transcript_choice(studio_app, tm
     assert sel and studio._audio_paths[sel[0]].endswith("take_a.wav"), sel
     assert studio.cb_hist_txt.get() == "take_a.txt", "下拉不该跳回最新一份"
     root.update()
+
+
+def test_term_check_and_annotate_refuse_with_empty_glossary(studio_app, monkeypatch, tmp_path):
+    """术语表为空时，「术语比对」和「判读圈注」不能报「没问题」。
+
+    空表下 `check_terms()` 一条都不会命中，界面会显示「(无匹配)」/「没有可疑术语」，
+    看起来像译文和截图都干净；实际什么都没查。
+    """
+    import re
+
+    import lqa_studio as L
+    import terminology
+    from i18n import get_lang, set_lang
+
+    studio, root = studio_app
+
+    def empty_terms(*args, **kwargs):
+        terminology.LAST_FETCH_ERROR = "拉取术语表失败：未配置飞书表格 token"
+        terminology.LAST_FETCH_ERROR_CODE = "need_token"
+        return {}
+
+    monkeypatch.setattr(terminology, "load_terms", empty_terms)
+    previous = get_lang()
+    try:
+        set_lang("en")
+        token = studio._term_request = object()
+        studio._term_worker("Gold Coin", token)
+        while not studio.q.empty():
+            studio._handle(studio.q.get_nowait())
+        report = studio.txt_lang.get("1.0", "end-1c")
+        expected = L.t("msg_term_need_token")
+        assert expected in report, report
+        assert not re.search(r"[\u4e00-\u9fff]", report), report
+        assert studio._term_results == [], "空表结果不能当成可用结论"
+        assert studio.lb_lang_info.cget("text") == L.t("msg_ready")
+
+        shot = tmp_path / "shot.png"
+        shot.write_bytes(b"not really an image")
+        studio._annotate_worker(str(shot))
+        messages = []
+        while not studio.q.empty():
+            messages.append(studio.q.get_nowait())
+        toasts = [val for kind, val in messages if kind == "toast"]
+        assert toasts and toasts[-1] == (expected, "err"), toasts
+        assert not list(tmp_path.glob("*_suspect*")), "空表时不该生成圈注图"
+    finally:
+        set_lang(previous)
+        root.update()

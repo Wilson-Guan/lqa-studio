@@ -2819,6 +2819,14 @@ class Studio:
         try:
             import terminology
             terms = terminology.load_terms()
+            if not terms:
+                # 空术语表下「没有可疑词」是假结论：说清楚原因，别让人以为译文干净
+                warn = getattr(terminology, "LAST_FETCH_ERROR", "")
+                if warn:
+                    append_failure_log(log_dir(), "terms", warn)
+                self.q.put(("term_done", token, None, self._term_warn_text(
+                    getattr(terminology, "LAST_FETCH_ERROR_CODE", ""))))
+                return
             mark = {"一致": "✓", "可疑": "?", "非术语": "·"}
             status = {"一致": t("status_ok"), "可疑": t("status_suspect"),
                       "非术语": t("status_notterm")}
@@ -5994,9 +6002,9 @@ class Studio:
                 return
             self._term_results = rows if rows is not None else []
             self._append(self.txt_lang, report)
+            # 失败时也要把「术语比对中…」收掉，否则状态行一直停在那句话上
             ready = t("msg_ready")
-            if rows is not None:
-                self.status(ready)
+            self.status(ready)
             self.lb_lang_info.configure(text=ready)
         elif kind == "root_size":
             try:
@@ -7595,6 +7603,15 @@ class Studio:
             import terminology
             from PIL import Image
             terms = terminology.load_terms()
+            if not terms:
+                # 判读圈注全靠术语表：空表时「没有可疑术语」等于什么都没查
+                warn = getattr(terminology, "LAST_FETCH_ERROR", "")
+                if warn:
+                    append_failure_log(log_dir(), "terms", warn)
+                self.q.put(("toast", (self._term_warn_text(
+                    getattr(terminology, "LAST_FETCH_ERROR_CODE", "")), "err")))
+                self.q.put(("status", t("msg_ready")))
+                return
             img = Image.open(path)
             out, n, details = annotate.annotate_suspicious(img, path, terms)
             if n == 0:
