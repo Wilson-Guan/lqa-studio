@@ -11,7 +11,7 @@ How to check a visual change:
 - Cover Pro and Lite, light and dark, and all four languages; look for clipped or overlapping controls, missing bottom bars, wrong gallery counts, stray system windows in dropdowns.
 - A widget measured before layout returns width 1 — fall back to a sensible default instead of sizing from it.
 
-**Full pytest runtime (owner's Windows box, 2026-12-13):** `python -m pytest tests/ -q` is ~24 minutes (1,288-1,289 tests, ~1.1 s each; the GUI smoke file is the bulk). Start it in the background with a log and poll instead of running it in one foreground call, and budget the wait into the cycle.
+**Full pytest runtime (owner's Windows box, 2026-12-13):** `python -m pytest tests/ -q` is 24-26 minutes and grows with each cycle (1,304 tests at ~25:50; the GUI smoke file is the bulk). Start it in the background with a log and poll instead of running it in one foreground call, and budget the wait into the cycle.
 
 **Robustness fixes that must not regress:**
 - `--lite` affects only the current run; never persist the mode unless the user changes it in settings.
