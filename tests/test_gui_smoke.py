@@ -16115,3 +16115,34 @@ def test_audio_list_rescans_when_recording_folder_changes(studio_app, monkeypatc
     studio.select("audio")
     root.update()
     assert checks, "切回录音页没触发目录检查"
+
+
+def test_gallery_rescan_keeps_the_current_shot(studio_app, monkeypatch, tmp_path):
+    """目录变化触发的重扫：还在目录里就继续展示当前那张，别跳到最新一张。"""
+    studio, root = studio_app
+    older = tmp_path / "older.png"
+    newer = tmp_path / "newer.png"
+    for path in (older, newer):
+        path.write_bytes(b"x")
+    studio._gal_loaded = True
+    studio._gal_cur = str(older)
+    studio._gal_all = [str(newer), str(older)]
+
+    seen = []
+    monkeypatch.setattr(studio, "_load_gallery", lambda: seen.append(studio._gal_prefer))
+    studio._gal_dir_stamp = 0            # 与真实目录不同 → 触发重扫
+    studio._refresh_gallery_if_changed()
+    assert seen == [str(older)], seen
+
+    # 当前这张已被删掉：没有可保留的，退回默认（最新一张）
+    studio._gal_all = [str(newer)]
+    studio._gal_dir_stamp = 0
+    studio._refresh_gallery_if_changed()
+    assert seen[-1] is None, seen
+
+    # 目录没变：不重扫，也不动优先项
+    studio._gal_dir_stamp = studio._dir_stamp(studio.out_shot)
+    before = len(seen)
+    studio._refresh_gallery_if_changed()
+    assert len(seen) == before
+    root.update()

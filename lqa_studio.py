@@ -6841,12 +6841,20 @@ class Studio:
             return None
 
     def _refresh_gallery_if_changed(self):
-        """目录变了才重扫画廊：外部拷进来的截图、被删掉的文件都能反映出来。"""
+        """目录变了才重扫画廊：外部拷进来的截图、被删掉的文件都能反映出来。
+
+        重扫会重建缩略图并自动选一张展示；这里把当前这张设为优先，别让
+        「切回页面」把你正在看的那张换掉（它已经不在目录里时才会退到最新一张）。
+        """
         if not getattr(self, "_gal_loaded", False):
             return
         stamp = self._dir_stamp(self.out_shot)
         if stamp is not None and stamp == getattr(self, "_gal_dir_stamp", None):
             return
+        current = getattr(self, "_gal_cur", None)
+        if current not in (getattr(self, "_gal_all", None) or []):
+            current = None
+        self._gal_prefer = current
         self._load_gallery()
 
     def _load_gallery(self):
