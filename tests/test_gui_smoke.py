@@ -6933,7 +6933,7 @@ def test_gallery_loads_only_when_shot_page_shown(monkeypatch, make_tk_root):
     def fake_gallery(studio):
         # 与真实实现一致：扫完记下目录版本，切页时的「目录变了吗」才有得比
         calls.append(1)
-        studio._gal_dir_stamp = studio._shot_dir_stamp(studio.out_shot)
+        studio._gal_dir_stamp = studio._dir_stamp(studio.out_shot)
 
     monkeypatch.setattr(L.Studio, "_load_gallery", fake_gallery)
 
@@ -15998,10 +15998,10 @@ def test_gallery_rescans_when_shot_folder_changes(studio_app, monkeypatch, tmp_p
 
     def fake_load():
         loads.append(True)
-        studio._gal_dir_stamp = studio._shot_dir_stamp(studio.out_shot)
+        studio._gal_dir_stamp = studio._dir_stamp(studio.out_shot)
 
     monkeypatch.setattr(studio, "_load_gallery", fake_load)
-    studio._gal_dir_stamp = studio._shot_dir_stamp(str(shots))
+    studio._gal_dir_stamp = studio._dir_stamp(str(shots))
 
     studio._refresh_gallery_if_changed()
     assert loads == [], "目录没变不该重扫"
@@ -16076,3 +16076,42 @@ def test_audio_transcription_refreshes_list_and_dropdown(studio_app, tmp_path, m
     assert loads, "转写收尾后没有重载列表"
     assert studio.cb_hist_txt.get() == "take.txt", studio.cb_hist_txt.get()
     root.update()
+
+
+def test_audio_list_rescans_when_recording_folder_changes(studio_app, monkeypatch, tmp_path):
+    """切回录音页时，录音目录变了才重扫：外部拷进来的录音能直接看到。"""
+    import os
+    import time
+
+    studio, root = studio_app
+    folder = tmp_path / "audio"
+    folder.mkdir()
+    studio.out_audio = str(folder)
+    studio.st["txt_out_dir"] = ""
+    studio._load_audio_list()
+    assert studio._audio_dir_stamp == studio._dir_stamp(str(folder))
+
+    calls = []
+    real = studio._load_audio_list
+    monkeypatch.setattr(studio, "_load_audio_list", lambda: (calls.append(1), real()))
+    studio._refresh_audio_if_changed()
+    assert calls == [], "目录没变不该重扫"
+
+    (folder / "dropped.wav").write_bytes(b"RIFF" + b"\0" * 64)
+    future = time.time() + 5          # 目录 mtime 有秒级粒度，测试里显式推晚
+    os.utime(str(folder), (future, future))
+    studio._refresh_audio_if_changed()
+    assert calls == [1], "目录变了要重扫"
+    assert any(path.endswith("dropped.wav") for path in studio._audio_paths)
+
+    calls.clear()
+    studio._refresh_audio_if_changed()
+    assert calls == [], "扫过一次后不应再重复"
+
+    checks = []
+    monkeypatch.setattr(studio, "_refresh_audio_if_changed", lambda: checks.append(1))
+    studio.select("history")
+    root.update()
+    studio.select("audio")
+    root.update()
+    assert checks, "切回录音页没触发目录检查"

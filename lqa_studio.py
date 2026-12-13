@@ -884,6 +884,9 @@ class Studio:
                 # 目录里有新文件（外部拷进来）或在资源管理器里被删掉：
                 # 切回这一页就重扫一次，别让画廊一直停在打开程序那一刻
                 self.root.after(0, self._refresh_gallery_if_changed)
+        if key == "audio":
+            # 外部拷进来的录音 / 资源管理器里删掉的录音：切回这页就重扫一次
+            self.root.after(0, self._refresh_audio_if_changed)
         if key == "history":
             # 每次进历史页都对一次数据库：刚截的图/刚删的条目要立刻反映出来，
             # 不能只等「视频合流完」那一次
@@ -1524,6 +1527,13 @@ class Studio:
             out.append(local)
         return out
 
+    def _refresh_audio_if_changed(self):
+        """录音目录变了才重扫列表：外部拷进来的录音能直接看到。"""
+        stamp = self._dir_stamp(self.out_audio)
+        if stamp is not None and stamp == getattr(self, "_audio_dir_stamp", None):
+            return
+        self._load_audio_list()
+
     def _load_audio_list(self):
         self._warn_out_dir_gone(self.out_audio, "audio")
         files = []
@@ -1544,6 +1554,7 @@ class Studio:
         if q:
             files = [f for f in files if q in f[1].lower()]
         matched = len(files)
+        self._audio_dir_stamp = self._dir_stamp(self.out_audio)
         limit = max(20, int(getattr(self, "_audio_limit", 20) or 20))
         files = files[:limit]
         self._set_audio_hint(q, matched, total, len(files), limit)
@@ -6822,8 +6833,8 @@ class Studio:
         self.toast.show(msg, "warn")
 
     @staticmethod
-    def _shot_dir_stamp(folder):
-        """截图目录的「版本号」：文件增删会改动目录 mtime。"""
+    def _dir_stamp(folder):
+        """目录的「版本号」：文件增删会改动目录 mtime（截图/录音两条列表共用）。"""
         try:
             return os.stat(folder).st_mtime_ns
         except (OSError, ValueError):
@@ -6833,7 +6844,7 @@ class Studio:
         """目录变了才重扫画廊：外部拷进来的截图、被删掉的文件都能反映出来。"""
         if not getattr(self, "_gal_loaded", False):
             return
-        stamp = self._shot_dir_stamp(self.out_shot)
+        stamp = self._dir_stamp(self.out_shot)
         if stamp is not None and stamp == getattr(self, "_gal_dir_stamp", None):
             return
         self._load_gallery()
@@ -6871,7 +6882,7 @@ class Studio:
             return (mtime, stem[:m.start()] if m else stem, int(m.group(1)) if m else 0)
 
         files.sort(key=_order, reverse=True)
-        self._gal_dir_stamp = self._shot_dir_stamp(d)
+        self._gal_dir_stamp = self._dir_stamp(d)
         self._gal_all = [p for _, p in files]
         limit = self._gallery_limit()
         files = files[:limit]
