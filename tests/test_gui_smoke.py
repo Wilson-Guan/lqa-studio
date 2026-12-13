@@ -15306,3 +15306,26 @@ def test_nvenc_fallback_updates_encoder_label(studio_app):
     studio._handle(("enc_status", "libx264"))
     assert studio.lb_enc.cget("text").startswith("libx264")
     root.update()
+
+
+def test_stop_audio_says_when_nothing_is_recording(studio_app, monkeypatch):
+    """没在录音时点「停止」要提示一句：以前静默返回，像按钮坏了。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.cap = None
+    studio._audio_stopping = False
+    studio.stop_audio()
+    assert shown == [(L.t("msg_no_audio_recording"), "warn")], shown
+
+    # 收尾进行中（连点第二次停止）不重复提示
+    shown.clear()
+    studio._audio_stopping = True
+    studio.stop_audio()
+    assert shown == []
+    root.update()

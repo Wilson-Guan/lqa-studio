@@ -8862,6 +8862,9 @@ class Studio:
         # 连点两次停止 / 自动停与手停撞车：第二遍 cap.capturing 已是 False，
         # 再跑一遍会重复转写同一段录音、重复登记历史
         if not cap or not getattr(cap, "capturing", False):
+            if not getattr(self, "_audio_stopping", False):
+                # 设备中途异常、或本来就没在录：以前再点「停止」毫无反应
+                self.toast.show(t("msg_no_audio_recording"), "warn")
             return
         if getattr(self, "_audio_stopping", False):
             return
