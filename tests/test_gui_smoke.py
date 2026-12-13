@@ -15579,3 +15579,55 @@ def test_delete_key_removes_selected_history_and_audio(studio_app, monkeypatch):
     root.update()
     assert shown and shown[-1][1] == "warn", shown
     root.withdraw()
+
+
+def test_audio_page_exports_srt_from_its_transcript(studio_app, tmp_path, monkeypatch):
+    """录音页也能把转写稿导出 SRT：转写页一直有，录音页以前只有 CSV。
+
+    两边稿子是同一套 `[起-止] 正文` 格式，所以共用 `_export_srt_from()`；
+    这里顺带确认按钮真的挂在录音页上，而不是只有函数。
+    """
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+
+    def texts(widget):
+        out = []
+        for child in widget.winfo_children():
+            out.append(getattr(child, "_text", ""))
+            out.extend(texts(child))
+        return out
+
+    assert L.t("btn_export_srt") in texts(studio.pages["audio"]), "录音页没有导出 SRT 的入口"
+
+    studio.txt_a.configure(state="normal")
+    studio.txt_a.delete("1.0", "end")
+    studio.txt_a._ph = False
+    studio.txt_a.insert("1.0", "[  1.00-  2.50] hello\n[  3.00-  4.00] 第二句\n")
+    studio.txt_a.configure(state="disabled")
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    out = tmp_path / "audio.srt"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(out))
+    studio._export_srt_from(studio.txt_a)
+    assert out.read_text(encoding="utf-8") == (
+        "1\n00:00:01,000 --> 00:00:02,500\nhello\n\n"
+        "2\n00:00:03,000 --> 00:00:04,000\n第二句\n"
+    )
+    assert shown[-1] == (L.t("msg_exported") % 2, "ok"), shown
+
+    # 没有时间轴（手打备注）时给提示，不写空文件
+    shown.clear()
+    studio.txt_a.configure(state="normal")
+    studio.txt_a.delete("1.0", "end")
+    studio.txt_a.insert("1.0", "手打的备注")
+    studio.txt_a.configure(state="disabled")
+    empty = tmp_path / "empty.srt"
+    monkeypatch.setattr(L.filedialog, "asksaveasfilename", lambda **k: str(empty))
+    studio._export_srt_from(studio.txt_a)
+    assert not empty.exists()
+    assert shown and shown[-1][1] == "warn", shown
+    root.update()

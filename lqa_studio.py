@@ -1433,6 +1433,9 @@ class Studio:
                width=118, height=32, icon=I_FOLDER).pack(side="right")
         Button(foot2, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))
+        # 录音稿也常拿去对字幕：转写页有「导出 SRT」，录音页以前只能导出 CSV
+        Button(foot2, t("btn_export_srt"), "ghost", lambda: self._export_srt_from(self.txt_a),
+               width=96, height=32).pack(side="right", padx=(0, 8))
 
         opt = tk.Frame(right.inner, bg=T.surface)
         opt.pack(side="bottom", fill="x", pady=(row_gap, 0))
@@ -6593,9 +6596,16 @@ class Studio:
             self.toast.show(self._export_err(e), "err")
 
     def _export_srt(self):
-        """把转写结果另存为 SRT 字幕（时间轴来自每行的 [起-止]）。"""
-        text = self.txt_t.get("1.0", "end").strip()
-        if not text or getattr(self.txt_t, "_ph", False):
+        self._export_srt_from(self.txt_t)
+
+    def _export_srt_from(self, widget):
+        """把转写结果另存为 SRT 字幕（时间轴来自每行的 [起-止]）。
+
+        转写页与录音页共用：两边的稿子格式相同（都是 `[起-止] 正文`），
+        只有文本框不同，别再各写一份。
+        """
+        text = widget.get("1.0", "end").strip()
+        if not text or getattr(widget, "_ph", False):
             self.toast.show(tr("没有可导出的转写结果"), "warn")
             return
         srt = to_srt(text)
