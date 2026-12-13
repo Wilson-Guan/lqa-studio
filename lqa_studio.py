@@ -8597,7 +8597,35 @@ class Studio:
             if not files:
                 self._trans_busy = False
         if files:
-            self._start_batch(files)
+            reuse = self._batch_reuse_choice(files)
+            if reuse is None:
+                self._trans_busy = False
+                return
+            self._start_batch(files, reuse_sidecars=reuse)
+
+    def _batch_reuse_choice(self, files):
+        """批量转写前：这批里有旧稿就先问「跳过还是重跑」。
+
+        以前写死跳过已有 txt：换了更大的模型再跑批量，界面报「完成 N 个」，
+        实际一个都没重跑，用户以为换了模型就变准了。没有旧稿时不问（常见情况）。
+        返回 True=跳过旧稿 / False=全部重跑 / None=取消。
+        """
+        existing = 0
+        for media in files:
+            for candidate in self._txt_candidates(media):
+                try:
+                    if os.path.isfile(candidate) and read_text(candidate).strip():
+                        existing += 1
+                        break
+                except OSError:
+                    continue
+        if not existing:
+            return True
+        answer = messagebox.askyesnocancel(
+            t("btn_batch_transcribe"), t("msg_batch_existing") % existing)
+        if answer is None:
+            return None
+        return bool(answer)
 
     def _start_batch(self, files, *, reuse_sidecars=True):
         try:

@@ -15631,3 +15631,52 @@ def test_audio_page_exports_srt_from_its_transcript(studio_app, tmp_path, monkey
     assert not empty.exists()
     assert shown and shown[-1][1] == "warn", shown
     root.update()
+
+
+def test_batch_transcribe_asks_before_reusing_old_transcripts(studio_app, tmp_path, monkeypatch):
+    """批量转写遇到旧稿要先问一句：以前写死跳过，换了更大的模型重跑也一个不跑。
+
+    界面却报「完成 N 个」，用户以为换了模型结果就变准了。
+    """
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    first = media_dir / "a.wav"
+    second = media_dir / "b.wav"
+    for path in (first, second):
+        path.write_bytes(b"RIFF")
+    (media_dir / "a.txt").write_text("[ 0.00- 1.00] old\n", encoding="utf-8")
+    studio.st["txt_out_dir"] = ""
+    monkeypatch.setattr(L.filedialog, "askopenfilenames",
+                        lambda **k: (str(first), str(second)))
+
+    asked = []
+    started = []
+    monkeypatch.setattr(studio, "_start_batch",
+                        lambda files, reuse_sidecars=True: started.append(
+                            (list(files), reuse_sidecars)))
+
+    def run(answer):
+        asked.clear()
+        started.clear()
+        monkeypatch.setattr(L.messagebox, "askyesnocancel",
+                            lambda title, text: asked.append(text) or answer)
+        studio._trans_busy = False
+        studio._batch_transcribe()
+        return asked, started
+
+    asked, started = run(False)          # 「否」= 全部重跑
+    assert asked, "有旧稿却没问"
+    assert started and started[-1][1] is False, started
+
+    asked, started = run(None)           # 「取消」= 不启动
+    assert asked and not started, started
+    assert studio._trans_busy is False
+
+    (media_dir / "a.txt").unlink()       # 没有旧稿：不问，按跳过策略直接跑
+    asked, started = run(True)
+    assert not asked, "没有旧稿时不该多点一下"
+    assert started and started[-1][1] is True, started
+    root.update()

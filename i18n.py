@@ -97,6 +97,10 @@ STRINGS = {
         "btn_stop_transcribe": "停止",
         "btn_resume_batch": "续跑",
         "msg_batch_pending": "还有 %d 个文件没转完，可点「续跑」",
+        "msg_batch_existing": "其中 %d 个文件已经有转写稿。\n\n"
+                               "「是」跳过旧稿，只转没有的\n"
+                               "「否」全部重新转写（旧稿会另存为 -2 文件）\n"
+                               "「取消」先不转",
         "msg_batch_nothing_pending": "没有待续跑的文件",
         "btn_copy_all": "复制全文",
         "btn_copy_plain": "复制（不带时间轴）",
@@ -800,6 +804,10 @@ STRINGS = {
         "btn_stop_transcribe": "Stop",
         "btn_resume_batch": "Resume",
         "msg_batch_pending": "%d files left - click Resume to continue",
+        "msg_batch_existing": "%d of these files already have a transcript.\n\n"
+                               "Yes: skip them and transcribe only the rest\n"
+                               "No: re-transcribe all (old transcripts are kept as -2 files)\n"
+                               "Cancel: do nothing",
         "msg_batch_nothing_pending": "Nothing pending",
         "btn_copy_all": "Copy All",
         "btn_copy_plain": "Copy without timecodes",
@@ -1753,6 +1761,10 @@ STRINGS = {
     "btn_stop_transcribe": "文字起こし停止",
     "btn_resume_batch": "再開",
     "msg_batch_pending": "未完了が %d 件あります。「再開」で続行できます",
+    "msg_batch_existing": "%d 件はすでに文字起こしがあります。\n\n"
+                           "「はい」既存を飛ばして残りだけ処理\n"
+                           "「いいえ」すべてやり直す（旧ファイルは -2 として残ります）\n"
+                           "「キャンセル」何もしない",
     "msg_batch_nothing_pending": "再開する対象がありません",
     "btn_term_check": "用語チェック",
     "btn_term_refresh": "用語表を更新",
@@ -2450,6 +2462,10 @@ STRINGS = {
     "btn_stop_transcribe": "전사 중지",
     "btn_resume_batch": "이어서",
     "msg_batch_pending": "%d개 남았습니다. 「이어서」로 계속하세요",
+    "msg_batch_existing": "%d개 파일에 이미 변환 결과가 있습니다.\n\n"
+                           "예: 기존 결과는 건너뛰고 나머지만 변환\n"
+                           "아니요: 모두 다시 변환 (기존 결과는 -2 파일로 보관)\n"
+                           "취소: 아무것도 하지 않음",
     "msg_batch_nothing_pending": "이어서 할 파일이 없습니다",
     "btn_term_check": "용어 체크",
     "btn_term_refresh": "용어집 새로고침",
