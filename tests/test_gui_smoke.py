@@ -15401,3 +15401,58 @@ def test_status_labels_follow_ui_language(studio_app, monkeypatch, tmp_path):
     finally:
         set_lang(previous)
     root.update()
+
+
+def test_onboarding_skip_button_is_honest(monkeypatch, make_tk_root):
+    """「跳过」就是永久不再弹（关于页可重看）：以前写「以后再说」，点了却再也不出现。"""
+    import lqa_studio as L
+    from i18n import get_lang, set_lang
+
+    monkeypatch.setattr(L, "load_settings", lambda: dict(utils.default_settings()))
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda st: saved.append(dict(st)))
+    monkeypatch.setattr(L, "run_global_hotkeys", lambda *a, **k: 0)
+    monkeypatch.setattr(L, "check_update", lambda *a, **k: {"ok": False, "error": "stub"})
+    monkeypatch.setattr(L.Studio, "_prewarm_encoder", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_list_endpoints", lambda self: None)
+    monkeypatch.setattr(L.Studio, "_update_root_size", lambda self: None)
+
+    previous = get_lang()
+    root = make_tk_root()
+    root.withdraw()
+    try:
+        set_lang("zh")
+        assert L.t("onboard_later") == "跳过"
+        app = L.Studio(root)
+        root.update()
+        app._show_onboarding()
+        root.update()
+
+        tops = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+        assert tops, "引导弹窗没有出现"
+        top = tops[-1]
+        buttons = []
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                if hasattr(child, "_text") and hasattr(child, "_cmd"):
+                    buttons.append(child)
+                walk(child)
+
+        walk(top)
+        texts = [b._text for b in buttons]
+        assert L.t("onboard_start") in texts, texts
+        skip = [b for b in buttons if b._text == L.t("onboard_later")]
+        assert skip, texts
+        skip[0]._cmd()
+        root.update()
+        assert app.st.get("onboarded") is True
+        assert saved, "跳过要落盘，否则下次启动又弹"
+        try:
+            alive = bool(top.winfo_exists())
+        except tk.TclError:
+            alive = False
+        assert not alive, "点跳过要关掉窗口"
+    finally:
+        set_lang(previous)
+        root.destroy()
