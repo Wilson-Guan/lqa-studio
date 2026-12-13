@@ -15456,3 +15456,82 @@ def test_onboarding_skip_button_is_honest(monkeypatch, make_tk_root):
     finally:
         set_lang(previous)
         root.destroy()
+
+
+def test_capture_options_panel_compacts_and_aligns(studio_app):
+    """抓取设置浮层：格式下拉与模块输入左缘对齐，四语都不裁字、不把浮层撑高。
+
+    2026-12-13 合入美学分线时手工量过（Pro 289→265 px、Lite 262→241 px）；
+    这条把「不回到旧版」钉住，避免后面调整间距时又把浮层撑回两行空隙一档。
+    """
+    import tkinter.font as tkfont
+
+    import lqa_studio as L
+    from i18n import get_lang, set_lang
+    from theme import T
+
+    studio, root = studio_app
+    # 夹具默认把窗口 withdraw 掉：控件几何会停在 1px，量不了宽度
+    root.deiconify()
+    root.geometry("1000x700")
+
+    def walk(widget):
+        for child in widget.winfo_children():
+            yield child
+            for sub in walk(child):
+                yield sub
+
+    def offset_in(widget, panel):
+        x = 0
+        node = widget
+        while node is not panel:
+            x += node.winfo_x()
+            node = node.master
+        return x
+
+    def pump():
+        for _ in range(3):
+            root.update_idletasks()
+            root.update()
+
+    previous = get_lang()
+    limit = round(275 * T.scale)
+    try:
+        for lang in ("zh", "en", "ja", "ko"):
+            set_lang(lang)
+            studio._rebuild_ui()
+            if studio.cur != "shot":
+                studio.select("shot")
+            studio.pages["shot"].pack(fill="both", expand=True)
+            pump()
+            page = studio.pages["shot"]
+            trigger = next(w for w in walk(page)
+                           if getattr(w, "_text", "").startswith(L.t("shot_capture_options"))
+                           and getattr(w, "_text", "").endswith("\u25be"))
+            trigger._cmd()
+            pump()
+            panel = next(c for c in page.winfo_children()
+                         if c.winfo_class() == "Frame"
+                         and c.winfo_name() == "shot_capture_options")
+
+            assert panel.winfo_height() <= limit, (lang, panel.winfo_height())
+            assert panel.winfo_x() + panel.winfo_width() <= page.winfo_width() + 1, (lang, "x")
+            assert panel.winfo_y() + panel.winfo_height() <= page.winfo_height() + 1, (
+                lang, panel.winfo_y(), panel.winfo_height(), page.winfo_height())
+
+            for w in walk(panel):
+                if w.winfo_class() == "Label" and w.cget("text"):
+                    font = tkfont.Font(font=w.cget("font"))
+                    need = font.measure(w.cget("text")) + 2 * int(w.cget("padx") or 0)
+                    assert need <= w.winfo_width() + 1, (
+                        lang, w.cget("text"), need, w.winfo_width())
+
+            fmt_x = offset_in(studio.cb_shot_fmt, panel)
+            mod_x = offset_in(studio.en_module, panel)
+            assert abs(fmt_x - mod_x) <= 1, (lang, fmt_x, mod_x)
+
+            trigger._cmd()
+            pump()
+    finally:
+        set_lang(previous)
+        root.withdraw()
