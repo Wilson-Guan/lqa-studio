@@ -53,12 +53,45 @@ def _external_open_blocked():
     return os.environ.get("LQA_STUDIO_NO_OPEN") == "1"
 
 
+def _volume_root(path):
+    """路径所在「卷」的根：Windows 是盘符/UNC 共享，macOS 外接盘是 /Volumes/<名字>。
+
+    用来区分「文件被删了」和「整块盘不在」：后者 stat 同样报不存在，
+    但盘根也一起 stat 不到。
+    """
+    try:
+        abspath = os.path.abspath(path)
+    except (OSError, ValueError):
+        return ""
+    drive, rest = os.path.splitdrive(abspath)
+    if drive:
+        sep = "\\" if IS_WIN else os.sep
+        return drive.rstrip("\\/") + sep
+    if rest.startswith(os.sep + "Volumes" + os.sep):
+        parts = rest.strip(os.sep).split(os.sep)
+        if len(parts) >= 2 and parts[0] == "Volumes":
+            return os.sep + parts[0] + os.sep + parts[1]
+    return ""
+
+
 def is_path_confirmed_missing(path):
-    """只有明确的文件或目录不存在才算失效；权限和共享盘故障不算。"""
+    """只有明确的文件或目录不存在才算失效；权限、共享盘故障、整块盘不在都不算。
+
+    U 盘拔掉、映射的网络盘断开时，路径同样 stat 不到，但那不是文件被删：
+    这时若判成失效，「清理失效」会把好好的索引记录一起清掉。
+    """
     try:
         os.stat(path)
     except FileNotFoundError as error:
-        return getattr(error, "winerror", None) in (None, 2, 3)
+        if getattr(error, "winerror", None) not in (None, 2, 3):
+            return False
+        root = _volume_root(path)
+        if root:
+            try:
+                os.stat(root)
+            except (OSError, ValueError):
+                return False        # 盘/共享/外接卷不在：不代表文件没了
+        return True
     except (OSError, ValueError):
         return False
     return False

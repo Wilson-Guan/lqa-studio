@@ -1183,3 +1183,38 @@ def test_add_judgments_reports_write_failure(db, monkeypatch):
         assert "readonly" in error.lower() or "permission" in error.lower(), error
     finally:
         os.chmod(target, stat_mod.S_IWRITE | stat_mod.S_IREAD)
+
+
+def _absent_drive():
+    for letter in "QRSTUVWXYZ":
+        if not os.path.exists(letter + ":\\"):
+            return letter + ":"
+    return ""
+
+
+def test_unplugged_drive_is_not_treated_as_missing(db, tmp_path):
+    """U 盘拔掉/网络盘断开时，盘上的记录不能算「失效」。
+
+    盘符整块不在时路径同样 stat 不到；以前一律判失效，历史页会把它们标成
+    「失效」，「清理失效」还会把这些好好的索引记录一起删掉。
+    """
+    if os.name != "nt":
+        pytest.skip("盘符语义只在 Windows 上成立")
+    drive = _absent_drive()
+    if not drive:
+        pytest.skip("本机没有空着的盘符")
+
+    gone_local = tmp_path / "gone.png"
+    gone_local.write_bytes(b"x")
+    os.remove(gone_local)                     # 本机真的删掉了
+    on_drive = drive + "/captures/shot_1.png"
+
+    index.add("shot", str(gone_local))
+    index.add("shot", on_drive)
+
+    assert [path for _, path in index.missing_entries()] == [str(gone_local)]
+    assert index.count_missing() == 1
+
+    # 清理失效：只删本机那条，拔掉的盘上的记录留着
+    assert index.delete_missing() == 1
+    assert [row[1] for row in index.search("")] == [on_drive]
