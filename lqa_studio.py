@@ -9156,11 +9156,19 @@ class Studio:
             self.start_video()
 
     def _refresh_win_vid(self):
-        """刷新窗口列表。第 0 项是「按上方区域」——以前刷新后自动选中第一个窗口，
-        「不选窗口就按区域录」这条路就再也走不回去了（只读下拉没法清空选择）。"""
+        """刷新窗口列表。第 0 项是「按上方区域」——刷新后不能自动选中第一个窗口，
+        否则「不选窗口就按区域录」这条路再也走不回去（只读下拉没法清空选择）。
+
+        但选过的窗口要保住：点「刷新」往往正是因为游戏重启过，刷新一下选择就跳回
+        「按上方区域」，接着按下开始录的就是区域——录错对象比列不出来更麻烦。
+        """
+        previous = self._selected_window_title()
         self._win_vid = enum_windows()
-        self.cb_win_vid["values"] = [t("win_region")] + [title for title, _ in self._win_vid]
+        titles = [title for title, _ in self._win_vid]
+        self.cb_win_vid["values"] = [t("win_region")] + titles
         self.cb_win_vid.current(0)
+        if previous and previous in titles:
+            self.cb_win_vid.current(titles.index(previous) + 1)
 
     def _selected_window_title(self):
         try:

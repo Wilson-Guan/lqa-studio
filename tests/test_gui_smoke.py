@@ -15256,3 +15256,29 @@ def test_term_and_scan_exports_note_stale_source(studio_app, tmp_path, monkeypat
     text, kind = shown[-1]
     assert kind == "warn" and L.t("msg_scan_stale") % ("old.db", "new.db") in text, shown
     root.update()
+
+
+def test_refreshing_windows_keeps_the_picked_window(studio_app, monkeypatch):
+    """刷新窗口列表要保住已选窗口；它消失了才回到「按上方区域」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("screen")
+    root.update()
+    windows = [("Game.exe — 1280×720", (0, 0, 1280, 720)), ("Other", (0, 0, 100, 100))]
+    monkeypatch.setattr(L, "enum_windows", lambda: list(windows))
+    studio._refresh_win_vid()
+    assert studio._selected_window_title() is None, "默认是按区域"
+    studio.cb_win_vid.current(1)
+    assert studio._selected_window_title() == windows[0][0]
+
+    # 刷新（游戏重启，窗口还在列表里）：选择保留
+    studio._refresh_win_vid()
+    assert studio._selected_window_title() == windows[0][0]
+
+    # 窗口真的没了：回到「按上方区域」，不是随手指第一个
+    monkeypatch.setattr(L, "enum_windows", lambda: [("Other", (0, 0, 100, 100))])
+    studio._refresh_win_vid()
+    assert studio._selected_window_title() is None
+    assert studio.cb_win_vid.current() == 0
+    root.update()
