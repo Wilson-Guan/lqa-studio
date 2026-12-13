@@ -9438,6 +9438,9 @@ class Studio:
             enc_args = ["-c:v", "h264_videotoolbox", "-q:v", "55"]
         else:
             enc_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf]
+        # 分片 MP4：普通 mp4 的索引（moov）在收尾时才写，进程被杀/断电/编码器崩溃
+        # 之后文件「有内容但打不开」。分片写法则每段都可播，已录部分至少能看。
+        enc_args += ["-movflags", "+frag_keyframe+empty_moov", "-flush_packets", "1"]
         win_title = self._selected_window_title()
         if IS_MAC:
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "avfoundation",

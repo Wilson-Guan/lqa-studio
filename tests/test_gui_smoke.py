@@ -16180,3 +16180,50 @@ def test_jpg_screenshots_keep_small_text_sharp(studio_app, tmp_path):
     img.save(loose, format="JPEG", quality=75)
     assert len(saved) > len(loose.getvalue()), (len(saved), len(loose.getvalue()))
     root.update()
+
+
+def test_screen_recording_writes_fragmented_mp4(recording_studio, monkeypatch, tmp_path):
+    """录屏写分片 MP4：普通 mp4 收尾才写索引，进程被杀后文件打不开。
+
+    分片（frag_keyframe + empty_moov）让已录部分随时可播，断电/崩溃不至于整段作废。
+    """
+    import io
+    import os
+    from types import SimpleNamespace
+
+    import lqa_studio as studio_module
+
+    app = recording_studio
+    commands = []
+
+    class _Proc:
+        stdin = io.BytesIO()
+
+        def poll(self):
+            return None
+
+    def spawn(command, **kwargs):
+        commands.append(list(command))
+        with open(command[-1], "wb") as fh:
+            fh.write(b"\0" * 2048)
+        return _Proc()
+
+    monkeypatch.setattr(studio_module, "popen_hidden", spawn)
+    monkeypatch.setattr(studio_module.time, "sleep", lambda _seconds: None)
+    app.cb_autostop.set("0")
+    app.start_video()
+    try:
+        assert commands, "没有起 ffmpeg"
+        cmd = commands[-1]
+        assert "-movflags" in cmd, cmd
+        assert "+frag_keyframe+empty_moov" in cmd, cmd
+        assert cmd[cmd.index("-flush_packets") + 1] == "1", cmd
+    finally:
+        # 让监视线程自己退出（它只在 self.video 还是这一段时才继续）
+        app.video = None
+        if app._video_stop_job is not None:
+            try:
+                app.root.after_cancel(app._video_stop_job)
+            except Exception:
+                pass
+            app._video_stop_job = None
