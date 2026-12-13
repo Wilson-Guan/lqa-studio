@@ -115,6 +115,7 @@
 | 8 | 录音页稿件阅读（`aesthetic/audio-result-reading`） | 美学线交付，工程线合入 | **已完成**：原候选 `475a75a` 合入 `43328ad`，未改版本或标签 | 实际主线 `0b7733c` 上，四语×深浅×Pro/Lite 小窗／短窗／168% 共 48 组，全量 1,037 项（含 32 组伸缩）通过；证据 `tmp/verification/audio-result-integration-0b7733c/README.md` |
 | 9 | 截图页当前文件名（`aesthetic/screenshot-current-file`） | 美学线交付，工程线合入 | **已完成**：原候选 `2cd744d` 合入 `c5da41a`，未改版本或标签 | 实际主线 `7ff001b` 上两侧各 48 组、240 对状态，专项 47 项、全量 1,044 项（含 32 组伸缩）通过；证据 `tmp/verification/screenshot-current-file-integration-7ff001b/README.md` |
 | 10 | 截图页窗口选择（`aesthetic/screenshot-window-selector`） | 美学线交付，工程线合入 | **已完成**：原候选 `1421ad3` 合入 `f8a7c69`，未改版本或标签 | 基线 `fba095f`，合入时 main `7c09e39`；1000×700 下拉框 167→334 px、`_layout_offenders` 为空；专项 54 项、全量 1,070 项通过；证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md` |
+| 11 | 截图页抓取设置浮层对齐（`aesthetic/screenshot-capture-options`） | 美学线交付，工程线合入 | **已完成**：沿用兼容单 `e7c3be1`（补丁 `c938210`），合入时 main `c0aa31a`，未改版本或标签 | 四语×Pro/Lite 8 组自量：标签无裁切、字段无溢出；浮层高 Pro 289→265、Lite 262→241；格式下拉与模块左缘对齐（ja 36→0 px、en 4→0 px）；1000×700 与 1024×728 落在页内；专项 18 项、i18n 20 项、全量见下 |
 
 - 合入规则（工程线执行）：美学分支只在 `aesthetic/*`，不合 main、不动 `APP_VER`；合前查四项——四语不裁字、1000×700 不压扁、i18n 不缺键、业务逻辑没动。
 - 量测归工程线、像素归美学线：量测发现视觉问题，只写进队列交给美学线改，工程线不顺手改像素。
@@ -130,6 +131,14 @@
 
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
+
+## 最新一次升级（2026-12-13 · 合入美学分线：截图页抓取设置浮层对齐）
+
+- 原候选 `e7c3be1`（美学线隔离检出，基于 `b01b47c`），兼容补丁 patch-id `c938210`、sha256 `c66faf0`，`git apply --check --index` 干净通过；只改 `lqa_studio.py` 抓取设置浮层 +22/−18：格式下拉与模块输入改成同一个两行 grid（标签共用一列），组间距与底部留白收紧，分隔线与三个开关、刷新按钮的行号顺延。
+- 合入时主线 `c0aa31a`（比补丁基线多两轮文案改动，均在浮层之外）。业务逻辑没动：7 处回调与绑定逐字保留，只把 `pack` 换成 `grid`、改 padding。
+- 四查（本机自量，Pro/Lite×四语共 8 组）：标签无裁切、TCombobox/Entry 不溢出浮层；浮层高 Pro 289→265、Lite 262→241 px；格式下拉与模块输入左缘对齐（ja 36→0 px、en 4→0 px）；1000×700 与 1024×728 都落在页面内。功能探针：格式 `jpg`、模块 `Guild`、三个开关全部写回设置。
+- 聚焦 18 项（设置往返/重置/存储、截图文案、Lite 判定面、布局守卫、短屏）通过；i18n 20 项通过。版本与标签不变（美学合入不动 `APP_VER`）。全量 **1,289 项全绿**（23m55s）。
+- 注：本轮独立复验跑在当前工程引擎（Cindy/Pi）上，不是美学线点名的 Codex/GPT-6.2 Sol；量测脚本与截图都在证据目录，可随时复跑复核。
 
 ## 最新一次升级（2026-12-13 · 引导弹窗的「以后再说」改成「跳过」，v1.8.551）
 
