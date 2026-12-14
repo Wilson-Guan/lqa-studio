@@ -2044,7 +2044,12 @@ class Studio:
         self._refresh_win_vid()
 
     def _latest_recording(self):
-        """录像目录里最新的一段（按修改时间），没有就返回空串。"""
+        """录像目录里最新的一段（按修改时间），没有就返回空串。
+
+        只跳过点击高亮副本（`_hl`）：合流后的 `_av.mp4` 才是默认设置下真正留下的
+        成片（无声音时才会保留原文件），以前连它一起跳过，「最近录像」在有声录像
+        上永远显示「还没有录像」。
+        """
         folder = getattr(self, "out_screen", "") or ""
         newest, newest_mtime = "", -1.0
         try:
@@ -2053,7 +2058,7 @@ class Studio:
                     if not entry.name.lower().endswith((".mp4", ".mov", ".mkv", ".avi", ".wmv")):
                         continue
                     stem = os.path.splitext(entry.name)[0].lower()
-                    if stem.endswith(("_hl", "_av")):
+                    if stem.endswith("_hl"):
                         continue
                     try:
                         mtime = entry.stat().st_mtime

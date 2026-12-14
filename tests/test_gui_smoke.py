@@ -16227,3 +16227,39 @@ def test_screen_recording_writes_fragmented_mp4(recording_studio, monkeypatch, t
             except Exception:
                 pass
             app._video_stop_job = None
+
+
+def test_latest_recording_finds_the_muxed_deliverable(studio_app, tmp_path):
+    """录屏页「最近录像」要认合流后的 `_av.mp4`：默认设置下原文件会被清掉。
+
+    以前 `_hl`/`_av` 一起跳过：有声录像收尾后目录里只剩 `_av.mp4`，
+    菜单却显示「还没有录像」，打开/删除都没有入口。
+    """
+    import os
+
+    studio, root = studio_app
+    folder = tmp_path / "videos"
+    folder.mkdir()
+    studio.out_screen = str(folder)
+
+    def make(name, mtime):
+        path = folder / name
+        path.write_bytes(b"x")
+        os.utime(str(path), (mtime, mtime))
+        return str(path)
+
+    muxed = make("screen_2560x1440_20261214_070000_av.mp4", 3000)
+    make("screen_2560x1440_20261214_070000_hl.mp4", 4000)      # 高亮副本不该被当成成片
+    assert studio._latest_recording() == muxed
+
+    # 原文件还在时（保留原始文件）：选较新的那份（合流版比原文件新）
+    raw = make("screen_2560x1440_20261214_080000.mp4", 5000)
+    newer_av = make("screen_2560x1440_20261214_080000_av.mp4", 6000)
+    assert studio._latest_recording() == newer_av
+
+    # 只有高亮副本：不冒充成片
+    os.remove(muxed)
+    os.remove(raw)
+    os.remove(newer_av)
+    assert studio._latest_recording() == ""
+    root.update()
