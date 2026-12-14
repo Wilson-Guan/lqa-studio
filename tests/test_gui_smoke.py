@@ -16747,3 +16747,29 @@ def test_theme_rebuild_keeps_the_audio_transcript(studio_app, tmp_path):
     sel = studio.audio_list.curselection()
     assert sel and studio._audio_paths[sel[0]].endswith("take_a.wav"), sel
     root.update()
+
+
+def test_settings_save_and_import_sync_controls_on_other_pages(studio_app, monkeypatch):
+    """设置页保存/导入配置后，转写页语种、延时秒数、录屏帧率/质量等控件要同步。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    studio.select("text")
+    root.update()
+
+    studio.cb_lang.set("zh")
+    studio.save_st()
+    root.update()
+    assert studio.st["lang"] == "zh"
+    assert studio.cb_tlang.get() == "zh", studio.cb_tlang.get()
+
+    msg = studio._apply_settings_dict(
+        {"lang": "auto", "shot_delay": "10", "fps": 60, "video_quality": "high"},
+        "msg_cfg_imported")
+    assert msg is not None
+    assert studio.cb_tlang.get() == "auto", studio.cb_tlang.get()
+    assert studio.cb_delay.get() == "10", studio.cb_delay.get()
+    assert studio.cb_fps.get() == "60", studio.cb_fps.get()
+    assert studio.cb_quality.get() == L.quality_label("high"), studio.cb_quality.get()
+    root.update()

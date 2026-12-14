@@ -10428,6 +10428,41 @@ class Studio:
         except Exception as e:
             self.toast.show(t("msg_cfg_import_fail") % e, "err")
 
+    def _sync_page_controls(self):
+        """把散在各页上的设置控件同步成当前 `self.st`。
+
+        这些控件（转写语种、延时秒数、录屏帧率/质量、录音端点/定时停止）不在设置页，
+        却和设置页读写同一批键；保存设置或导入配置后要一起变，否则两处各说各话。
+        """
+        for attr, key in (("cb_tlang", "lang"), ("cb_delay", "shot_delay")):
+            widget = getattr(self, attr, None)
+            if widget is None:
+                continue
+            try:
+                value = self.st.get(key)
+                if value is not None:
+                    widget.set(str(value))
+            except Exception:
+                pass
+        try:
+            if getattr(self, "cb_fps", None) is not None:
+                self.cb_fps.set(str(self.st.get("fps", 30)))
+            if getattr(self, "cb_quality", None) is not None:
+                self.cb_quality.set(quality_label(self.st.get("video_quality", "medium")))
+        except Exception:
+            pass
+        try:
+            if getattr(self, "cb_adev", None) is not None and hasattr(self, "_endpoints"):
+                self._set_endpoints(self._endpoints or [])
+            if getattr(self, "cb_a_autostop", None) is not None:
+                self.cb_a_autostop.set(self._autostop_value(
+                    "audio_autostop", self.cb_a_autostop["values"]))
+            if getattr(self, "cb_autostop", None) is not None:
+                self.cb_autostop.set(self._autostop_value(
+                    "video_autostop", self.cb_autostop["values"]))
+        except Exception:
+            pass
+
     def _apply_settings_dict(self, data, done_key):
         """把一份设置（导入的文件 / 自动备份）校验、落盘、应用。返回提示文案或空串。
 
@@ -10445,6 +10480,7 @@ class Studio:
             self.toast.show(t("msg_settings_save_fail") % shorten(SETTINGS_PATH, 40), "err")
             return ""
         self.st = clean
+        self._sync_page_controls()
         visual_changed = (self.st.get("theme") != old_theme
                           or self.st.get("ui_lang") != old_lang
                           or self.st.get("ui_scale") != old_scale)
@@ -10593,6 +10629,7 @@ class Studio:
             self.status(msg)
             return
         self.st = settings
+        self._sync_page_controls()
         busy = self._task_busy()
         # 正在录屏/录音/转写时不重建界面；这时也不能把运行语言切过去，
         # 否则页头按新语言重画、页面里的控件还是旧语言（英文标题配中文按钮）。
