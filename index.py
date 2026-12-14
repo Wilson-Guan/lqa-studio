@@ -297,15 +297,25 @@ def _match_conditions(query, kind, date_from, date_to):
     return conds, args
 
 
+def _order_clause(order):
+    """排序表达式 + 方向：时间/大小从新（大）到旧（小），名称按字母 A→Z。"""
+    if order == "size":
+        return "size", "DESC"
+    if order == "name":
+        # 大小写不敏感：混排 shot_A / shot_b 时不会因为大小写分成两段
+        return "name COLLATE NOCASE", "ASC"
+    return "created", "DESC"
+
+
 def search(query, limit=100, kind=None, date_from=None, date_to=None, order="created",
            offset=0, *, readonly=False):
     """查询历史；只读调用不创建或修复数据库，读取错误向调用方报告。"""
     conds, args = _match_conditions(query, kind, date_from, date_to)
-    order_sql = "size" if order == "size" else "created"
-    # 排序加 id 兜底：同大小/同秒的条目顺序稳定，翻页才不会重复或漏行
+    order_expr, direction = _order_clause(order)
+    # 排序加 id 兜底：同大小/同秒/同名的条目顺序稳定，翻页才不会重复或漏行
     sql = ("SELECT kind, path, name, size, text, created FROM items WHERE "
            + " AND ".join(conds)
-           + " ORDER BY %s DESC, id DESC LIMIT ? OFFSET ?" % order_sql)
+           + " ORDER BY %s %s, id %s LIMIT ? OFFSET ?" % (order_expr, direction, direction))
     args.extend([max(int(limit or 0), 0), max(int(offset or 0), 0)])
     if readonly:
         if is_path_confirmed_missing(DB_PATH):
@@ -323,7 +333,8 @@ def search_page(query, limit, kind=None, date_from=None, date_to=None, order="cr
     所以新行等刷新再出现；即使末尾那一行已被删除，仍能向后翻。
     """
     limit = max(int(limit), 1)
-    order_sql = "size" if order == "size" else "created"
+    order_expr, direction = _order_clause(order)
+    ascending = direction == "ASC"
 
     def read_page(con):
         conds, args = _match_conditions(query, kind, date_from, date_to)
@@ -338,19 +349,29 @@ def search_page(query, limit, kind=None, date_from=None, date_to=None, order="cr
         if cursor is None:
             total = con.execute("SELECT COUNT(*) FROM items WHERE " + " AND ".join(conds),
                                 args).fetchone()[0]
+        elif ascending:
+            # 名称非空：只按 (name, id) 往后翻
+            conds.append(f"(({order_expr}, id) > (?, ?))")
+            args.extend([last_value, last_id])
         elif last_value is None:
-            conds.append(f"{order_sql} IS NULL AND id<?")
+            conds.append(f"{order_expr} IS NULL AND id<?")
             args.append(last_id)
         else:
-            conds.append(f"(({order_sql}, id)<(?, ?) OR {order_sql} IS NULL)")
+            conds.append(f"(({order_expr}, id)<(?, ?) OR {order_expr} IS NULL)")
             args.extend([last_value, last_id])
         sql = ("SELECT kind, path, name, size, text, created, id FROM items WHERE "
-               + " AND ".join(conds) + f" ORDER BY {order_sql} DESC, id DESC LIMIT ?")
+               + " AND ".join(conds)
+               + f" ORDER BY {order_expr} {direction}, id {direction} LIMIT ?")
         found = con.execute(sql, [*args, limit + 1]).fetchall()
         next_cursor = None
         if len(found) > limit:
             last = found[limit - 1]
-            last_value = last[3] if order_sql == "size" else last[5]
+            if order == "name":
+                last_value = last[2]
+            elif order == "size":
+                last_value = last[3]
+            else:
+                last_value = last[5]
             next_cursor = (max_id, last_value, last[6])
         return [row[:6] for row in found[:limit]], next_cursor, total
 

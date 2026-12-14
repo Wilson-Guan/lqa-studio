@@ -1218,3 +1218,20 @@ def test_unplugged_drive_is_not_treated_as_missing(db, tmp_path):
     # 清理失效：只删本机那条，拔掉的盘上的记录留着
     assert index.delete_missing() == 1
     assert [row[1] for row in index.search("")] == [on_drive]
+
+
+def test_name_sort_is_case_insensitive_and_pages_without_gaps(db, tmp_path):
+    """按名称排序：A→Z、大小写不敏感，翻页不重复不漏行。"""
+    for name in ("Delta.png", "alpha.png", "charlie.png", "bravo.png", "echo.png"):
+        _mk(tmp_path, name)
+    expected = ["alpha.png", "bravo.png", "charlie.png", "Delta.png", "echo.png"]
+
+    assert [row[2] for row in index.search("", order="name")] == expected
+
+    page, cursor, total = index.search_page("", 2, order="name")
+    seen = [row[2] for row in page]
+    while cursor:
+        page, cursor, _ = index.search_page("", 2, order="name", cursor=cursor)
+        seen += [row[2] for row in page]
+    assert seen == expected
+    assert total == 5

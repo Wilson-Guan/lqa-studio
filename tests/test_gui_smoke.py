@@ -16312,3 +16312,20 @@ def test_file_dialogs_start_in_the_last_used_folder(studio_app, monkeypatch, tmp
     studio.pick_langdb()
     assert os.path.normcase(lang_seen[-1]["initialdir"]) == os.path.normcase(str(pack_dir))
     root.update()
+
+
+def test_history_sort_menu_offers_name_order(studio_app):
+    """历史页排序多了「按名称」：时间/大小/名称三档各自映射到查询参数。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("history")
+    root.update()
+    values = list(studio.cb_hist_order.cget("values"))
+    assert L.t("label_sort_name") in values, values
+    for label, expected in ((L.t("label_sort_name"), "name"),
+                            (L.t("label_sort_size"), "size"),
+                            (L.t("label_sort_time"), "created")):
+        studio.cb_hist_order.set(label)
+        assert studio._hist_filters()[4] == expected, (label, studio._hist_filters())
+    root.update()

@@ -3738,7 +3738,8 @@ class Studio:
 
         self.cb_hist_kind = filter_choice(
             [t("label_all"), t("nav_shot"), t("nav_audio"), t("nav_screen")])
-        self.cb_hist_order = filter_choice([t("label_sort_time"), t("label_sort_size")])
+        self.cb_hist_order = filter_choice(
+            [t("label_sort_time"), t("label_sort_size"), t("label_sort_name")])
         Button(row, t("btn_search"), "primary", self._do_history_search, width=88,
                height=34, icon=I_SEARCH).pack(side="left")
         Button(row, t("btn_clear_filters"), "ghost", self._clear_hist_filters,
@@ -4252,7 +4253,8 @@ class Studio:
             else:
                 bad = self.var_hist_from.get().strip() if err == "bad_from" else self.var_hist_to.get().strip()
                 self.toast.show(t("msg_date_bad") % shorten(bad, 20), "warn")
-        order = "size" if self.cb_hist_order.get() == t("label_sort_size") else "created"
+        order = {t("label_sort_size"): "size",
+                 t("label_sort_name"): "name"}.get(self.cb_hist_order.get(), "created")
         return None if err else (q, kind, date_from, date_to, order)
 
     def _current_hist_missing_rows(self, flt, retry_message):
