@@ -16773,3 +16773,30 @@ def test_settings_save_and_import_sync_controls_on_other_pages(studio_app, monke
     assert studio.cb_fps.get() == "60", studio.cb_fps.get()
     assert studio.cb_quality.get() == L.quality_label("high"), studio.cb_quality.get()
     root.update()
+
+
+def test_double_click_audio_transcript_opens_full_text_window(studio_app, monkeypatch):
+    """录音稿只有右栏那么宽：双击或右键「全文」放到全文窗口里读。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    assert studio.txt_a.bind("<Double-Button-1>"), "没有绑定双击放大"
+    labels = [label for label, _cmd in studio._audio_txt_menu_items()]
+    assert L.t("btn_lang_read") in labels, labels
+
+    calls = []
+    monkeypatch.setattr(studio, "_text_window", lambda *a, **k: calls.append((a, k)))
+    studio._enlarge_audio_txt()
+    assert calls == [], "占位符时不该开窗口"
+
+    studio.txt_a.configure(state="normal")
+    studio.txt_a.delete("1.0", "end")
+    studio.txt_a._ph = False
+    studio.txt_a.insert("1.0", "[ 0.00- 1.00] 稿件 A\n第二句")
+    studio.txt_a.configure(state="disabled")
+    studio._enlarge_audio_txt()
+    assert calls and "稿件 A" in calls[-1][0][1], calls
+    assert calls[-1][1].get("reading") is True
+    root.update()

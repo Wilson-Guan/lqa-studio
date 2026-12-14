@@ -1520,6 +1520,8 @@ class Studio:
         # 录音页的稿件同样带 `[起-止]`：右键给一档「不带时间轴」的复制，
         # 免得为了贴 bug 单还要切到转写页
         self.txt_a.bind("<Button-3>", self._audio_txt_menu)
+        # 录音稿只读、又只占右栏：双击放到全文窗口里读
+        self.txt_a.bind("<Double-Button-1>", self._enlarge_audio_txt)
 
     def _txt_candidates(self, media):
         """这份媒体的转写稿可能在哪：先看「转写输出目录」，再看媒体同目录。
@@ -6349,19 +6351,36 @@ class Studio:
             out.append(raw[timing[0].end():].strip() if timing else raw.rstrip())
         return chr(10).join(out).strip()
 
+    def _audio_txt_menu_items(self):
+        """录音页稿件右键菜单项（抽出来方便测试，不用真的弹菜单）。"""
+        return [
+            (t("btn_copy_all"), self.copy_transcript),
+            (t("btn_copy_plain"), lambda: self._copy_plain_text(self.txt_a)),
+            (None, None),
+            (t("btn_lang_read"), self._enlarge_audio_txt),
+            (t("btn_select_all"), lambda: self._select_all(self.txt_a)),
+        ]
+
     def _audio_txt_menu(self, e):
-        """录音页稿件右键：带/不带时间轴复制、全选。"""
+        """录音页稿件右键：带/不带时间轴复制、全文、全选。"""
         menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label=t("btn_copy_all"), command=self.copy_transcript)
-        menu.add_command(label=t("btn_copy_plain"),
-                         command=lambda: self._copy_plain_text(self.txt_a))
-        menu.add_separator()
-        menu.add_command(label=t("btn_select_all"),
-                         command=lambda: self._select_all(self.txt_a))
+        for label, cmd in self._audio_txt_menu_items():
+            if label is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=label, command=cmd)
         try:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
             menu.grab_release()
+
+    def _enlarge_audio_txt(self, e=None):
+        """把录音稿放到全文窗口里读：正文框只占右栏，长稿看着费劲。"""
+        widget = self.txt_a
+        text = widget.get("1.0", "end").strip()
+        if not text or getattr(widget, "_ph", True):
+            return
+        self._text_window(t("card_transcript"), text, reading=True)
 
     def _select_all_focused(self, event=None):
         """Ctrl+A：在获得焦点的文本框里全选。非文本控件原样放行。"""
