@@ -1303,6 +1303,8 @@ class Studio:
                                     state="readonly", width=22)
         self.cb_adev.current(0)
         self.cb_adev.pack(side="left", padx=6)
+        # 上次选的录音端点（如「耳机」）记下来：多输出设备的人不必每次重选
+        self.cb_adev.bind("<<ComboboxSelected>>", self._on_adev_pick)
         Button(dev_row, t("btn_refresh"), "ghost", self.refresh_endpoints, width=64,
                height=26).pack(side="left")
 
@@ -5742,18 +5744,23 @@ class Studio:
             eps = []
         self.q.put(("endpoints", eps))
 
+    def _on_adev_pick(self, _event=None):
+        value = self.cb_adev.get()
+        saved = "" if value == t("label_endpoint_auto") else value
+        if self.st.get("audio_device", "") != saved:
+            self.st["audio_device"] = saved
+            self._save_soon()
+
     def _set_endpoints(self, eps):
         self._endpoints = eps
-        # 重新扫描后尽量保留用户已选的端点（按名字找，列表顺序会变）
-        try:
-            prev = self.cb_adev.get()
-        except Exception:
-            prev = ""
         names = [t("label_endpoint_auto")] + [n for _, n in eps]
         self.cb_adev["values"] = names
         self.cb_adev.current(0)
-        if prev and prev in names:
-            self.cb_adev.set(prev)
+        # 设置里记着的端点还在就选它（列表顺序会变，按名字找）；
+        # 不在了就回到自动，不报错
+        saved = (self.st.get("audio_device") or "").strip()
+        if saved and saved in names[1:]:
+            self.cb_adev.set(saved)
 
     def refresh_endpoints(self):
         """插拔耳机后不用重启：重新枚举一次输出端点。"""

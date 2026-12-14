@@ -16625,3 +16625,35 @@ def test_shot_delay_choice_is_remembered(studio_app, monkeypatch):
     root.update()
     assert studio.cb_delay.get() == "10", studio.cb_delay.get()
     root.update()
+
+
+def test_audio_device_choice_is_remembered(studio_app, monkeypatch):
+    """选过的录音端点要记住；设备不在了回到自动，选回自动就清空记忆。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+
+    studio.st["audio_device"] = "Headphones"
+    studio._set_endpoints([(0, "Speakers"), (1, "Headphones")])
+    assert studio.cb_adev.get() == "Headphones", studio.cb_adev.get()
+
+    studio.cb_adev.set("Speakers")
+    studio.cb_adev.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio.st["audio_device"] == "Speakers"
+    studio._flush_save_soon()
+    assert saved and saved[-1]["audio_device"] == "Speakers", saved
+
+    studio.cb_adev.set(L.t("label_endpoint_auto"))
+    studio.cb_adev.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio.st["audio_device"] == ""
+
+    studio.st["audio_device"] = "GoneDevice"
+    studio._set_endpoints([(0, "Speakers")])
+    assert studio.cb_adev.get() == L.t("label_endpoint_auto")
+    root.update()
