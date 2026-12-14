@@ -16657,3 +16657,23 @@ def test_audio_device_choice_is_remembered(studio_app, monkeypatch):
     studio._set_endpoints([(0, "Speakers")])
     assert studio.cb_adev.get() == L.t("label_endpoint_auto")
     root.update()
+
+
+def test_history_stats_merge_legacy_screen_into_video(studio_app, tmp_path):
+    """统计行里老库 kind='screen' 与新库 'video' 都算录屏，别出现两段「录屏」。"""
+    import index as history
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("history")
+    root.update()
+    for name, kind in (("old.mp4", "screen"), ("new.mp4", "video")):
+        path = tmp_path / name
+        path.write_bytes(b"x")
+        history.add(kind, str(path))
+    studio._refresh_hist_stats()
+    text = studio.lb_hist_stats.cget("text")
+    label = L.t("nav_screen")
+    assert text.count(label) == 1, text
+    assert ("%s 2" % label) in text, text
+    root.update()

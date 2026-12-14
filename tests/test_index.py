@@ -1235,3 +1235,25 @@ def test_name_sort_is_case_insensitive_and_pages_without_gaps(db, tmp_path):
         seen += [row[2] for row in page]
     assert seen == expected
     assert total == 5
+
+
+def test_legacy_screen_kind_is_treated_as_video(db, tmp_path):
+    """老库把录屏记成 kind='screen'：按录屏筛选/计数/清理时要一起算上。"""
+    _mk(tmp_path, "old_rec.mp4", kind="screen")
+    _mk(tmp_path, "new_rec.mp4", kind="video")
+    _mk(tmp_path, "shot.png", kind="shot")
+
+    assert sorted(row[1] for row in index.search("", kind="video")) == [
+        str(tmp_path / "new_rec.mp4"), str(tmp_path / "old_rec.mp4")]
+    assert index.count_matches("", kind="video") == 2
+    page, _cursor, total = index.search_page("", 10, kind="video")
+    assert total == 2 and len(page) == 2
+
+    # 按录屏清理旧记录：老的 screen 行也要处理
+    import sqlite3
+    import time as _time
+    con = sqlite3.connect(index.DB_PATH)
+    con.execute("UPDATE items SET created=?", (_time.time() - 40 * 86400,))
+    con.commit()
+    con.close()
+    assert index.prune(30, dry_run=True, kind="video") == 2

@@ -3956,7 +3956,13 @@ class Studio:
             d, total = history.stats()
             names = {"shot": t("nav_shot"), "audio": t("nav_audio"),
                      "screen": t("nav_screen"), "video": t("nav_screen")}
-            parts = ["%s %d" % (names.get(k, k), n) for k, (n, _sz) in sorted(d.items())]
+            # 老库的 screen 与新库的 video 都是录屏：计数合成一项，别显示两段「录屏」
+            merged = {}
+            for k, (n, sz) in d.items():
+                key = "video" if k in ("video", "screen") else k
+                old_n, old_sz = merged.get(key, (0, 0))
+                merged[key] = (old_n + n, old_sz + sz)
+            parts = ["%s %d" % (names.get(k, k), n) for k, (n, _sz) in sorted(merged.items())]
             self.lb_hist_stats.configure(
                 text=t("msg_hist_stats") % (total[0], human_size(total[1]), " · ".join(parts) or "—")
                 + "  ·  " + tr("今日 %d") % history.today_count())

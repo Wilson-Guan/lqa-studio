@@ -280,14 +280,27 @@ def _read(fn, default, attempts=3):
     return default
 
 
+# 旧版本把录屏记成 kind='screen'，现在统一是 'video'：按类别查/清理时两者都算，
+# 否则老库里的录屏记录在「录屏」筛选下看不到、按录屏清理也清不掉。
+KIND_ALIASES = {"video": ("video", "screen"), "screen": ("screen", "video")}
+
+
+def _kind_cond(kind):
+    kinds = KIND_ALIASES.get(kind, (kind,))
+    if len(kinds) == 1:
+        return "kind=?", [kind]
+    return "kind IN (%s)" % ",".join("?" * len(kinds)), list(kinds)
+
+
 def _match_conditions(query, kind, date_from, date_to):
     # 关键词里的 % 和 _ 要当字面字符（LQA 文案里 %s、player_name 很常见）
     like = like_literal(query)
     conds = ["(name LIKE ? ESCAPE '!' OR text LIKE ? ESCAPE '!')"]
     args = [like, like]
     if kind:
-        conds.append("kind=?")
-        args.append(kind)
+        cond, kargs = _kind_cond(kind)
+        conds.append(cond)
+        args.extend(kargs)
     if date_from:
         conds.append("created>=?")
         args.append(date_from)
@@ -572,8 +585,9 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
         cutoff = time.time() - max(0.0, float(days)) * 86400
         conds, args = ["created < ?"], [cutoff]
         if kind:
-            conds.append("kind=?")
-            args.append(kind)
+            cond, kargs = _kind_cond(kind)
+            conds.append(cond)
+            args.extend(kargs)
         where = " AND ".join(conds)
         try:
             os.stat(DB_PATH)
@@ -585,9 +599,13 @@ def prune(days, dry_run=False, backup=True, kind=None, missing=False):
                             args).fetchone()[0]
             gone = []
             if missing:
-                sel = ("SELECT id, path FROM items WHERE (created >= ? OR created IS NULL)"
-                       + (" AND kind=?" if kind else ""))
-                rows = con.execute(sel, args).fetchall()
+                sel = "SELECT id, path FROM items WHERE (created >= ? OR created IS NULL)"
+                sel_args = [cutoff]
+                if kind:
+                    cond, kargs = _kind_cond(kind)
+                    sel += " AND " + cond
+                    sel_args.extend(kargs)
+                rows = con.execute(sel, sel_args).fetchall()
                 gone = [entry_id for entry_id, path in rows if is_path_confirmed_missing(path)]
             total = n + len(gone)
             if not dry_run and total:
