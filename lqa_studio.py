@@ -6727,6 +6727,10 @@ class Studio:
             self.toast.show(t("msg_out_dir_missing") % (shorten(folder, 40), exc), "err")
             return False
 
+    def _save_area_shot(self, img, box, window_title=""):
+        """区域截图落盘：窗口标题由调用方在覆盖层出现前抓好传进来。"""
+        return self._save_shot(img.crop(box), "_area", window_title=window_title)
+
     def _save_shot(self, img, tag="", *, window_title=None):
         if not self._ensure_out_folder(self.out_shot):
             return ""
@@ -8393,6 +8397,12 @@ class Studio:
     def _do_region(self):
         vx, vy, vw, vh = virtual_screen()
         img = grab_all()
+        # 覆盖层出现、窗口 deiconify 之后，前台可能变成本程序：报告里的「窗口」
+        # 就会写成 LQA Studio。趁窗口还藏着，先把前台窗口名记下来。
+        try:
+            window_title = foreground_window_title()
+        except Exception:
+            window_title = ""
         top = tk.Toplevel(self.root)
         top.overrideredirect(True)
         top.geometry("%dx%d+%d+%d" % (vw, vh, vx, vy))
@@ -8437,7 +8447,7 @@ class Studio:
                 self.status(tr("已取消"))
                 return
             try:
-                self._save_shot(img.crop(box), "_area")
+                self._save_area_shot(img, box, window_title)
             except Exception as ex:
                 self.toast.show(t("msg_shot_fail") % ex, "err")
 

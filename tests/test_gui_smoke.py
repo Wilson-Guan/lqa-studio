@@ -16492,3 +16492,19 @@ def test_clear_ledger_failure_says_what_happened(studio_app, monkeypatch):
     assert studio._clear_ledger() == -1
     assert shown and shown[-1] == (L.t("msg_ledger_clear_fail"), "err"), shown
     root.update()
+
+
+def test_area_shot_uses_the_window_captured_before_the_overlay(studio_app, monkeypatch):
+    """区域截图报告里的「窗口」要是覆盖层出现前的前台窗口，不能变成 LQA Studio。"""
+    from PIL import Image
+
+    studio, root = studio_app
+    captured = []
+    monkeypatch.setattr(studio, "_save_shot",
+                        lambda img, tag="", **kw: captured.append((img.size, tag, kw)) or "x")
+
+    studio._save_area_shot(Image.new("RGB", (100, 100)), (10, 10, 40, 30), "Game.exe")
+    assert captured and captured[-1][1] == "_area", captured
+    assert captured[-1][0] == (30, 20), captured
+    assert captured[-1][2] == {"window_title": "Game.exe"}, captured
+    root.update()
