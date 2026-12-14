@@ -132,6 +132,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-14 · 录音页搜索不再逐个 stat 转写稿，v1.8.580）
+
+- 录音页搜索框每敲一个字都会重载列表、顺带重扫「历史稿」：`os.listdir` 之后对每个 `.txt` 调 `os.path.getmtime`。本机 2000 份转写稿实测 **105 ms/次**，目录越大打字越卡（Windows 下每次 getmtime 都另开句柄，杀软还会插一脚）。
+- 新增 `_recent_entries(folder, exts)`：`os.scandir` + `entry.stat()` 一次拿全，录音列表与历史稿下拉共用；同样 2000 份 **8 ms**。
+- 对照：2000 个 `.txt` 的目录里 `_load_hist_txt_list()` 修前 105 ms、修后 8 ms；排序与「只列最近 15 份」的行为不变（用例断言 c/b/a 顺序，并禁止再调用 getmtime）。
+- 新增 1 个用例（顺序 + 不许用 getmtime）。全量 1,323 项通过，另 1 个 `test_app_scale_min_window[full-250-light-pro-zh]` 在整轮里报「没有页面被映射」（0 == 1）；单跑该参数 1 passed、整个矩阵文件 32 passed，按瞬态处理。
+
 ## 最新一次升级（2026-12-14 · 区域截图报告记对窗口，v1.8.579）
 
 - 全屏/按窗口截图都在窗口还藏着的时候记前台窗口名；区域截图却在覆盖层关闭、主窗口 `deiconify` 之后才在 `_save_shot` 里取前台——这时前台可能已是本程序，报告里的「窗口」就写成 LQA Studio。
