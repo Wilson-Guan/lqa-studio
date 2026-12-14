@@ -1440,7 +1440,9 @@ class Studio:
         row_gap = round(5 * S)
         foot2 = tk.Frame(right.inner, bg=T.surface)
         foot2.pack(side="bottom", fill="x", pady=(footer_gap, 0))
-        Button(foot2, t("btn_open_dir"), "ghost", lambda: self._open_any(self.out_audio),
+        # 与截图页一致：目录被删/换盘时先建回来再打开（以前直接报「路径不存在」）
+        Button(foot2, t("btn_open_dir"), "ghost",
+               lambda: self._open_out_dir(self.out_audio),
                width=118, height=32, icon=I_FOLDER).pack(side="right")
         Button(foot2, t("btn_export_csv"), "ghost", lambda: self._export_csv_from(self.txt_a),
                width=96, height=32).pack(side="right", padx=(0, 8))

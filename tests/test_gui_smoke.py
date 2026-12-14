@@ -16439,3 +16439,35 @@ def test_pasted_folder_or_non_media_gets_a_clear_message(studio_app, tmp_path, m
     assert started == [str(wav)], started
     assert not shown, shown
     root.update()
+
+
+def test_audio_page_open_dir_recreates_missing_folder(studio_app, tmp_path, monkeypatch):
+    """录音页「打开目录」与截图页一致：目录被删了先建回来，而不是报「路径不存在」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+
+    def walk(widget):
+        for child in widget.winfo_children():
+            yield child
+            for sub in walk(child):
+                yield sub
+
+    folder = tmp_path / "audio_out"
+    studio.out_audio = str(folder)
+    assert not folder.exists()
+    opened = []
+    monkeypatch.setattr(studio, "_open_any",
+                        lambda path, reveal=False: opened.append(str(path)) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    button = next(w for w in walk(studio.pages["audio"])
+                  if getattr(w, "_text", "") == L.t("btn_open_dir") and hasattr(w, "_cmd"))
+    button._cmd()
+    assert folder.is_dir(), "目录应被重建"
+    assert opened and opened[-1] == str(folder), opened
+    assert any(kind == "ok" for _text, kind in shown), shown
+    root.update()
