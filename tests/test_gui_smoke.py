@@ -16832,3 +16832,27 @@ def test_diarization_writes_speaker_labels_into_the_transcript(studio_app, tmp_p
     assert "] 说话人 1: hello" in body, body
     assert "] 说话人 2: second line" in body, body
     root.update()
+
+
+def test_lang_only_empty_switch_is_remembered(studio_app, monkeypatch):
+    """「只看缺译」是最常用的一档筛选：拨过要写进设置，重建/重启后还在。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("lang")
+    root.update()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+
+    studio._on_lang_empty_toggle(True)
+    root.update()
+    assert studio.st["lang_only_empty"] is True
+    studio._flush_save_soon()
+    assert saved and saved[-1]["lang_only_empty"] is True, saved
+
+    studio._rebuild_ui()
+    root.update()
+    assert studio.sw_lang_empty.get() is True, "重建界面后「只看缺译」应保持打开"
+    studio._on_lang_empty_toggle(False)
+    assert studio.st["lang_only_empty"] is False
+    root.update()

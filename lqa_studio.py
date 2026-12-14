@@ -2362,7 +2362,9 @@ class Studio:
         # 只看缺译：只留 en 为空的条目（查「这批包还有哪些没翻」最常用的一档）。
         # 挂在这条「语言包」信息带上而不是搜索行/结果表头：那两行在最小窗口里
         # 只剩 360px 上下，第三个控件会把搜索框或右侧按钮挤没；这一行的路径是弹性的。
-        self.sw_lang_empty = Switch(dbrow, bool(getattr(self, "_lang_only_empty", False)),
+        # 记进设置：「这批包还有哪些没翻」是常用一档，重启后不该每次重拨
+        self._lang_only_empty = bool(self.st.get("lang_only_empty", False))
+        self.sw_lang_empty = Switch(dbrow, self._lang_only_empty,
                                     bg=T.surface, command=self._on_lang_empty_toggle)
         self.sw_lang_empty.pack(side="right", padx=(6, 8))
         tk.Label(dbrow, text=t("label_lang_missing_only"), bg=T.surface, fg=T.dim,
@@ -2537,8 +2539,11 @@ class Studio:
         self._do_lang_search()
 
     def _on_lang_empty_toggle(self, value):
-        """切换「只看缺译」：记下来（切页面/重建界面后还在），有词就立刻重搜。"""
+        """切换「只看缺译」：写进设置（重启后还在），有词就立刻重搜。"""
         self._lang_only_empty = bool(value)
+        if self.st.get("lang_only_empty") != self._lang_only_empty:
+            self.st["lang_only_empty"] = self._lang_only_empty
+            self._save_soon()
         if self.var_lang.get().strip():
             self._do_lang_search()
 
