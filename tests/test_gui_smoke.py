@@ -16581,3 +16581,26 @@ def test_transcribe_page_language_choice_is_remembered(studio_app, monkeypatch):
     studio._flush_save_soon()
     assert saved and saved[-1]["lang"] == "zh", saved
     root.update()
+
+
+def test_screen_page_fps_and_quality_persist_immediately(studio_app, monkeypatch):
+    """录屏页的帧率与质量改完就落盘：以前只在「设置→保存设置」时才写回。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("screen")
+    root.update()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+
+    studio.cb_fps.set("60")
+    studio.cb_fps.event_generate("<<ComboboxSelected>>")
+    studio.cb_quality.set(L.quality_label("high"))
+    studio.cb_quality.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio.st["fps"] == 60, studio.st["fps"]
+    assert studio.st["video_quality"] == "high", studio.st["video_quality"]
+    studio._flush_save_soon()
+    assert saved and saved[-1]["fps"] == 60, saved
+    assert saved[-1]["video_quality"] == "high", saved
+    root.update()

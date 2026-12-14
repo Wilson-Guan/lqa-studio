@@ -1926,6 +1926,11 @@ class Studio:
         self.cb_fps = ttk.Combobox(row, values=["15", "24", "25", "30", "60"], state="readonly", width=6)
         self.cb_fps.set(str(self.st["fps"]))
         self.cb_fps.pack(side="left", padx=(8, 18))
+        # 这两项以前只在「设置→保存设置」时才写回：在录屏页改了帧率/质量，
+        # 关窗或切主题重建界面又回到旧值
+        self.cb_fps.bind("<<ComboboxSelected>>",
+                         lambda e: (self.st.__setitem__("fps", int(self.cb_fps.get())),
+                                    self._save_soon()))
         # 和设置页那个开关是同一项设置：两边同步并即时落盘
         self.sw_va = Switch(row, self.st.get("video_audio", True),
                             command=self._set_video_audio, bg=T.surface)
@@ -1987,6 +1992,11 @@ class Studio:
         self.cb_quality = ttk.Combobox(qrow, values=quality_labels(), state="readonly", width=9)
         self.cb_quality.set(quality_label(self.st.get("video_quality", "medium")))
         self.cb_quality.pack(side="left", padx=8)
+        self.cb_quality.bind(
+            "<<ComboboxSelected>>",
+            lambda e: (self.st.__setitem__("video_quality",
+                                           quality_value(self.cb_quality.get())),
+                       self._save_soon()))
         tk.Label(qrow, text=t("label_quality_hint"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=8)
 
