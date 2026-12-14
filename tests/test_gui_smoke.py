@@ -16402,3 +16402,40 @@ def test_mux_success_toast_names_the_final_file(studio_app, monkeypatch, tmp_pat
                                         "（%s）" % L.human_size(2048))
     assert (expected, "ok") in toasts, toasts
     root.update()
+
+
+def test_pasted_folder_or_non_media_gets_a_clear_message(studio_app, tmp_path, monkeypatch):
+    """粘贴的是文件夹或图片：先说清不能转写，别让它走到「解码失败或无音轨」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("text")
+    root.update()
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    started = []
+    monkeypatch.setattr(studio, "_start_single_transcribe", lambda path: started.append(path))
+
+    folder = tmp_path / "evidence"
+    folder.mkdir()
+    studio.var_path.set(str(folder))
+    studio.run_pasted()
+    assert shown and shown[-1] == (L.t("msg_path_is_dir") % L.shorten(str(folder), 42), "warn"), shown
+
+    png = tmp_path / "shot.png"
+    png.write_bytes(b"x")
+    shown.clear()
+    studio.var_path.set(str(png))
+    studio.run_pasted()
+    expected = L.t("msg_path_not_media") % (L.shorten("shot.png", 30), ".png")
+    assert shown and shown[-1] == (expected, "warn"), shown
+
+    wav = tmp_path / "ok.wav"
+    wav.write_bytes(b"RIFF")
+    shown.clear()
+    started.clear()
+    studio.var_path.set(str(wav))
+    studio.run_pasted()
+    assert started == [str(wav)], started
+    assert not shown, shown
+    root.update()

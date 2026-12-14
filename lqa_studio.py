@@ -443,6 +443,9 @@ def scale_value(label, default="auto"):
     return default
 HIST_PAGE = 200        # 历史页每页条数；「加载更多」按这个步长往后翻
 GAL_THUMB = (72, 40)   # 画廊缩略图在 100% 下的尺寸
+# 转写支持的文件类型（与「选文件」对话框一致）：粘贴路径时先按它挡一下
+TRANSCRIBE_EXTS = (".wav", ".mp3", ".m4a", ".aac", ".flac",
+                   ".mp4", ".mov", ".mkv", ".avi")
 SHOT_REPORT_WINDOW_LIMIT = 512
 TRANSCRIBE_NO_SPEECH = "no_speech"   # 一整段音频没识别出任何一行
 
@@ -8693,6 +8696,16 @@ class Studio:
             return
         if not os.path.exists(path):
             self.toast.show(t("msg_path_missing") % shorten(path, 42), "err")
+            return
+        if os.path.isdir(path):
+            # 从资源管理器复制路径时很容易复制成文件夹：直接转写只会得到
+            # 「解码失败或无音轨」，不如说清该用「批量…」选里面的文件
+            self.toast.show(t("msg_path_is_dir") % shorten(path, 42), "warn")
+            return
+        ext = os.path.splitext(path)[1].lower()
+        if ext and ext not in TRANSCRIBE_EXTS:
+            self.toast.show(t("msg_path_not_media") % (shorten(os.path.basename(path), 30), ext),
+                            "warn")
             return
         self._start_single_transcribe(path)
 
