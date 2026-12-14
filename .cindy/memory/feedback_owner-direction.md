@@ -6,7 +6,7 @@ updatedAt: "2026-12-09T19:30:00.000Z"
 ---
 The owner called the early build "too prototype" and set the direction: i18n, visual polish, unambiguous naming, judgment automation over more capture buttons.
 
-**Business path:** on 2026-11-22 the working answer was enterprise internal release as the main line, code kept open-source ready, commercialization deferred. On 2026-12-03 the owner narrowed it: "没人用，只有我用，已能继续开发为唯一目标，不用考虑我以外的用户" — the public repo is just the release channel, and continuous improvement for his own use is the goal. Do not spend effort on multi-user rollout concerns.
+**Business path:** the public repo is the release channel; continuous improvement for the owner’s own use is the goal. Do not spend effort on multi-user rollout concerns.
 
 **Two editions (2026-11-30):** Pro = "无限进化版", keeps growing big; Lite = "极速版", the basic four (screenshot/audio/video/transcription) plus history, self-check and auto-update, polished and then frozen — explicitly without judgment. One codebase and a mode switch, not two forks.
 
