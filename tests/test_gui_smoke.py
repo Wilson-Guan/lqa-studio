@@ -16561,3 +16561,23 @@ def test_video_ready_points_the_file_label_at_the_final_name(studio_app, tmp_pat
     studio._handle(("video_ready", (str(tmp_path / "screen_x.mp4"), str(final), None)))
     assert studio.lb_vpath.cget("text") == "next.mp4 · 1.0 KB"
     root.update()
+
+
+def test_transcribe_page_language_choice_is_remembered(studio_app, monkeypatch):
+    """在转写页改了语种：写回设置、设置页同一项跟着变，并落盘（以前重建就丢）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("text")
+    root.update()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+
+    studio.cb_tlang.set("zh")
+    studio.cb_tlang.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio.st["lang"] == "zh", studio.st["lang"]
+    assert studio.cb_lang.get() == "zh"
+    studio._flush_save_soon()
+    assert saved and saved[-1]["lang"] == "zh", saved
+    root.update()

@@ -2173,6 +2173,9 @@ class Studio:
         self.cb_tlang = ttk.Combobox(langrow, values=["en", "zh", "auto"], state="readonly", width=8)
         self.cb_tlang.set(self.st["lang"])
         self.cb_tlang.pack(side="left", padx=6)
+        # 与设置页的「语言」是同一项：在转写页改了也要写回并即时落盘，
+        # 否则改主题/切语言重建界面、或重启后又变回旧值
+        self.cb_tlang.bind("<<ComboboxSelected>>", self._on_tlang_pick)
         tk.Label(langrow, text=t("label_lang_override"), bg=T.surface, fg=T.dim2,
                  font=(T.f_ui, T.fs_caption)).pack(side="left", padx=(2, 0))
         p.bind("<Control-v>", lambda e: (self._paste_path(), "break")[1])
@@ -8770,6 +8773,19 @@ class Studio:
         if path:
             self._remember_media_dir(path)
             self._start_single_transcribe(path)
+
+    def _on_tlang_pick(self, _event=None):
+        value = self.cb_tlang.get()
+        if value not in ("en", "zh", "auto"):
+            return
+        self.st["lang"] = value
+        other = getattr(self, "cb_lang", None)
+        if other is not None:
+            try:
+                other.set(value)
+            except Exception:
+                pass
+        self._save_soon()
 
     def _start_single_transcribe(self, path):
         if not self._claim_transcribe():
