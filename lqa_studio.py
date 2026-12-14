@@ -6004,6 +6004,14 @@ class Studio:
         elif kind == "video_ready":
             raw, path, copy_token = val
             self._video_history_dirty = True
+            # 合成后的路径才是文件夹里真正留下的那个：录屏页的「文件」行要跟着改，
+            # 否则它一直写着合流后已被清掉的 raw 名字
+            if getattr(self, "video_path", None) == path:
+                try:
+                    self.lb_vpath.configure(text="%s · %s" % (
+                        os.path.basename(path), human_size(os.path.getsize(path))))
+                except Exception:
+                    pass
             if self.cur == "history":
                 self._refresh_video_history(raw, path)
             if copy_token is not None and copy_token is self._video_copy_token:

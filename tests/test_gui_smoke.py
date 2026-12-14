@@ -16538,3 +16538,26 @@ def test_transcript_dropdown_scans_with_scandir(studio_app, tmp_path, monkeypatc
         studio.cb_hist_txt["values"]
     assert studio._hist_txt_paths[0].endswith("c.txt")
     root.update()
+
+
+def test_video_ready_points_the_file_label_at_the_final_name(studio_app, tmp_path):
+    """合成完成：录屏页「文件」行改写成成片名与大小，不再写着被清掉的 raw。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("screen")
+    root.update()
+    final = tmp_path / "screen_x_av.mp4"
+    final.write_bytes(b"x" * 2048)
+    studio.video_path = str(final)
+    studio._handle(("video_ready", (str(tmp_path / "screen_x.mp4"), str(final), None)))
+    label = studio.lb_vpath.cget("text")
+    assert label.startswith("screen_x_av.mp4"), label
+    assert L.human_size(2048) in label, label
+
+    # 已经开始录下一段：旧那段的 video_ready 不能改新一段的文件行
+    studio.video_path = str(tmp_path / "next.mp4")
+    studio.lb_vpath.configure(text="next.mp4 · 1.0 KB")
+    studio._handle(("video_ready", (str(tmp_path / "screen_x.mp4"), str(final), None)))
+    assert studio.lb_vpath.cget("text") == "next.mp4 · 1.0 KB"
+    root.update()

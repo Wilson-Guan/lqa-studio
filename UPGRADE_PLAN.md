@@ -132,6 +132,13 @@
 - 原候选 `1421ad3` 合入 `f8a7c69`。只改两行 pack：窗口下拉框随工具栏余量展开（1000×700 实测 167→334 px），抓取按钮与设置之间补 gutter 间距；事件绑定、取值与抓取链路未动。
 - 基于合入时主线 `7c09e39` 独立复验：编译通过；截图/窗口/布局专项 54 项；隔离 Windows 全量 1,070 项（含 32 组伸缩）通过，零失败、错误或跳过。版本、标签不变。证据 `tmp/verification/screenshot-window-selector-integration-7c09e39/README.md`。
 
+## 最新一次升级（2026-12-14 · 合成完成后「文件」行改成成片名，v1.8.581）
+
+- v1.8.575 修的是结束提示（先说「正在合成」、完成后报成片名）。录屏页左侧的「文件」行没跟着改：它停在最后一次 `vsize` 推来的 raw 名，而那个文件在合流后已被清掉。
+- `video_ready` 处理里补一行：当 `self.video_path` 等于成片路径时，把「文件」行改写成成片名与大小；已经开始录下一段时不动（旧那段的完成消息不能改新一段的行）。
+- 对照：录一段有声录屏，修前页面写着 `screen_x.mp4 · 12 MB`（文件已删），修后写着 `screen_x_av.mp4 · …`。
+- 新增 1 个用例（成片更新 + 下一段录制时不串台）。全量 **1323 passed, 1 failed, 1 error**（30m48s）：`test_app_scale_min_window[full-250-dark-lite-ko]` 失败与 `test_mux_keeps_occupied_output[lite-late]` 在夹具建 `tk.Tk()` 时报 Tk 初始化失败（`couldn't read file ttk/classicTheme.tcl`），两者单跑均通过（3 passed / 1 passed）；与本次改动无关，按 Tk 初始化瞬态记录。
+
 ## 最新一次升级（2026-12-14 · 录音页搜索不再逐个 stat 转写稿，v1.8.580）
 
 - 录音页搜索框每敲一个字都会重载列表、顺带重扫「历史稿」：`os.listdir` 之后对每个 `.txt` 调 `os.path.getmtime`。本机 2000 份转写稿实测 **105 ms/次**，目录越大打字越卡（Windows 下每次 getmtime 都另开句柄，杀软还会插一脚）。
