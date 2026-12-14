@@ -16604,3 +16604,24 @@ def test_screen_page_fps_and_quality_persist_immediately(studio_app, monkeypatch
     assert saved and saved[-1]["fps"] == 60, saved
     assert saved[-1]["video_quality"] == "high", saved
     root.update()
+
+
+def test_shot_delay_choice_is_remembered(studio_app, monkeypatch):
+    """延时截图秒数选过要记住：以前每次重建界面/重启都回到 3 秒。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+
+    studio.cb_delay.set("10")
+    studio.cb_delay.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio.st["shot_delay"] == "10", studio.st["shot_delay"]
+    studio._flush_save_soon()
+    assert saved and saved[-1]["shot_delay"] == "10", saved
+
+    studio._rebuild_ui()
+    root.update()
+    assert studio.cb_delay.get() == "10", studio.cb_delay.get()
+    root.update()

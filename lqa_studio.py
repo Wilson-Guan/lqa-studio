@@ -1046,8 +1046,13 @@ class Studio:
         self.btn_shot_delay.pack(side="left")
         self.cb_delay = ttk.Combobox(timing, values=["1", "3", "5", "10"],
                                      state="readonly", width=4)
-        self.cb_delay.set("3")
+        delay = str(self.st.get("shot_delay", "3") or "3")
+        self.cb_delay.set(delay if delay in ("1", "3", "5", "10") else "3")
         self.cb_delay.pack(side="left", padx=(gap, 0))
+        # 延时秒数以前写死回 3：选好的档位重建界面/重启就丢
+        self.cb_delay.bind("<<ComboboxSelected>>",
+                           lambda e: (self.st.__setitem__("shot_delay", self.cb_delay.get()),
+                                      self._save_soon()))
         label(timing, "label_delay_sec").pack(side="left", padx=(gap, gutter))
         self.btn_burst = action(timing, "btn_burst", after_closing(self._do_burst),
                                 keyboard=True)

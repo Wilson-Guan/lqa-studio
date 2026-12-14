@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.583"
+APP_VER = "1.8.584"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -91,6 +91,7 @@ def default_settings():
         "shot_format": "png",
         "shot_watermark": True,
         "shot_module": "",
+        "shot_delay": "3",           # 延时截图秒数（截图抓取面板里选的那一档）
         "diarize": False,
         "hf_token": secrets.get("hf_token", ""),
         "llm_judge": False,
