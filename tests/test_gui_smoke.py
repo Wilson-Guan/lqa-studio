@@ -16329,3 +16329,76 @@ def test_history_sort_menu_offers_name_order(studio_app):
         studio.cb_hist_order.set(label)
         assert studio._hist_filters()[4] == expected, (label, studio._hist_filters())
     root.update()
+
+
+def test_video_stop_toast_waits_for_the_mux(studio_app, monkeypatch, tmp_path):
+    """有声录屏：停止时只说「正在合成」，别报那个随后会被清掉的 raw 文件名。"""
+    import io
+    import queue as _q
+    from types import SimpleNamespace
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    raw = tmp_path / "screen_raw.mp4"
+    raw.write_bytes(b"x" * 4096)
+    wav = tmp_path / "take.wav"
+    wav.write_bytes(b"RIFF")
+    studio.video_path = str(raw)
+    studio.cap_path = str(wav)
+    studio.cap = SimpleNamespace(capturing=True, frames=100, stop=lambda: True)
+    studio.video = SimpleNamespace(stdin=io.BytesIO(), wait=lambda timeout=15: 0)
+    studio._video_stop_job = None
+    studio._click_stop = None
+    mux_calls = []
+    monkeypatch.setattr(studio, "_mux", lambda *a, **k: mux_calls.append(a))
+
+    studio.stop_video()
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    toasts = [val for kind, val in messages if kind == "toast"]
+    assert (L.t("msg_video_stopping"), "ok") in toasts, toasts
+    assert not any("screen_raw" in text for text, _kind in toasts), toasts
+    assert mux_calls, "有声录屏停止后应进入合流"
+    root.update()
+
+
+def test_mux_success_toast_names_the_final_file(studio_app, monkeypatch, tmp_path):
+    """合成成功时 toast 报成片名与大小：用户照着这个名字去文件夹找。"""
+    import os
+    import queue as _q
+    from types import SimpleNamespace
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.q = _q.Queue()
+    vid = tmp_path / "take.mp4"
+    vid.write_bytes(b"x" * 10)
+    wav = tmp_path / "take.wav"
+    wav.write_bytes(b"RIFF")
+    studio.video_path = str(vid)
+    cap = SimpleNamespace(frames=100, stop=lambda: True)
+
+    def fake_run(cmd, **kwargs):
+        with open(cmd[-1], "wb") as fh:
+            fh.write(b"y" * 2048)
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(L, "run_hidden", fake_run)
+    monkeypatch.setattr(L.history, "relocate_video", lambda *a: True)
+    monkeypatch.setattr(studio, "_hist_check_write", lambda: None)
+
+    out, indexed = studio._mux_recording(cap, str(vid), str(wav))
+    assert indexed is True, out
+    assert out.endswith("_av.mp4"), out
+    messages = []
+    while not studio.q.empty():
+        messages.append(studio.q.get_nowait())
+    toasts = [val for kind, val in messages if kind == "toast"]
+    expected = L.t("msg_video_saved") % (os.path.basename(out),
+                                        "（%s）" % L.human_size(2048))
+    assert (expected, "ok") in toasts, toasts
+    root.update()

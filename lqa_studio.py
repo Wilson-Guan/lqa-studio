@@ -9635,7 +9635,11 @@ class Studio:
         else:
             vinfo = "（%s）" % human_size(size)
             self.q.put(("log_v", t("msg_video_saved") % (os.path.basename(self.video_path), vinfo)))
-            self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
+            if capture is not None:
+                # 还要合流：这个 raw 文件随后会被清掉，别在 toast 里报它的名字
+                self.q.put(("toast", (t("msg_video_stopping"), "ok")))
+            else:
+                self.toast.show(tr("录屏已保存：%s") % os.path.basename(self.video_path), "ok")
             self._hist_add("video", self.video_path)
             if self.st.get("video_copy_path", False):
                 copy_token = self._video_copy_token = object()
@@ -9778,8 +9782,9 @@ class Studio:
         if self.video_path == vid:      # 已经开始录下一段就别动它的路径
             self.video_path = out
             self.cap_path = None
-        if indexed:
-            self.q.put(("toast", (tr("录屏已合成"), "ok")))
+        # 合成后的成片才是用户要去找的那个文件：toast 里报它的名字与大小
+        # （以前只报「录屏已合成」，而开头那句报的是随后被清掉的 raw）
+        self.q.put(("toast", (t("msg_video_saved") % (os.path.basename(out), vinfo), "ok")))
         return out, indexed
 
     # ---------- 设置 ----------
