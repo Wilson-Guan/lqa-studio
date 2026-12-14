@@ -16723,3 +16723,27 @@ def test_retranscribe_respects_busy_and_the_stop_button(studio_app, monkeypatch,
                     "kw": {}}, seen
     assert studio._trans_busy is False
     root.update()
+
+
+def test_theme_rebuild_keeps_the_audio_transcript(studio_app, tmp_path):
+    """换主题/语言重建界面：录音页右边正在看的稿子要放回去，不回到占位符。"""
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+    (tmp_path / "take_a.wav").write_bytes(b"RIFF" + b"\0" * 32)
+    txt = tmp_path / "take_a.txt"
+    txt.write_text("稿件 A", encoding="utf-8")
+    studio._load_audio_list()
+    studio._show_audio_txt(str(txt))
+    studio._audio_txt_path = str(txt)
+
+    studio._rebuild_ui()
+    root.update()
+    root.update()
+    assert "稿件 A" in studio.txt_a.get("1.0", "end"), studio.txt_a.get("1.0", "end")
+    assert studio.cb_hist_txt.get() == "take_a.txt", studio.cb_hist_txt.get()
+    sel = studio.audio_list.curselection()
+    assert sel and studio._audio_paths[sel[0]].endswith("take_a.wav"), sel
+    root.update()

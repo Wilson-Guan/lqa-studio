@@ -10240,6 +10240,13 @@ class Studio:
             keep_lang = (self.var_lang.get(), self.cb_lang_col.get())
         except Exception:
             pass
+        # 录音页右边正在看的稿子：换主题/语言后不能变回占位符
+        keep_audio_txt = None
+        try:
+            if getattr(self, "_audio_txt_path", None) and not getattr(self.txt_a, "_ph", True):
+                keep_audio_txt = self._audio_txt_path
+        except Exception:
+            keep_audio_txt = None
         transcript = self.txt_t
         keep_transcript = None
         if not transcript._ph:
@@ -10317,7 +10324,8 @@ class Studio:
             self.var_feishu_row.set(keep_row)
         except Exception:
             pass
-        self._restore_view_state(cur, keep_shot, keep_hist, keep_audio_q, keep_lang)
+        self._restore_view_state(cur, keep_shot, keep_hist, keep_audio_q, keep_lang,
+                                 keep_audio_txt)
         # 画廊缩略图要解码 2K 截图（约 1.5s）、标题栏要跑一次全量布局，
         # 都别压在这条切换动作上：先让新界面出来，再补这两件。
         self._gal_loaded = False
@@ -10326,8 +10334,10 @@ class Studio:
         dark = self.st.get("theme", "dark") != "light"
         self.root.after(60, lambda: dark_titlebar(self.root, dark=dark))
 
-    def _restore_view_state(self, cur, keep_shot, keep_hist, keep_audio_q, keep_lang):
-        """界面重建后把「我在看什么」放回去：选中的截图、历史筛选、录音搜索、语言包查询。"""
+    def _restore_view_state(self, cur, keep_shot, keep_hist, keep_audio_q, keep_lang,
+                            keep_audio_txt=None):
+        """界面重建后把「我在看什么」放回去：选中的截图、历史筛选、录音搜索、
+        语言包查询，以及录音页正在看的稿子。"""
         if keep_shot and os.path.exists(keep_shot):
             # 画廊是懒加载的，等它建好再选回那张（一次性，别影响之后新截的图）
             self._gal_prefer = keep_shot
@@ -10353,6 +10363,19 @@ class Studio:
                 # 只放回关键词：列选择由 `_lang_col_sel` 自己恢复成**新语言**的文案，
                 # 这里再塞旧文案会把「中文命中」塞进英文界面
                 self.var_lang.set(keep_lang[0])
+            except Exception:
+                pass
+        if keep_audio_txt and os.path.isfile(keep_audio_txt):
+            try:
+                if self._show_audio_txt(keep_audio_txt):
+                    name = os.path.basename(keep_audio_txt)
+                    if name in list(self.cb_hist_txt["values"]):
+                        self.cb_hist_txt.set(name)
+                    for i, media in enumerate(getattr(self, "_audio_paths", []) or []):
+                        if keep_audio_txt in self._txt_candidates(media):
+                            self.audio_list.selection_clear(0, "end")
+                            self.audio_list.selection_set(i)
+                            break
             except Exception:
                 pass
         if cur == "history":
