@@ -16677,3 +16677,49 @@ def test_history_stats_merge_legacy_screen_into_video(studio_app, tmp_path):
     assert text.count(label) == 1, text
     assert ("%s 2" % label) in text, text
     root.update()
+
+
+def test_retranscribe_respects_busy_and_the_stop_button(studio_app, monkeypatch, tmp_path):
+    """录音页「重新转写」：忙时拒绝连点/并发，且转写页的「停止」能停掉它。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio._audio_paths = [str(tmp_path / "a.wav")]
+    studio.audio_list.delete(0, "end")
+    studio.audio_list.insert("end", "a.wav")
+    studio.audio_list.selection_set(0)
+
+    started = []
+
+    class _FakeThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            self.target, self.args = target, args
+
+        def start(self):
+            started.append((self.target, self.args))
+
+    monkeypatch.setattr(L.threading, "Thread", _FakeThread)
+    studio._trans_busy = False
+    studio._retranscribe_selected()
+    assert studio._trans_busy is True and len(started) == 1
+
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio._retranscribe_selected()
+    assert len(started) == 1, "忙时不该再起一条转写线程"
+    assert shown and shown[-1] == (L.t("msg_transcribe_busy"), "warn"), shown
+
+    # 「停止」设的是同一份取消事件，转写收尾会把忙标记清掉
+    studio.stop_transcribe()
+    assert studio._trans_cancel.is_set()
+    seen = {}
+    monkeypatch.setattr(studio, "_transcribe",
+                        lambda path, sink, **kw: seen.update(path=path, sink=sink, kw=kw))
+    target, args = started[0]
+    target(*args)
+    assert seen == {"path": str(tmp_path / "a.wav"), "sink": "log_a",
+                    "kw": {}}, seen
+    assert studio._trans_busy is False
+    root.update()

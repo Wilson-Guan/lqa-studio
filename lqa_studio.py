@@ -1841,17 +1841,27 @@ class Studio:
         if self._recording_in_progress(path):
             self.toast.show(t("msg_audio_recording_busy"), "warn")
             return
+        # 与转写页共用「正在转写」标记：连点两次、或转写页正在跑时再点
+        # 「重新转写」，两路线程会把各自的结果交错写进同一个正文框
+        if not self._claim_transcribe():
+            return
         self.status(tr("重新转写中…"))
         self._audio_txt_path = None
         self.txt_a.configure(state="normal")
         self.txt_a.delete("1.0", "end")
         self.txt_a.configure(state="disabled")
-        threading.Thread(target=self._retranscribe_job, args=(path,), daemon=True).start()
+        try:
+            threading.Thread(target=self._retranscribe_job, args=(path,), daemon=True).start()
+        except Exception:
+            self._trans_busy = False
+            raise
 
     def _retranscribe_job(self, path):
         try:
-            self._transcribe(path, "log_a", cancel=threading.Event())
+            # 用共享的取消事件：转写页的「停止」也能停掉重新转写
+            self._transcribe(path, "log_a")
         finally:
+            self._trans_busy = False
             # 状态行被改写成「重新转写中…」：跑完要归位
             self.q.put(("status", t("msg_ready")))
 
