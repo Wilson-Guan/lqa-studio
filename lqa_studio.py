@@ -10551,13 +10551,13 @@ class Studio:
             self._apply_watch_setting()
         except Exception:
             pass
-        if visual_changed:
-            if self._task_busy():
-                msg = t("msg_cfg_imported_restart")
-            else:
-                self._rebuild_ui()
-                msg = t(done_key)
+        if self._task_busy():
+            # 录制/转写中不能重建：外观变化要靠下次启动（其它项已在 st 里，落盘无碍）
+            msg = t("msg_cfg_imported_restart") if visual_changed else t(done_key)
         else:
+            # 即使外观没变也重建：设置页/各页控件还显示旧值，用户接着点「保存设置」
+            # 会把刚导入的值又盖回去
+            self._rebuild_ui()
             msg = t(done_key)
         if fixed:
             msg += " · " + (t("msg_cfg_fixed") % len(fixed))

@@ -11379,7 +11379,9 @@ def test_backup_row_shows_count_and_restores_newest_usable(studio_app, monkeypat
     monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(L, "save_settings", utils.save_settings)   # 落盘也要真写，验文件
     shown = []
-    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    # 恢复会重建界面（toast 对象也是新的）：补到类上才能收到重建后的提示
+    monkeypatch.setattr(type(studio.toast), "show",
+                        lambda self, text, kind="ok": shown.append((text, kind)))
 
     studio.restore_settings_backup()
 
@@ -11417,7 +11419,9 @@ def test_backup_restore_rejects_and_sanitizes_bad_values(studio_app, monkeypatch
                              {"fps": "abc", "theme": "neon", "trans_window": 32}))
     monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
     shown = []
-    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    # 恢复会重建界面（toast 对象也是新的）：补到类上才能收到重建后的提示
+    monkeypatch.setattr(type(studio.toast), "show",
+                        lambda self, text, kind="ok": shown.append((text, kind)))
 
     studio.restore_settings_backup()
 
@@ -14222,7 +14226,9 @@ def test_import_settings_keeps_local_feishu_and_says_so(studio_app, tmp_path, mo
     monkeypatch.setattr(studio, "_apply_watch_setting", lambda: None)
     monkeypatch.setattr(studio, "_refresh_backup_row", lambda: None)
     shown = []
-    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    # 导入后会重建界面（toast 对象也是新的）：补到类上才能收到重建后的提示
+    monkeypatch.setattr(type(studio.toast), "show",
+                        lambda self, text, kind="ok": shown.append((text, kind)))
 
     studio.import_settings()
     text, kind = shown[-1]
@@ -16856,3 +16862,31 @@ def test_lang_only_empty_switch_is_remembered(studio_app, monkeypatch):
     studio._on_lang_empty_toggle(False)
     assert studio.st["lang_only_empty"] is False
     root.update()
+
+
+def test_import_non_visual_settings_refreshes_the_settings_page(studio_app, tmp_path, monkeypatch):
+    """导入只改非外观项（模型/帧率等）：设置页控件也要刷新，否则再点保存会盖回旧值。"""
+    import json
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("settings")
+    root.update()
+    src = tmp_path / "cfg.json"
+    src.write_text(json.dumps({"model": "small", "fps": 45, "shot_module": "M"}),
+                   encoding="utf-8")
+    monkeypatch.setattr(L.filedialog, "askopenfilename", lambda **k: str(src))
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+
+    studio.import_settings()
+    root.update()
+    assert studio.st["model"] == "small"
+    assert studio.cb_model.get() == "small", studio.cb_model.get()
+    assert studio.cb_fps.get() == "45", studio.cb_fps.get()
+
+    studio.save_st()
+    root.update()
+    assert saved and saved[-1]["model"] == "small", saved[-1].get("model")
+    assert saved[-1]["fps"] == 45, saved[-1].get("fps")
