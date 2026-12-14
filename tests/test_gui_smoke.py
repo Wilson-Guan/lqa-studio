@@ -16800,3 +16800,35 @@ def test_double_click_audio_transcript_opens_full_text_window(studio_app, monkey
     assert calls and "稿件 A" in calls[-1][0][1], calls
     assert calls[-1][1].get("reading") is True
     root.update()
+
+
+def test_diarization_writes_speaker_labels_into_the_transcript(studio_app, tmp_path, monkeypatch):
+    """开了说话人分离：说话人编号要写进 txt 正文，不只是日志里一行。"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.st["diarize"] = True
+    studio.st["hf_token"] = "hf_test"
+    studio.st["txt_out_dir"] = ""
+    media = tmp_path / "syn.wav"
+    monkeypatch.setattr(L, "decode_16k", lambda path, cancel: bytes(4 * L.SR16))
+    model = Mock()
+    model.transcribe.return_value = ([
+        SimpleNamespace(start=1.0, end=2.5, text="hello"),
+        SimpleNamespace(start=3.0, end=4.0, text="second line"),
+    ], None)
+    monkeypatch.setattr(studio, "_get_model", lambda name: model)
+    monkeypatch.setattr(L, "plan_windows", lambda audio, **k: [(0, len(audio))])
+    monkeypatch.setattr(L, "diarize_audio",
+                        lambda path, token: [("SPEAKER_00", 0.0, 2.7), ("SPEAKER_01", 2.7, 5.0)])
+
+    out = studio._transcribe(str(media), "log_t", quiet=True)
+    assert out == str(media.with_suffix(".txt"))
+    with open(out, encoding="utf-8") as fh:
+        body = fh.read()
+    assert "] 说话人 1: hello" in body, body
+    assert "] 说话人 2: second line" in body, body
+    root.update()

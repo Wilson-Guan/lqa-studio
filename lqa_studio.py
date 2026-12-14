@@ -8637,6 +8637,20 @@ class Studio:
                 if not quiet:
                     self.q.put(("toast", (tr("(没识别出语音)"), "warn")))
                 return TRANSCRIBE_NO_SPEECH
+            if self.st.get("diarize", False):
+                # 说话人分离要在写 txt 之前做：以前只在保存后的日志里打一行
+                # 「说话人：…」，txt 正文里根本没有说话人，开了开关像没开一样
+                self.q.put((sink, tr("说话人分离中…")))
+                try:
+                    seg = diarize_audio(path, self.st.get("hf_token") or None)
+                except Exception:
+                    seg = None
+                if seg:
+                    lines = self._prefix_speakers(lines, seg)
+                    self.q.put((sink, tr("说话人：%s") % "、".join(
+                        "%s %.1f-%.1fs" % (sp, a, b) for sp, a, b in seg)))
+                else:
+                    self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
             body = "\n".join(lines)
             out_dir = self.st.get("txt_out_dir", "")
             if out_dir and not os.path.isdir(out_dir):
@@ -8670,14 +8684,6 @@ class Studio:
             self.q.put(("progress", sink, 100))
             if saved and not quiet:
                 self.q.put(("toast", (t("msg_transcribe_done"), "ok")))
-            if self.st.get("diarize", False):
-                self.q.put((sink, tr("说话人分离中…")))
-                seg = diarize_audio(path, self.st.get("hf_token") or None)
-                if seg:
-                    self.q.put((sink, tr("说话人：%s") % "、".join(
-                        "%s %.1f-%.1fs" % (sp, s, e) for s, e, sp in seg)))
-                else:
-                    self.q.put((sink, tr("说话人分离失败（需 HF token + 接受 pyannote 模型条款）")))
             if sink == "log_t":
                 self.q.put(("edit_t", out_txt if saved and bind_edit_target else None))
             elif watching:
@@ -8704,6 +8710,36 @@ class Studio:
                 self._trans_lock.release()
             except Exception:
                 pass
+
+    @staticmethod
+    def _prefix_speakers(lines, seg):
+        """把说话人前缀插在每行时码后面：`[1.00-2.50] 说话人 1: 文本`。
+
+        按说话人首次出现的顺序编号（SPEAKER_00 → 说话人 1），没落在任何分段里的行原样保留。
+        """
+        order = {}
+        for sp, _a, _b in seg:
+            if sp not in order:
+                order[sp] = len(order) + 1
+        out = []
+        for line in lines:
+            timing = match_transcript_timing(line)
+            if timing is None:
+                out.append(line)
+                continue
+            match, start, _end = timing
+            who = ""
+            for sp, a, b in seg:
+                if a <= start < b:
+                    who = sp
+                    break
+            if not who:
+                out.append(line)
+                continue
+            label = t("diarize_speaker") % order[who]
+            rest = line[match.end():].lstrip()
+            out.append("%s %s: %s" % (line[:match.end()], label, rest))
+        return out
 
     def _claim_transcribe(self):
         if self._trans_busy:
