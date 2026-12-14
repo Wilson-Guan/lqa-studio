@@ -8694,12 +8694,35 @@ class Studio:
             return
         self._start_single_transcribe(path)
 
+    def _last_media_dir(self):
+        """文件对话框从上次选过的地方开始：转写常在同一个证据目录里翻文件。"""
+        for candidate in (self.st.get("last_media_dir") or "", self.out_root):
+            if candidate and os.path.isdir(candidate):
+                return candidate
+        return ""
+
+    def _remember_media_dir(self, path):
+        folder = os.path.dirname(os.path.abspath(path or ""))
+        if folder and os.path.isdir(folder) and self.st.get("last_media_dir") != folder:
+            self.st["last_media_dir"] = folder
+            self._save_soon()
+
+    def _media_dialog_kwargs(self):
+        options = {
+            "title": t("dlg_pick_media"),
+            "filetypes": [(t("filetype_media"),
+                           "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
+                          (t("filetype_all"), "*.*")],
+        }
+        start = self._last_media_dir()
+        if start:
+            options["initialdir"] = start
+        return options
+
     def pick_file(self):
-        path = filedialog.askopenfilename(
-            title=t("dlg_pick_media"),
-            filetypes=[(t("filetype_media"), "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
-                       (t("filetype_all"), "*.*")])
+        path = filedialog.askopenfilename(**self._media_dialog_kwargs())
         if path:
+            self._remember_media_dir(path)
             self._start_single_transcribe(path)
 
     def _start_single_transcribe(self, path):
@@ -8727,16 +8750,16 @@ class Studio:
             return
         files = ()
         try:
-            files = filedialog.askopenfilenames(
-                title=t("dlg_pick_media_multi"),
-                filetypes=[(t("filetype_media"), "*.wav *.mp3 *.m4a *.aac *.flac *.mp4 *.mov *.mkv *.avi"),
-                           (t("filetype_all"), "*.*")])
+            options = self._media_dialog_kwargs()
+            options["title"] = t("dlg_pick_media_multi")
+            files = filedialog.askopenfilenames(**options)
         except tk.TclError as error:
             self.toast.show(t("msg_batch_picker_fail") % error, "err")
         finally:
             if not files:
                 self._trans_busy = False
         if files:
+            self._remember_media_dir(files[0])
             reuse = self._batch_reuse_choice(files)
             if reuse is None:
                 self._trans_busy = False
@@ -9889,8 +9912,13 @@ class Studio:
                 pass
 
     def pick_langdb(self):
-        path = filedialog.askopenfilename(title=t("btn_pick_langdb"),
-                                          filetypes=[("SQLite", "*.db *.sqlite"), (t("filetype_all"), "*.*")])
+        options = {"title": t("btn_pick_langdb"),
+                   "filetypes": [("SQLite", "*.db *.sqlite"), (t("filetype_all"), "*.*")]}
+        current = (self.st.get("langpack_db") or "").strip()
+        if current and os.path.isdir(os.path.dirname(os.path.abspath(current))):
+            # 语言包常放在同一个共享目录：从当前库所在目录开始，别每次都从系统默认目录翻
+            options["initialdir"] = os.path.dirname(os.path.abspath(current))
+        path = filedialog.askopenfilename(**options)
         if path:
             rows, error = langpack_probe(path)
             if error:

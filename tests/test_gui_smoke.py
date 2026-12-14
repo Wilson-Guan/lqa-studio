@@ -16263,3 +16263,52 @@ def test_latest_recording_finds_the_muxed_deliverable(studio_app, tmp_path):
     os.remove(newer_av)
     assert studio._latest_recording() == ""
     root.update()
+
+
+def test_file_dialogs_start_in_the_last_used_folder(studio_app, monkeypatch, tmp_path):
+    """转写选文件从上次用过的目录开始；选完把新目录记进设置。
+
+    证据文件常集中在同一个共享目录里，每次从系统默认目录翻起很费事。
+    """
+    import os
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    media = tmp_path / "media"
+    media.mkdir()
+    clip = media / "a.wav"
+    clip.write_bytes(b"RIFF")
+    studio.st["last_media_dir"] = str(media)
+
+    seen = []
+
+    def open_one(**kwargs):
+        seen.append(kwargs)
+        return str(clip)
+
+    monkeypatch.setattr(L.filedialog, "askopenfilename", open_one)
+    monkeypatch.setattr(studio, "_start_single_transcribe", lambda path: None)
+    studio.pick_file()
+    assert os.path.normcase(seen[-1]["initialdir"]) == os.path.normcase(str(media))
+
+    other = tmp_path / "other"
+    other.mkdir()
+    clip2 = other / "b.mp4"
+    clip2.write_bytes(b"x")
+    monkeypatch.setattr(L.filedialog, "askopenfilenames", lambda **k: (str(clip2),))
+    monkeypatch.setattr(studio, "_batch_reuse_choice", lambda files: None)   # 用户随后取消
+    studio._trans_busy = False
+    studio._batch_transcribe()
+    assert studio.st.get("last_media_dir") == str(other), studio.st.get("last_media_dir")
+    assert studio._trans_busy is False
+
+    pack_dir = tmp_path / "pack"
+    pack_dir.mkdir()
+    studio.st["langpack_db"] = str(pack_dir / "lp.db")
+    lang_seen = []
+    monkeypatch.setattr(L.filedialog, "askopenfilename",
+                        lambda **k: lang_seen.append(k) or "")
+    studio.pick_langdb()
+    assert os.path.normcase(lang_seen[-1]["initialdir"]) == os.path.normcase(str(pack_dir))
+    root.update()
