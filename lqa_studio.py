@@ -4021,6 +4021,8 @@ class Studio:
         self.toast.show(msg, "ok")
         self._refresh_hist_stats()
         self._do_history_search()
+        # 清理前已整库备份：「恢复上次清理」按钮随之可用
+        self._sync_hist_restore()
 
     def _clear_all_hist(self):
         if not messagebox.askyesno(APP_NAME, t("msg_clear_all_confirm")):

@@ -635,10 +635,19 @@ def delete_missing(paths=None):
 
 
 def delete_confirmed_missing(entries):
-    """仅清理确认过且仍失效的行；同路径重新登记的行不在范围内。"""
+    """仅清理确认过且仍失效的行；同路径重新登记的行不在范围内。
+
+    删之前和按天清理/清空一样先整库备份：界面上「清理失效」与「按天清理」并排放、
+    「恢复上次清理」也是同一颗按钮，前者没有备份就撤不回来。备份失败就不删。
+    """
     gone = [entry for entry in entries if is_path_confirmed_missing(entry[1])]
     if not gone or is_path_confirmed_missing(DB_PATH):
         return 0
+    try:
+        _snapshot_before_prune()
+        trim_backups()
+    except (OSError, sqlite3.Error) as error:
+        raise PruneBackupError(str(error)) from error
     with closing(open_existing_sqlite(DB_PATH, writable=True)) as connection, connection:
         return connection.executemany("DELETE FROM items WHERE id=? AND path=?", gone).rowcount
 

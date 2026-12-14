@@ -1257,3 +1257,19 @@ def test_legacy_screen_kind_is_treated_as_video(db, tmp_path):
     con.commit()
     con.close()
     assert index.prune(30, dry_run=True, kind="video") == 2
+
+
+def test_clean_missing_backs_up_and_can_be_restored(db, tmp_path):
+    """清理失效也要先整库备份：与按天清理同一颗「恢复上次清理」按钮，能撤回。"""
+    keep = tmp_path / "keep.png"
+    keep.write_bytes(b"x")
+    index.add("shot", str(keep))
+    gone = tmp_path / "gone.png"
+    gone.write_bytes(b"x")
+    index.add("shot", str(gone))
+    gone.unlink()
+
+    assert index.delete_missing() == 1
+    assert index.last_backup()[0], "清理失效前应先留一份整库备份"
+    restored, used, before = index.restore_backup()
+    assert restored == 2 and before == 1, (restored, before)
