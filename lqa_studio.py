@@ -3382,7 +3382,8 @@ class Studio:
             return 0
         n = history.clear_judgments()
         if n < 0:
-            self.toast.show(t("msg_export_fail") % "clear judgments failed", "err")
+            # 以前这里借的是「导出失败：clear judgments failed」——清台账失败跟导出无关
+            self.toast.show(t("msg_ledger_clear_fail"), "err")
             return -1
         self.toast.show(t("msg_ledger_cleared") % n, "ok")
         if top is not None:
@@ -9255,6 +9256,8 @@ class Studio:
                         self.q.put(("log_a", tr("切出语音段 %d–%ds") % (a, b)))
                 elif frac <= 0.05 and peak < 0.05:
                     self.q.put(("log_a", tr("几乎全程静音：设备不对或当时没声音")))
+                    # 说清文件在哪：这段不登记历史，想删掉它只能回录音目录找
+                    self.q.put(("log_a", t("msg_silent_kept") % os.path.basename(path)))
                     self.q.put(("toast", (tr("没有检测到声音"), "warn")))
                     return
             self._hist_add("audio", path)

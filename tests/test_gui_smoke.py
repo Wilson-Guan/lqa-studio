@@ -7713,6 +7713,12 @@ def test_audio_pipeline_reports_full_silence(studio_app, tmp_path, monkeypatch):
     monkeypatch.setattr(studio, "_hist_add", lambda *a, **k: calls.append("hist"))
     studio._audio_pipeline(path)
     assert not calls, "全程静音不该转写、也不该登记历史"
+    logs = []
+    while not studio.q.empty():
+        item = studio.q.get_nowait()
+        if item[0] == "log_a":
+            logs.append(item[1])
+    assert any(line == L.t("msg_silent_kept") % os.path.basename(path) for line in logs), logs
 
 
 @pytest.mark.parametrize(("mode", "outcome"), [
@@ -16470,4 +16476,19 @@ def test_audio_page_open_dir_recreates_missing_folder(studio_app, tmp_path, monk
     assert folder.is_dir(), "目录应被重建"
     assert opened and opened[-1] == str(folder), opened
     assert any(kind == "ok" for _text, kind in shown), shown
+    root.update()
+
+
+def test_clear_ledger_failure_says_what_happened(studio_app, monkeypatch):
+    """清空判读台账失败说「清台账失败」：以前借的是「导出失败：clear judgments failed」。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    monkeypatch.setattr(L.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(L.history, "clear_judgments", lambda: -1)
+
+    assert studio._clear_ledger() == -1
+    assert shown and shown[-1] == (L.t("msg_ledger_clear_fail"), "err"), shown
     root.update()
