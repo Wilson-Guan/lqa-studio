@@ -16919,3 +16919,32 @@ def test_lang_column_filter_is_remembered(studio_app, monkeypatch):
     assert studio._lang_col_sel == "en"
     assert studio.cb_lang_col.get() == L.lang_col_label("en")
     root.update()
+
+
+def test_enter_on_audio_list_opens_the_selected_recording(studio_app, tmp_path, monkeypatch):
+    """录音列表按 Enter 打开选中那条（与历史列表一致，不必只能双击）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"RIFF")
+    studio._audio_paths = [str(wav)]
+    studio.audio_list.delete(0, "end")
+    studio.audio_list.insert("end", "a.wav")
+    studio.audio_list.selection_set(0)
+    assert studio.audio_list.bind("<Return>"), "没有绑定 Enter"
+
+    opened = []
+    monkeypatch.setattr(studio, "_open_any",
+                        lambda path, reveal=False: opened.append(str(path)) or True)
+    assert studio._audio_open_key() == "break"
+    assert opened == [str(wav)], opened
+
+    # 没选中时按 Enter 不炸也不打开
+    opened.clear()
+    studio.audio_list.selection_clear(0, "end")
+    assert studio._audio_open_key() == "break"
+    assert opened == []
+    root.update()

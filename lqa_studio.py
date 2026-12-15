@@ -1391,6 +1391,8 @@ class Studio:
                                      selectforeground=T.on_accent, font=(T.f_ui, T.fs_label),
                                      height=1, activestyle="none")
         self.audio_list.bind("<Double-Button-1>", lambda e: self._open_selected_audio())
+        # 与历史列表一致：选中一条按 Enter 也能打开（不用必须双击）
+        self.audio_list.bind("<Return>", self._audio_open_key)
         # Delete 删选中那条（与右键同一套确认与派生物清理）：整理一批录音时不用每次右键
         self.audio_list.bind("<Delete>", self._audio_delete_key)
         # 点一条录音就把它的稿子调出来：以前只有「打开 txt」按钮跟着选中项，正文不跟
@@ -1759,6 +1761,11 @@ class Studio:
         if not sel or not getattr(self, "_audio_paths", []):
             return
         self._open_any(self._audio_paths[sel[0]])
+
+    def _audio_open_key(self, _event=None):
+        """录音列表里按 Enter：打开选中那条录音（与双击一致）。"""
+        self._open_selected_audio()
+        return "break"
 
     def _audio_menu_items(self, path):
         """右键菜单项（抽出来方便测试，不用真的弹菜单）。"""
