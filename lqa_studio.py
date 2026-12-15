@@ -10990,7 +10990,7 @@ CLI_HELP = (
     "  --smoke-video            冒烟：录约 4 秒，打印 SMOKE_VIDEO_OK",
     "  --self-check [--json]    环境自检；--json 机器可读，缺依赖退出码 2",
     "  --diag [目标.zip]        不开界面生成诊断包（目录不可写时落到临时目录）",
-    "  --lang-search 关键词     查语言包：--col --idx-prefix --limit --count --only-empty --json --db",
+    "  --lang-search [关键词]   查语言包：--col --idx-prefix --limit --count --only-empty --json --db",
     "  --prune-history 天数     清理早于 N 天的索引：--dry-run --kind shot|audio|screen|video --missing",
 )
 
@@ -11044,7 +11044,8 @@ def cli_unknown_flags(argv, values=(), switches=()):
     for raw in argv:
         if expect_value:
             expect_value = False
-            continue
+            if not raw.startswith("--"):
+                continue
         if raw in values:
             expect_value = True
             continue
@@ -11093,10 +11094,15 @@ def main():
         # 无界面查语言包：脚本要确认某句台词在不在、idx 是多少，不必开窗口
         pos = sys.argv.index("--lang-search")
         q = sys.argv[pos + 1] if len(sys.argv) > pos + 1 else ""
-        if not q.strip():
+        if q.startswith("--"):
+            # 紧跟的是下一个开关而不是关键词（`--lang-search --only-empty`）：
+            # 以前把开关名当关键词查，退出码 0、命中 0 条，脚本以为「没有漏翻」
+            q = ""
+        only_empty = "--only-empty" in sys.argv
+        if not q.strip() and not only_empty:
             _cli_print("用法：--lang-search <关键词> [--col all|key|zh|en] "
                        "[--idx-prefix 19551501] [--limit N] [--count] [--only-empty] "
-                       "[--json] [--db 语言包.sqlite]")
+                       "[--json] [--db 语言包.sqlite]（配 --only-empty 时关键词可省）")
             raise SystemExit(2)
         unknown = cli_unknown_flags(sys.argv[1:], values=("--lang-search", "--col", "--db",
                                                           "--idx-prefix", "--limit"),
@@ -11148,9 +11154,9 @@ def main():
         if not explicit_db:
             # 没显式给 --db 时说明实际用的是哪个库：多项目多语言包时防止查错库
             _cli_print_err("语言包：%s" % db)
-        words = [w for w in q.split() if w] or [q]
-        # 和界面上那个「只看缺译」同一个条件：只留有 idx/key/zh 但 en 还没填的条目
-        only_empty = "--only-empty" in sys.argv
+        # 和界面上那个「只看缺译」同一个条件：只留有 idx/key/zh 但 en 还没填的条目；
+        # 配 --only-empty 时关键词可为空（列出全部缺译条目）
+        words = [w for w in q.split() if w]
         as_json = "--json" in sys.argv
         if "--count" in sys.argv:
             # 只要个数：脚本核对「这批术语在不在库里」时不必打印整页
@@ -11179,8 +11185,11 @@ def main():
                 stream.reconfigure(newline="", errors="replace")
             csv.writer(stream, dialect="excel-tab").writerows(rows)
         if not rows:
-            _cli_print_err("没有匹配的条目（关键词 %s%s）"
-                           % (q, "，只看缺译" if only_empty else ""))
+            if q:
+                detail = "关键词 %s%s" % (q, "，只看缺译" if only_empty else "")
+            else:
+                detail = "只看缺译"
+            _cli_print_err("没有匹配的条目（%s）" % detail)
         raise SystemExit(0)
     if "--prune-history" in sys.argv:
         # 无界面清理旧索引：长期用下来老记录会拖慢搜索/统计，脚本也能定期跑

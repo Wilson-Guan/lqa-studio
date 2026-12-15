@@ -1431,6 +1431,62 @@ def test_cli_lang_search_only_empty(tmp_path, monkeypatch, capsys, count_only):
         ["2"] if count_only else ["a2\tk2\t受损 2\t", "a3\tk3\t受损 3\t   "])
 
 
+def test_cli_lang_search_only_empty_can_omit_keyword(tmp_path, monkeypatch, capsys):
+    """`--lang-search --only-empty`：关键词可省，列出全部缺译条目。
+
+    以前把紧跟的 `--only-empty` 当成关键词去查，退出码 0、0 条命中，
+    脚本据此以为整库没有漏翻。
+    """
+    import sys
+    from contextlib import closing
+
+    import lqa_studio as studio_module
+
+    db = tmp_path / "synthetic.db"
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("create table lp (idx text, key text, zh text, en text)")
+        connection.executemany("insert into lp values (?,?,?,?)", [
+            ("a1", "k1", "受损 1", "Damaged 1"),
+            ("a2", "k2", "受损 2", ""),
+            ("a3", "k3", "受损 3", "   "),
+        ])
+    monkeypatch.setattr(studio_module, "load_settings", lambda: {})
+    monkeypatch.setattr(studio_module, "clean_update_leftovers", lambda _path: None)
+
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--lang-search", "--only-empty",
+                                      "--db", str(db), "--count"])
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 0
+    assert capsys.readouterr().out.splitlines() == ["2"]
+
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--lang-search", "--only-empty",
+                                      "--db", str(db)])
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert output.out.splitlines() == ["a2\tk2\t受损 2\t", "a3\tk3\t受损 3\t   "]
+
+    # 没带 --only-empty 又没给关键词：仍是用法错误，不能悄悄变成「查全部」
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--lang-search", "--db", str(db)])
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 2
+    assert "用法" in capsys.readouterr().out
+
+    # 缺关键词且库不留任何缺译：明确说「只看缺译」而不是「关键词 --only-empty」
+    monkeypatch.setattr(sys, "argv", ["lqa_studio.py", "--lang-search", "--only-empty",
+                                      "--db", str(db), "--idx-prefix", "a1"])
+    with pytest.raises(SystemExit) as exit_status:
+        studio_module.main()
+    assert exit_status.value.code == 0
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "只看缺译" in output.err and "--only-empty" not in output.err, output.err
+
+
 @pytest.mark.parametrize("bogus", ["--only-emptyy", "--colr", "--dry"])
 def test_cli_lang_search_rejects_unknown_flags(tmp_path, monkeypatch, capsys, bogus):
     """写错的开关不能静默忽略：脚本会以为退出码 0 就是查到了。"""
