@@ -16997,7 +16997,7 @@ def test_recent_video_menu_copies_the_path(studio_app, monkeypatch, tmp_path):
     command = next(cmd for label, cmd in items if label == L.t("btn_copy_path"))
     command()
     assert copied == [str(rec)], copied
-    assert shown and shown[-1] == (L.t("msg_copied_paths") % 1, "ok"), shown
+    assert shown and shown[-1] == (L.t("msg_path_copied"), "ok"), shown
 
     empty = studio._recent_video_menu_items("")
     assert len(empty) == 1 and empty[0][1] is None, empty
@@ -17059,3 +17059,28 @@ def test_lang_only_empty_lists_all_untranslated_without_keyword(studio_app, monk
     assert studio._lang_rows == []
     assert studio.txt_lang.get("1.0", "end").strip() == L.t("msg_lang_no_empty"), \
         studio.txt_lang.get("1.0", "end")
+
+
+def test_gallery_copy_path_gives_feedback(studio_app, monkeypatch, tmp_path):
+    """画廊右键「复制路径」以前静默复制：看不出成没成，剪贴板被占用也不提示。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    shot = tmp_path / "shot_1.png"
+    shot.write_bytes(b"x")
+    items = studio._gal_menu_items(str(shot))
+    command = next(cmd for label, cmd in items if label == L.t("btn_copy_path"))
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    command()
+    assert copied == [str(shot)], copied
+    assert shown and shown[-1] == (L.t("msg_path_copied"), "ok"), shown
+
+    # 剪贴板被占用（copy_text 返回 False）：要报失败，不能假装成功
+    monkeypatch.setattr(L, "copy_text", lambda text: False)
+    command()
+    assert shown[-1] == (L.t("msg_copy_failed"), "err"), shown
+    root.update()

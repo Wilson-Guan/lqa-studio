@@ -2138,12 +2138,19 @@ class Studio:
              lambda: self._delete_media_files(path, on_done=self._refresh_recent_video_hint)),
         ]
 
+    def _copy_with_toast(self, text):
+        """复制一段文字并统一给一句提示（成功「已复制路径」/失败「复制失败」）。
+
+        静默复制看不出成没成，剪贴板被占用时也不说——画廊的「复制路径」以前就是这样。
+        """
+        ok = bool(copy_text(text))
+        self.toast.show(t("msg_path_copied") if ok else t("msg_copy_failed"),
+                        "ok" if ok else "err")
+        return ok
+
     def _copy_recent_video_path(self, path):
         """复制最近录像的完整路径：写 bug 单/发给别人时要贴的就是它。"""
-        if copy_text(path):
-            self.toast.show(t("msg_copied_paths") % 1, "ok")
-        else:
-            self.toast.show(t("msg_copy_failed"), "err")
+        self._copy_with_toast(path)
 
     def _recent_video_menu(self):
         self._warn_out_dir_gone(getattr(self, "out_screen", "") or "", "screen")
@@ -4760,9 +4767,7 @@ class Studio:
         path = self._hist_selected_path()
         if not path:
             return
-        ok = copy_text(path)
-        self.toast.show(t("msg_path_copied") if ok else t("msg_copy_failed"),
-                        "ok" if ok else "err")
+        self._copy_with_toast(path)
 
     def _copy_hist_text(self):
         sel = self.lb_hist.curselection()
@@ -7185,15 +7190,24 @@ class Studio:
         self._gal_limit = getattr(self, "_gal_limit", self._gal_page_size()) + self._gal_page_size()
         self._load_gallery()
 
+    def _gal_menu_items(self, path):
+        """画廊右键菜单项（抽出来方便测试，不用真的弹菜单）。"""
+        return [
+            (t("btn_open_file"), lambda: self._open_any(path)),
+            (t("btn_copy_path"), lambda: self._copy_with_toast(path)),
+            (t("btn_open_dir"), lambda: self._open_any(path, reveal=True)),
+            (t("btn_file_info"), lambda: self._gal_info(path)),
+            (None, None),
+            (t("btn_del_file"), lambda: self._del_gal(path)),
+        ]
+
     def _gal_menu(self, e, path):
         menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label=t("btn_open_file"), command=lambda: self._open_any(path))
-        menu.add_command(label=t("btn_copy_path"), command=lambda: copy_text(path))
-        menu.add_command(label=t("btn_open_dir"),
-                         command=lambda: self._open_any(path, reveal=True))
-        menu.add_command(label=t("btn_file_info"), command=lambda: self._gal_info(path))
-        menu.add_separator()
-        menu.add_command(label=t("btn_del_file"), command=lambda: self._del_gal(path))
+        for label, cmd in self._gal_menu_items(path):
+            if label is None:
+                menu.add_separator()
+            else:
+                menu.add_command(label=label, command=cmd)
         try:
             menu.tk_popup(e.x_root, e.y_root)
         finally:
