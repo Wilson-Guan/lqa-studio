@@ -16890,3 +16890,32 @@ def test_import_non_visual_settings_refreshes_the_settings_page(studio_app, tmp_
     root.update()
     assert saved and saved[-1]["model"] == "small", saved[-1].get("model")
     assert saved[-1]["fps"] == 45, saved[-1].get("fps")
+
+
+def test_lang_column_filter_is_remembered(studio_app, monkeypatch):
+    """「命中列」筛选写进设置：重启后保留；没输入关键词时选列不该弹提示。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("lang")
+    root.update()
+    saved = []
+    monkeypatch.setattr(L, "save_settings", lambda s: saved.append(dict(s)) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+
+    studio.var_lang.set("")
+    studio.cb_lang_col.set(L.lang_col_label("en"))
+    studio.cb_lang_col.event_generate("<<ComboboxSelected>>")
+    root.update()
+    assert studio._lang_col_sel == "en"
+    assert studio.st["lang_col"] == "en"
+    assert not shown, shown
+    studio._flush_save_soon()
+    assert saved and saved[-1]["lang_col"] == "en", saved
+
+    studio._rebuild_ui()
+    root.update()
+    assert studio._lang_col_sel == "en"
+    assert studio.cb_lang_col.get() == L.lang_col_label("en")
+    root.update()

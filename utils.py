@@ -31,7 +31,7 @@ if getattr(sys, "frozen", False):
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "LQA Studio"
-APP_VER = "1.8.594"
+APP_VER = "1.8.595"
 LOGS_DIR = os.path.join(HERE, "logs")
 SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SECRETS_PATH = os.path.join(HERE, "secrets.json")
@@ -94,6 +94,7 @@ def default_settings():
         "shot_delay": "3",           # 延时截图秒数（截图抓取面板里选的那一档）
         "audio_device": "",          # 上次选的录音端点名；空 = 自动
         "lang_only_empty": False,    # 语言包页「只看缺译」开关
+        "lang_col": "all",           # 语言包页「命中列」筛选（all/key/zh/en）
         "diarize": False,
         "hf_token": secrets.get("hf_token", ""),
         "llm_judge": False,

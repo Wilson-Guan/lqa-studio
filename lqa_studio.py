@@ -2343,7 +2343,10 @@ class Studio:
         self.cb_lang_col.configure(width=max(9, math.ceil(label_width / digit_width) + 1))
         # 列选择要跨「切界面语言 / 重建界面」保留：只存显示文字的话，切到英文后
         # 旧的「中文命中」对不上新文案，`lang_col_value` 返回 None，搜索静默退回全列。
-        self.cb_lang_col.set(lang_col_label(getattr(self, "_lang_col_sel", "all")))
+        # 上次选的命中列也写进了设置：重启后不用重选（未知值退回「全部」）
+        stored_col = getattr(self, "_lang_col_sel", None) or self.st.get("lang_col", "all")
+        self._lang_col_sel = lang_col_value(lang_col_label(stored_col), "all")
+        self.cb_lang_col.set(lang_col_label(self._lang_col_sel))
         self.cb_lang_col.pack(side="left", padx=(0, 8))
         self.cb_lang_col.bind("<<ComboboxSelected>>", self._on_lang_col_pick)
         Button(row, t("btn_search"), "primary", self._do_lang_search, width=88, height=34,
@@ -2533,10 +2536,14 @@ class Studio:
         self._set_lang_empty_state(t("empty_lang_title"))
 
     def _on_lang_col_pick(self, _event=None):
-        """只选筛选列、还没搜索时也要记住：否则切界面语言重建后这次选择就丢了。"""
+        """只选筛选列、还没搜索时也要记住：写进设置，重建/重启都保留；有词才立刻重搜。"""
         self._lang_col_sel = lang_col_value(self.cb_lang_col.get(),
                                             getattr(self, "_lang_col_sel", "all"))
-        self._do_lang_search()
+        if self.st.get("lang_col") != self._lang_col_sel:
+            self.st["lang_col"] = self._lang_col_sel
+            self._save_soon()
+        if self.var_lang.get().strip():
+            self._do_lang_search()
 
     def _on_lang_empty_toggle(self, value):
         """切换「只看缺译」：写进设置（重启后还在），有词就立刻重搜。"""
