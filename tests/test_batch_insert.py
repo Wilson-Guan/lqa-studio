@@ -137,3 +137,38 @@ def test_invalid_column_refuses_to_write(tmp_path, monkeypatch, capsys):
     assert mod.main() == 2
     assert written == [], "列不合法时不该写任何一格"
     assert "截图列不对" in capsys.readouterr().out
+
+
+def test_unknown_flag_blocks_batch_write(tmp_path, monkeypatch, capsys):
+    """写错的开关不能被静默忽略：`--dryrun` 拼错绝不能变成真写表格。"""
+    mod = _load()
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+    tsv = tmp_path / "m.tsv"
+    tsv.write_text("95\t%s\n" % img, encoding="utf-8")
+    written = []
+    monkeypatch.setattr(mod, "set_image",
+                        lambda row, path: (written.append(row) or
+                                           {"ok": True, "data": {"file_token": "ft"}}))
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv), "--dryrun"])
+    assert mod.main() == 2
+    out = capsys.readouterr()
+    assert written == [] and out.out == ""
+    assert "--dryrun" in out.err and "--dry-run" in out.err
+
+    # 开关写在路径前面也认（以前把 "--dry-run" 当成路径去读）
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", "--dry-run", str(tsv)])
+    assert mod.main() == 0
+    assert written == []
+    assert "[dry]" in capsys.readouterr().out
+
+    # 多给一个路径：宁可不写，也别猜用哪个
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py", str(tsv), str(tsv)])
+    assert mod.main() == 2
+    out = capsys.readouterr()
+    assert written == [] and "只能给一个" in out.err
+
+    # 没给路径时仍打印用法、退出码 1
+    monkeypatch.setattr(mod.sys, "argv", ["批量插图.py"])
+    assert mod.main() == 1
+    assert "用法" in capsys.readouterr().out

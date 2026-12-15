@@ -171,15 +171,46 @@ def _tolerant_console():
         pass
 
 
+KNOWN_FLAGS = ("--dry-run", "--verify", "--skip-existing")
+
+
+def parse_args(argv):
+    """拆出 mapping.tsv 路径与不认识的开关。
+
+    写错的开关不能静默忽略：`--dryrun` 少个横线以前会被当没发生，真的往表格里写图。
+    开关放在路径前面也认（`批量插图.py --dry-run m.tsv`）。
+    """
+    unknown, positional = [], []
+    for raw in argv[1:]:
+        if raw in ("-h", "--help") or raw in KNOWN_FLAGS:
+            continue
+        if raw.startswith("-"):
+            unknown.append(raw)
+        else:
+            positional.append(raw)
+    return positional, unknown
+
+
 def main():
     _tolerant_console()
     if "--version" in sys.argv:
         print("LQA Studio batch-insert v%s" % _app_version())
         return 0
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+    if "-h" in sys.argv or "--help" in sys.argv:
         print(__doc__)
-        return 0 if len(sys.argv) > 1 else 1
-    path = sys.argv[1]
+        return 0
+    positional, unknown = parse_args(sys.argv)
+    if unknown:
+        print("不认识的参数：%s（支持 --dry-run / --verify / --skip-existing / --help / --version）"
+              % unknown[0], file=sys.stderr)
+        return 2
+    if not positional:
+        print(__doc__)
+        return 1
+    if len(positional) > 1:
+        print("只能给一个 mapping.tsv，多给了：%s" % " ".join(positional[1:]), file=sys.stderr)
+        return 2
+    path = positional[0]
     dry = "--dry-run" in sys.argv
     do_verify = "--verify" in sys.argv
     skip_existing = "--skip-existing" in sys.argv
