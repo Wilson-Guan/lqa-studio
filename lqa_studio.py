@@ -2575,11 +2575,21 @@ class Studio:
     def _on_lang_empty_toggle(self, value):
         """切换「只看缺译」：写进设置（重启后还在），有词就立刻重搜。"""
         self._lang_only_empty = bool(value)
+        try:
+            self.sw_lang_empty.set(self._lang_only_empty)
+        except Exception:
+            pass
         if self.st.get("lang_only_empty") != self._lang_only_empty:
             self.st["lang_only_empty"] = self._lang_only_empty
             self._save_soon()
         if self.var_lang.get().strip():
             self._do_lang_search()
+        elif self._lang_only_empty and (self.st.get("langpack_db") or "").strip():
+            # 打开「只看缺译」且没输关键词：直接把库里缺译的条目列出来
+            self._do_lang_search()
+        elif not self._lang_only_empty:
+            # 关掉后，之前列出的「全部缺译」不再对应当前筛选，清掉免得误读
+            self._reset_lang_search()
 
     def _langdb_problem_message(self):
         """语言包库用不了时的一句话：分「没设置」和「路径失效」。
@@ -2594,25 +2604,29 @@ class Studio:
 
     def _do_lang_search(self):
         q = self.var_lang.get().strip()
-        if not q:
+        try:
+            empty_on = bool(self.sw_lang_empty.get())
+        except Exception:
+            empty_on = bool(getattr(self, "_lang_only_empty", False))
+        if not q and not empty_on:
             self.toast.show(tr("先输入关键词"), "warn")
             return
-        hist = self.st.get("lang_search_history", [])
-        if q not in hist:
-            hist.insert(0, q)
-            hist = hist[:10]
-            self.st["lang_search_history"] = hist
-            self.cb_lang_q["values"] = hist
-            save_settings(self.st)
+        if q:
+            hist = self.st.get("lang_search_history", [])
+            if q not in hist:
+                hist.insert(0, q)
+                hist = hist[:10]
+                self.st["lang_search_history"] = hist
+                self.cb_lang_q["values"] = hist
+                save_settings(self.st)
         db = self.st.get("langpack_db", "")
         if not db or not os.path.exists(db):
             self.toast.show(self._langdb_problem_message(), "err")
             self._lang_reset_results(tr("数据库不存在：%s") % db)
             return
-        # 多关键词：空格分隔，AND 语义（每一列都要各自命中全部词才算匹配）
+        # 多关键词：空格分隔，AND 语义（每一列都要各自命中全部词才算匹配）；
+        # 「只看缺译」打开时允许空关键词：列出库里所有还没翻的条目
         words = [w for w in q.split() if w]
-        if not words:
-            words = [q]
         col = lang_col_value(self.cb_lang_col.get(), getattr(self, "_lang_col_sel", "all"))
         self._lang_col_sel = col
         only_empty = bool(getattr(self, "_lang_only_empty", False))
@@ -2643,7 +2657,7 @@ class Studio:
         self.txt_lang.delete("1.0", "end")
         self.txt_lang._ph = False
         if not rows:
-            no_hit = t("msg_lang_no_hit") % q
+            no_hit = (t("msg_lang_no_hit") % q) if q else t("msg_lang_no_empty")
             self.txt_lang.insert("end", no_hit)
             self._set_lang_empty_state(no_hit, t("empty_lang_nohit_hint"))
         else:

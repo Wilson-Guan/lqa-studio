@@ -17002,3 +17002,60 @@ def test_recent_video_menu_copies_the_path(studio_app, monkeypatch, tmp_path):
     empty = studio._recent_video_menu_items("")
     assert len(empty) == 1 and empty[0][1] is None, empty
     root.update()
+
+
+def test_lang_only_empty_lists_all_untranslated_without_keyword(studio_app, monkeypatch, tmp_path):
+    """「只看缺译」打开后，不输关键词也应能列出库里全部缺译条目。
+
+    以前空关键词一律弹「先输入关键词」，想清点整库还有多少没翻只能先随便搜个词。
+    """
+    import sqlite3
+
+    import lqa_studio as L
+
+    studio, root = studio_app
+    db = tmp_path / "lp.db"
+    con = sqlite3.connect(db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.executemany("insert into lp values (?,?,?,?)", [
+        ("1", "k1", "魔法技巧", "magic trick"),
+        ("2", "k2", "城堡", ""),
+        ("3", "k3", "普通物品", "   "),
+    ])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(L, "save_settings", lambda s: True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    studio.st["langpack_db"] = str(db)
+    studio.select("lang")
+    root.update()
+
+    studio.var_lang.set("")
+    studio._do_lang_search()
+    assert shown and shown[-1] == (L.tr("先输入关键词"), "warn"), shown
+    assert studio._lang_rows == []
+
+    studio._on_lang_empty_toggle(True)
+    root.update()
+    assert [r[1] for r in studio._lang_rows] == ["k2", "k3"], studio._lang_rows
+    assert studio._lang_only is True
+    assert L.t("msg_lang_no_empty") not in studio.txt_lang.get("1.0", "end")
+
+    studio._on_lang_empty_toggle(False)
+    root.update()
+    assert studio._lang_rows == [], "关掉「只看缺译」且没有关键词时，旧的全部缺译列表应清掉"
+
+    # 整库都翻完了：空关键词 + 只看缺译 → 明确说没有缺译条目，而不是「与「」匹配」
+    done_db = tmp_path / "lp_done.db"
+    con = sqlite3.connect(done_db)
+    con.execute("create table lp (idx text, key text, zh text, en text)")
+    con.execute("insert into lp values (?,?,?,?)", ("1", "k1", "魔法技巧", "magic trick"))
+    con.commit()
+    con.close()
+    studio.st["langpack_db"] = str(done_db)
+    studio._on_lang_empty_toggle(True)
+    root.update()
+    assert studio._lang_rows == []
+    assert studio.txt_lang.get("1.0", "end").strip() == L.t("msg_lang_no_empty"), \
+        studio.txt_lang.get("1.0", "end")
