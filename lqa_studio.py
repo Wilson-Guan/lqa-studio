@@ -1612,7 +1612,10 @@ class Studio:
                                   % (w.getnframes() / (w.getframerate() or 1)))
             except Exception:
                 pass
-            if any(os.path.exists(c) for c in self._txt_candidates(p)):
+            # 空 txt（写到一半/失败留下的 0 字节文件）不算已转写：批量转写也按「非空」判断，
+            # 列表若打上 ✓ 会让人以为有稿，点开却是空的
+            if any(os.path.isfile(c) and os.path.getsize(c) > 0
+                   for c in self._txt_candidates(p)):
                 label += "  " + t("msg_audio_transcribed_badge")
             self.audio_list.insert("end", label)
         if files:

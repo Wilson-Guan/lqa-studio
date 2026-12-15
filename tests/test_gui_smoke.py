@@ -16948,3 +16948,29 @@ def test_enter_on_audio_list_opens_the_selected_recording(studio_app, tmp_path, 
     assert studio._audio_open_key() == "break"
     assert opened == []
     root.update()
+
+
+def test_audio_list_does_not_mark_empty_transcripts_as_transcribed(studio_app, tmp_path, monkeypatch):
+    """0 字节的 txt 不算「✓已转写」：否则点开是空的，批量转写却又会重跑它。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    studio.select("audio")
+    root.update()
+    studio.out_audio = str(tmp_path)
+    studio.st["txt_out_dir"] = ""
+    wav = tmp_path / "take_a.wav"
+    wav.write_bytes(b"RIFF" + b"\0" * 32)
+    txt = tmp_path / "take_a.txt"
+    txt.write_text("", encoding="utf-8")
+    monkeypatch.setattr(studio.var_audio_q, "get", lambda: "")
+
+    studio._load_audio_list()
+    labels = [studio.audio_list.get(i) for i in range(studio.audio_list.size())]
+    assert labels and L.t("msg_audio_transcribed_badge") not in labels[0], labels
+
+    txt.write_text("[ 0.00- 1.00] hello", encoding="utf-8")
+    studio._load_audio_list()
+    labels = [studio.audio_list.get(i) for i in range(studio.audio_list.size())]
+    assert L.t("msg_audio_transcribed_badge") in labels[0], labels
+    root.update()
