@@ -16974,3 +16974,31 @@ def test_audio_list_does_not_mark_empty_transcripts_as_transcribed(studio_app, t
     labels = [studio.audio_list.get(i) for i in range(studio.audio_list.size())]
     assert L.t("msg_audio_transcribed_badge") in labels[0], labels
     root.update()
+
+
+def test_recent_video_menu_copies_the_path(studio_app, monkeypatch, tmp_path):
+    """「最近录像」菜单里可以直接复制成片路径（原来只有打开/打开目录/删除）。"""
+    import lqa_studio as L
+
+    studio, root = studio_app
+    folder = tmp_path / "videos"
+    folder.mkdir()
+    studio.out_screen = str(folder)
+    rec = folder / "screen_1_av.mp4"
+    rec.write_bytes(b"x")
+
+    items = studio._recent_video_menu_items(str(rec))
+    labels = [label for label, _ in items]
+    assert L.t("btn_copy_path") in labels, labels
+    copied = []
+    monkeypatch.setattr(L, "copy_text", lambda text: copied.append(text) or True)
+    shown = []
+    monkeypatch.setattr(studio.toast, "show", lambda text, kind="ok": shown.append((text, kind)))
+    command = next(cmd for label, cmd in items if label == L.t("btn_copy_path"))
+    command()
+    assert copied == [str(rec)], copied
+    assert shown and shown[-1] == (L.t("msg_copied_paths") % 1, "ok"), shown
+
+    empty = studio._recent_video_menu_items("")
+    assert len(empty) == 1 and empty[0][1] is None, empty
+    root.update()

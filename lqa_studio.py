@@ -2124,21 +2124,38 @@ class Studio:
             pass
         return newest
 
+    def _recent_video_menu_items(self, path):
+        """录屏页「最近录像」菜单项（抽出来方便测试，不用真的弹菜单）。"""
+        if not path:
+            return [(t("msg_no_recording"), None)]
+        return [
+            ("%s  %s" % (t("btn_open_file"), shorten(os.path.basename(path), 40)),
+             lambda: self._open_any(path)),
+            (t("btn_open_dir"), lambda: self._open_any(os.path.dirname(path))),
+            (t("btn_copy_path"), lambda: self._copy_recent_video_path(path)),
+            (None, None),
+            (t("btn_delete_file"),
+             lambda: self._delete_media_files(path, on_done=self._refresh_recent_video_hint)),
+        ]
+
+    def _copy_recent_video_path(self, path):
+        """复制最近录像的完整路径：写 bug 单/发给别人时要贴的就是它。"""
+        if copy_text(path):
+            self.toast.show(t("msg_copied_paths") % 1, "ok")
+        else:
+            self.toast.show(t("msg_copy_failed"), "err")
+
     def _recent_video_menu(self):
         self._warn_out_dir_gone(getattr(self, "out_screen", "") or "", "screen")
         path = self._latest_recording()
         menu = tk.Menu(self.root, tearoff=0)
-        if not path:
-            menu.add_command(label=t("msg_no_recording"), state="disabled")
-        else:
-            menu.add_command(label="%s  %s" % (t("btn_open_file"), shorten(os.path.basename(path), 40)),
-                             command=lambda: self._open_any(path))
-            menu.add_command(label=t("btn_open_dir"),
-                             command=lambda: self._open_any(os.path.dirname(path)))
-            menu.add_separator()
-            menu.add_command(label=t("btn_delete_file"),
-                             command=lambda: self._delete_media_files(
-                                 path, on_done=self._refresh_recent_video_hint))
+        for label, cmd in self._recent_video_menu_items(path):
+            if label is None:
+                menu.add_separator()
+            elif cmd is None:
+                menu.add_command(label=label, state="disabled")
+            else:
+                menu.add_command(label=label, command=cmd)
         try:
             button = getattr(self, "btn_recent_video", None)
             if button is not None:
