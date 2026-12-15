@@ -293,3 +293,49 @@ def test_verdict_threshold_is_adjustable():
     assert mod.verdict_for(0.10, 0.55, has_text=True) == "存疑"
     # 阈值越高，「部分」的下限也跟着抬，避免出现「部分」比「一致」还难
     assert mod.verdict_for(0.45, 0.9) == "存疑"
+
+
+@pytest.mark.parametrize("bad_gap", ["0", "-0.5", "nan", "inf"])
+def test_quote_cli_rejects_bad_min_gap(tmp_path, monkeypatch, capsys, bad_gap):
+    """`--min-gap 0` / 负数 / nan 会让切段条件恒真，整段录音被切碎或吞掉。"""
+    import sys
+
+    mod = _load()
+    monkeypatch.setattr(sys, "argv", ["语录体检.py", str(tmp_path / "sample.wav"),
+                                      "--prefix", "qa_", "--min-gap", bad_gap,
+                                      "--dry-run"])
+    assert mod.main() == 2
+    out = capsys.readouterr().out
+    assert "--min-gap" in out
+
+
+def test_item_verdict_with_empty_transcript_is_unmatched():
+    """条目级拼出来的是空文本时，应和段级一样报「无匹配」而不是「存疑」。"""
+    mod = _load()
+    assert mod.item_verdict({"score": 0.0, "asr": ""}) == "无匹配"
+    assert mod.item_verdict({"score": 0.0, "asr": "   "}) == "无匹配"
+    assert mod.item_verdict({"score": 0.0, "asr": "something"}) == "存疑"
+    assert mod.item_verdict({"score": 0.9, "asr": "something"}) == "一致"
+
+
+def test_quote_cli_item_table_reports_empty_asr_as_unmatched(tmp_path, monkeypatch, capsys):
+    import sys
+    from types import SimpleNamespace
+
+    mod = _load()
+
+    def model(*args, **kwargs):
+        return SimpleNamespace(transcribe=lambda *args, **kwargs: ([], None))
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=model))
+    monkeypatch.setattr(mod, "resolve_db", lambda _explicit: "synthetic.db")
+    monkeypatch.setattr(mod, "load_quotes", lambda *_args: [("qa_01", "合成台词", "Synthetic line")])
+    monkeypatch.setattr(mod, "load_audio", lambda _path: mod.np.ones(mod.SR, dtype="float32"))
+    monkeypatch.setattr(mod, "segment", lambda *_args, **_kwargs: [(0.0, 1.0)])
+    monkeypatch.setattr(sys, "argv", ["语录体检.py", str(tmp_path / "sample.wav"),
+                                      "--prefix", "qa_", "--out", str(tmp_path / "r.csv")])
+    assert mod.main() == 0
+    out = capsys.readouterr().out
+    table = out.split("===== 条目级 =====", 1)[1].splitlines()
+    assert any("无匹配" in line for line in table), table
+    assert not any("存疑" in line for line in table[:3]), table
